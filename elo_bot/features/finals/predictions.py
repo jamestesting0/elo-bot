@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Literal, assert_never
 
 from beanie import PydanticObjectId
+from pymongo import UpdateOne
 from pymongo.asynchronous.client_session import AsyncClientSession
 
 from elo_bot.features.finals.persistence import transaction
@@ -140,9 +141,12 @@ async def rescore_predictions(final: EloFinal, session: AsyncClientSession) -> N
     eligible = {node.id: node.winner for node in final.nodes.values()
                 if not node.bye and node.outcome == "Played" and node.winner is not None and node.result_id is not None}
     rows = await collection.find({"final_id": str(final.id), "submitted_at": {"$ne": None}}, session=session).to_list()
+    writes = []
     for row in rows:
         correct = {node: row["submitted"].get(node) == winner for node, winner in eligible.items()}
-        await collection.update_one({"_id": row["_id"]}, {"$set": {
+        writes.append(UpdateOne({"_id": row["_id"]}, {"$set": {
             "correct": correct, "eligible": len(eligible), "points": sum(correct.values()),
             "scoring_revision": final.result_revision,
-        }}, session=session)
+        }}))
+    if writes:
+        await collection.bulk_write(writes, ordered=True, session=session)

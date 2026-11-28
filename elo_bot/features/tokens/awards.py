@@ -1,5 +1,6 @@
 import logging
 
+from pymongo import UpdateOne
 from pymongo.errors import PyMongoError
 
 from elo_bot.core.finals import FinalError
@@ -13,21 +14,27 @@ from elo_bot.features.tokens.wallets import ensure_wallet
 async def freeze_prediction_awards(final, session) -> None:
     edition = str(final.id)
     revision = str(final.result_revision)
-    rows = FinalPrediction.get_pymongo_collection().find({
+    rows = await FinalPrediction.get_pymongo_collection().find({
         "final_id": edition, "submitted_at": {"$ne": None},
         "scoring_revision": final.result_revision, "points": {"$gt": 0},
-    }, session=session)
-    awards = TokenAward.get_pymongo_collection()
-    async for row in rows:
+    }, session=session).to_list()
+    if not rows:
+        return
+    wallets = await TokenWallet.get_pymongo_collection().find(
+        {"identity_claims": {"$in": [row["user_id"] for row in rows]}}, {"identity_claims": 1},
+        session=session).to_list()
+    wallets_by_claim = {claim: wallet for wallet in wallets for claim in wallet["identity_claims"]}
+    writes = []
+    for row in rows:
         user_id = row["user_id"]
-        wallet = await TokenWallet.get_pymongo_collection().find_one(
-            {"identity_claims": user_id}, {"_id": 1}, session=session)
+        wallet = wallets_by_claim.get(user_id)
         allocation = TokenAward(id=f"prediction:{edition}:{wallet['_id'] if wallet else user_id}",
                                 source=edition, user_id=user_id,
                                 wallet_id=str(wallet["_id"]) if wallet else None,
                                 kind="prediction_reward", amount=500 * row["points"], revision=revision)
-        await awards.update_one({"_id": allocation.id}, {"$setOnInsert": allocation.model_dump(by_alias=True)},
-                                upsert=True, session=session)
+        writes.append(UpdateOne({"_id": allocation.id}, {"$setOnInsert": allocation.model_dump(by_alias=True)},
+                                upsert=True))
+    await TokenAward.get_pymongo_collection().bulk_write(writes, ordered=True, session=session)
 
 
 async def pay_award(award: TokenAward) -> None:

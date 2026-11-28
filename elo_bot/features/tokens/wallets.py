@@ -7,11 +7,11 @@ from elo_bot.config.emojis import TOKEN_EMOJI
 from elo_bot.features.finals.persistence import transaction
 from elo_bot.core.finals import FinalError
 from elo_bot.db import Player
-from elo_bot.db.token_models import FinalBet, FinalBettingMarket, TokenLedgerEntry, TokenWallet
+from elo_bot.db.token_models import TokenLedgerEntry, TokenWallet
 
 
 async def initialize_wallet(user_id: str, session) -> TokenWallet:
-    if await Player.get_pymongo_collection().find_one({"user_id": user_id}, session=session) is None:
+    if await Player.get_pymongo_collection().find_one({"user_id": user_id}, {"_id": 1}, session=session) is None:
         raise FinalError("Register before using tokens.")
     collection = TokenWallet.get_pymongo_collection()
     row = await collection.find_one({"$or": [{"user_id": user_id}, {"identity_claims": user_id}]}, session=session)
@@ -69,20 +69,23 @@ async def adjust_balance(user_id: str, amount: int, actor_id: str, operation_key
     return await transaction(adjust)
 
 
-async def committed_stakes(wallet_id: str) -> int:
-    markets = await FinalBettingMarket.find({"state": {"$in": ["OPEN", "CLOSED", "SETTLING", "CORRECTING"]}}).to_list()
-    market_ids = [market.id for market in markets]
-    bets = await FinalBet.find({"wallet_id": wallet_id, "market_id": {"$in": market_ids}, "active": True}).to_list()
-    return sum(bet.amount for bet in bets)
+async def wallet_summary(wallet: TokenWallet) -> tuple[int, int]:
+    return max(wallet.balance, 0), max(-wallet.balance, 0)
 
 
-async def wallet_summary(wallet: TokenWallet) -> tuple[int, int, int]:
-    return max(wallet.balance, 0), await committed_stakes(wallet.id), max(-wallet.balance, 0)
+async def initialized_wallets(user_ids: list[str]) -> dict[str, TokenWallet]:
+    wallets = await TokenWallet.find({"user_id": {"$in": user_ids}}).to_list()
+    receipts = await TokenLedgerEntry.find({"operation_key": {
+        "$in": [f"grant:{wallet.id}" for wallet in wallets]}}).to_list()
+    granted = {entry.operation_key for entry in receipts}
+    return {wallet.user_id: wallet for wallet in wallets if wallet.initialized and f"grant:{wallet.id}" in granted}
 
 
 async def backfill_wallets() -> int:
-    count = 0
-    for player in await Player.find_all().to_list():
-        await ensure_wallet(player.user_id)
-        count += 1
-    return count
+    players = await Player.get_pymongo_collection().find({}, {"user_id": 1}).to_list()
+    user_ids = [player["user_id"] for player in players]
+    initialized = await initialized_wallets(user_ids)
+    for user_id in user_ids:
+        if user_id not in initialized:
+            initialized[user_id] = await ensure_wallet(user_id)
+    return len(user_ids)

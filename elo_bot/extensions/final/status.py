@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 
@@ -19,6 +20,8 @@ from elo_bot.features.finals.registration_posts import registration_posts_pendin
 from elo_bot.features.finals.scouting import prepare_open_scouting
 from elo_bot.features.matches.resources import free_match_clans, remove_helper_task
 from elo_bot.features.tokens.wallets import backfill_wallets
+
+_RECOVERING_FINALS = asyncio.Lock()
 
 
 class Status:
@@ -82,19 +85,22 @@ class Status:
 
     @ipy.Task.create(ipy.IntervalTrigger(minutes=2))
     async def recover_pending_finals(self):
-        for edition in await EloFinal.find({"schema_version": 2}).to_list():
-            if (edition.active or edition.repair_pending or edition.publication_pending
-                    or any(post.error for post in edition.betting_posts.values())
-                    or registration_posts_pending(edition)
-                    or any(progress.error for progress in edition.result_progress.values())):
-                try:
-                    pending = await self._recover(edition)
-                    if pending:
-                        logging.getLogger(__name__).info("Final %s recovery: %s", edition.id, pending)
-                except (FinalError, PyMongoError, ipy.errors.HTTPException, RuntimeError, LookupError):
-                    logging.getLogger(__name__).exception("Final %s recovery failed", edition.id)
-        await self._retire_invitations()
-        await self._delete_expired_threads()
+        if _RECOVERING_FINALS.locked():
+            return
+        async with _RECOVERING_FINALS:
+            for edition in await EloFinal.find({"schema_version": 2}).to_list():
+                if (edition.active or edition.repair_pending or edition.publication_pending
+                        or any(post.error for post in edition.betting_posts.values())
+                        or registration_posts_pending(edition)
+                        or any(progress.error for progress in edition.result_progress.values())):
+                    try:
+                        pending = await self._recover(edition)
+                        if pending:
+                            logging.getLogger(__name__).info("Final %s recovery: %s", edition.id, pending)
+                    except (FinalError, PyMongoError, ipy.errors.HTTPException, RuntimeError, LookupError):
+                        logging.getLogger(__name__).exception("Final %s recovery failed", edition.id)
+            await self._retire_invitations()
+            await self._delete_expired_threads()
 
     @ipy.Task.create(ipy.IntervalTrigger(minutes=1))
     async def prepare_final_scouting(self):
@@ -103,12 +109,14 @@ class Status:
     @ipy.listen(ipy.events.Startup)
     async def on_start(self):
         try:
-            await backfill_wallets()
-        except FinalError:
-            logging.getLogger(__name__).exception("Token backfill is unavailable; registration and views may retry it")
-        await self.recover_pending_finals()
-        self.recover_pending_finals.start()
-        self.prepare_final_scouting.start()
+            try:
+                await backfill_wallets()
+            except FinalError:
+                logging.getLogger(__name__).exception("Token backfill is unavailable; registration and views may retry it")
+            await self.recover_pending_finals()
+        finally:
+            self.recover_pending_finals.start()
+            self.prepare_final_scouting.start()
 
     @final.subcommand(sub_cmd_name="dashboard", sub_cmd_description="Open the Final dashboard")
     @final_action

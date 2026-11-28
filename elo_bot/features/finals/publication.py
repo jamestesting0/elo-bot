@@ -17,11 +17,13 @@ from elo_bot.features.finals.posts import PUBLICATION_LOCKS, PostContent, PostRe
 from elo_bot.features.finals.predictions import submitted_predictions
 
 
-async def bracket_signature(final: EloFinal) -> str:
+async def bracket_signature(final: EloFinal, submitted: int | None = None) -> str:
     """Fingerprint everything the public bracket post shows, including its predictions line."""
+    if submitted is None:
+        submitted = await submitted_predictions(final)
     content = {"presentation": 6, "season": final.season_number, "state": final.state, "champion": final.champion,
                "names": final.player_nicknames, "nickname_overrides": sorted(final.nickname_overrides), "active": final.active,
-               "predictions": [final.predictions_ever_opened, final.prediction_state, await submitted_predictions(final)],
+               "predictions": [final.predictions_ever_opened, final.prediction_state, submitted],
                "nodes": {key: node.model_dump(mode="json") for key, node in final.nodes.items()}}
     return sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
 
@@ -42,8 +44,8 @@ async def publish_bracket(bot: ipy.Client, final: EloFinal, *, allow_create: boo
                 raise FinalError("The Final channel is unavailable.")
             members = await fetch_members(guild, final.entrant_ids)
             final = await refresh_display_names(final, members)
-            signature = await bracket_signature(final)
             submitted = await submitted_predictions(final)
+            signature = await bracket_signature(final, submitted)
             content_filter = {"_id": final.id, "state": final.state, "champion": final.champion,
                               "player_nicknames": final.player_nicknames, "active": final.active,
                               "nickname_overrides": final.nickname_overrides or {"$in": [[], None]},
@@ -78,7 +80,7 @@ async def publish_bracket(bot: ipy.Client, final: EloFinal, *, allow_create: boo
             }})
             if message is None:
                 render_error = None
-            elif final.active and final.state != "CANCELLING" and (allow_create or final.publication_pending):
+            elif not message.pinned and final.active and final.state != "CANCELLING" and (allow_create or final.publication_pending):
                 await message.pin()
             if await submitted_predictions(final) != submitted:
                 raise FinalError("Predictions changed during publication. Its update remains pending.")

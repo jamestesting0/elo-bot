@@ -532,7 +532,7 @@ class PlayerCommands(ipy.Extension):
         )
 
         try:
-            available, _, _ = await wallet_summary(await ensure_wallet(player_id))
+            available, _ = await wallet_summary(await ensure_wallet(player_id))
             tokens_str = f"{available:,} {TOKEN_EMOJI}"
         except FinalError as error:
             tokens_str = f"Unavailable: {error}"

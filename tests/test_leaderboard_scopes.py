@@ -306,12 +306,12 @@ class TestFinalLeaderboardScopes(unittest.IsolatedAsyncioTestCase):
         predictions_model.find.side_effect = find_predictions
         self.wallets = [SimpleNamespace(id="wallet", user_id="token-user", initialized=True, balance=8765)]
         players = self.enterContext(patch("elo_bot.features.finals.leaderboards.Player"))
-        players.find_all.return_value.to_list = AsyncMock(side_effect=lambda: [
-            SimpleNamespace(user_id=wallet.user_id) for wallet in self.wallets
+        players.get_pymongo_collection.return_value.find.return_value.to_list = AsyncMock(side_effect=lambda: [
+            {"user_id": wallet.user_id} for wallet in self.wallets
         ])
-        wallets = self.enterContext(patch("elo_bot.features.finals.leaderboards.TokenWallet"))
+        wallets = self.enterContext(patch("elo_bot.features.tokens.wallets.TokenWallet"))
         wallets.find.return_value.to_list = AsyncMock(side_effect=lambda: self.wallets)
-        ledger = self.enterContext(patch("elo_bot.features.finals.leaderboards.TokenLedgerEntry"))
+        ledger = self.enterContext(patch("elo_bot.features.tokens.wallets.TokenLedgerEntry"))
         ledger.find.return_value.to_list = AsyncMock(side_effect=lambda: [
             SimpleNamespace(operation_key=f"grant:{wallet.id}") for wallet in self.wallets
         ])

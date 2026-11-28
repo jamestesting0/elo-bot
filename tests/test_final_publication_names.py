@@ -6,14 +6,47 @@ import interactions as ipy
 from beanie import PydanticObjectId
 
 from elo_bot.config.emojis import LOSS_EMOJI, WIN_EMOJI
+from elo_bot.core.finals import NODE_IDS
 from elo_bot.db import EloFinal, EloFinalMatch
 from elo_bot.db.final_models import FinalMatchResult, FinalResultSnapshot
 from elo_bot.db.season_models import FinalResultProgress
+from elo_bot.features.finals.bracket import build_bracket
 from elo_bot.features.finals.publication import publish_bracket
 from elo_bot.features.finals.result_publication import publish_result
 
 
 class TestFinalPublicationNames(unittest.IsolatedAsyncioTestCase):
+    async def test_bracket_republish_counts_predictions_once_per_check_and_pins_once(self):
+        users = [str(user) for user in range(1, 9)]
+        final = EloFinal.model_construct(id=PydanticObjectId(), season_number=13, channel_id=7, active=True,
+            entrant_ids=users, player_nicknames={user: f"Player {user}" for user in users},
+            predictions_ever_opened=True, prediction_state="OPEN")
+        final.nodes = build_bracket(final, dict(zip(NODE_IDS[:4], [users[i:i + 2] for i in range(0, 8, 2)], strict=True)))
+        message = MagicMock(id=99, pinned=False, pin=AsyncMock(), edit=AsyncMock(), attachments=[])
+
+        async def save(_filter, update):
+            if "bracket_message_id" in update["$set"]:
+                final.bracket_message_id = update["$set"]["bracket_message_id"]
+            return SimpleNamespace(matched_count=1)
+
+        message.pin.side_effect = lambda: setattr(message, "pinned", True)
+        channel = MagicMock(send=AsyncMock(return_value=message), fetch_message=AsyncMock(return_value=message))
+        channel.guild.fetch_member = AsyncMock(return_value=None)
+        bot = MagicMock(fetch_channel=AsyncMock(return_value=channel))
+        counts = AsyncMock(side_effect=[1, 1, 2, 2])
+        with patch("elo_bot.features.finals.publication.reload_final", new=AsyncMock(return_value=final)), \
+                patch.object(EloFinal, "get_pymongo_collection", return_value=MagicMock(update_one=AsyncMock(side_effect=save))), \
+                patch("elo_bot.features.finals.publication.submitted_predictions", new=counts):
+            await publish_bracket(bot, final)
+            await publish_bracket(bot, final)
+
+        channel.send.assert_awaited_once()
+        message.pin.assert_awaited_once()
+        self.assertEqual(counts.await_count, 4)
+        edit, = message.edit.await_args_list
+        self.assertEqual(edit.kwargs["file"].file_name, "bracket.png")
+        self.assertEqual(edit.kwargs["embed"].image.url, "attachment://bracket.png")
+
     async def test_bracket_send_and_refresh_resolve_members_and_missing_players(self):
         for message_id in (None, "99"):
             with self.subTest(message_id=message_id):

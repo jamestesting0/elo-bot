@@ -53,7 +53,7 @@ class FinalChecks:
                 if not any(ctx.author.has_role(role) for role in LVL1_ROLES):
                     raise ipy.errors.CommandCheckFailure(ctx.command, ipy.has_any_role(*LVL1_ROLES), ctx)
             case "player":
-                if await Player.find_one({"user_id": str(ctx.author.id)}) is None:
+                if await Player.get_pymongo_collection().find_one({"user_id": str(ctx.author.id)}, {"_id": 1}) is None:
                     raise FinalError("Register with `/player register` first.")
             case unreachable:
                 assert_never(unreachable)

@@ -25,7 +25,7 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         wallet = SimpleNamespace(id="123", balance=5000, user_id="123", identity_claims=["123"])
         self.wallet_grant = self.enterContext(patch_sites(('elo_bot.features.tokens.wallets.ensure_wallet', 'elo_bot.extensions.final.betting.ensure_wallet', 'elo_bot.extensions.player.ensure_wallet'), new=AsyncMock(return_value=wallet)))
         self.deregister_write = self.enterContext(patch('elo_bot.extensions.player.deregister_player', new=AsyncMock()))
-        self.enterContext(patch_sites(('elo_bot.extensions.final.betting.wallet_summary', 'elo_bot.extensions.player.wallet_summary'), new=AsyncMock(return_value=(5000, 0, 0))))
+        self.enterContext(patch_sites(('elo_bot.extensions.final.betting.wallet_summary', 'elo_bot.extensions.player.wallet_summary'), new=AsyncMock(return_value=(5000, 0))))
         self.bot = MagicMock()
         self.bot.ext = {}
         self.bot.coc_client = MagicMock()

@@ -32,7 +32,7 @@ async def bet_review(market: FinalBettingMarket, user: str, contestant: str, amo
         raise FinalError("Betting is closed for this match.")
     if (old.version if old else 0) != version:
         raise FinalError("Your bet changed. Open its current view.")
-    _, _, debt = await wallet_summary(wallet)
+    _, debt = await wallet_summary(wallet)
     previous = old.amount if old and old.active else 0
     _, profit = projected_return(market, old, contestant, amount)
     member = await guild.fetch_member(contestant) if amount else None

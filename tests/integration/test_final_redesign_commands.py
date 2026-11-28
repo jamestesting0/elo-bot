@@ -31,7 +31,7 @@ class TestFinalRedesignCommands(FinalScenarioCase):
         return ctx
 
     def bot(self):
-        message = MagicMock(id=800, jump_url="https://discord.com/channels/1/2/800", pin=AsyncMock(), edit=AsyncMock())
+        message = MagicMock(id=800, jump_url="https://discord.com/channels/1/2/800", pinned=False, pin=AsyncMock(), edit=AsyncMock())
         channel = MagicMock(send=AsyncMock(return_value=message), fetch_message=AsyncMock(return_value=message))
         channel.guild.fetch_member = AsyncMock(return_value=None)
         return MagicMock(ext={}, user=SimpleNamespace(id=42), fetch_channel=AsyncMock(return_value=channel)), channel

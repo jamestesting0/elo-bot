@@ -172,6 +172,9 @@ async def _redirect_legacy_posts(bot: ipy.Client, final: EloFinal, board: ipy.Me
         raise failures[0]
 
 
+_BOARD_WRITE_ATTEMPTS = 3
+
+
 async def _load_round_markets(final: EloFinal, round_name: str) -> list[FinalBettingMarket]:
     return await FinalBettingMarket.find({"final_id": str(final.id),
         "node_id": {"$in": list(ROUND_NODES[round_name])}}).to_list()
@@ -216,17 +219,24 @@ async def publish_betting_round(bot: ipy.Client, final: EloFinal, round_name: st
                     }})
                     if not claimed.matched_count:
                         raise FinalError("The Final changed before its betting board was published.")
-                board, complete = await _write_board(channel, board, final, round_name, markets, nonce)
-                saved = await collection.update_one({"_id": final.id}, {"$set": {
-                    f"{path}.message_id": str(board.id), f"{path}.signature": signature if complete else None,
-                }})
-                if not saved.matched_count:
-                    raise FinalError("Could not save the betting board link.")
-                if not complete:
-                    raise FinalError("Matchup artwork is pending.")
-                latest = await reload_final(final)
-                latest_markets = await _load_round_markets(latest, round_name)
-                if signature != _signature(latest, round_name, _current_markets(latest, round_name, latest_markets)):
+                for _ in range(_BOARD_WRITE_ATTEMPTS):
+                    board, complete = await _write_board(channel, board, final, round_name, markets, nonce)
+                    saved = await collection.update_one({"_id": final.id}, {"$set": {
+                        f"{path}.message_id": str(board.id), f"{path}.signature": signature if complete else None,
+                    }})
+                    if not saved.matched_count:
+                        raise FinalError("Could not save the betting board link.")
+                    if not complete:
+                        raise FinalError("Matchup artwork is pending.")
+                    latest = await reload_final(final)
+                    latest_markets = await _load_round_markets(latest, round_name)
+                    latest_current = _current_markets(latest, round_name, latest_markets)
+                    latest_signature = _signature(latest, round_name, latest_current)
+                    if latest_signature == signature:
+                        break
+                    # A bet landed while the board was being written: show the newer state now.
+                    final, all_markets, markets, signature = latest, latest_markets, latest_current, latest_signature
+                else:
                     raise FinalError("Betting changed during publication.")
             await _redirect_legacy_posts(bot, final, board, all_markets, channel, audit=audit or bool(post.error))
             await collection.update_one({"_id": final.id}, {"$set": {f"{path}.error": None}})

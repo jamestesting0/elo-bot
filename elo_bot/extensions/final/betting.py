@@ -109,7 +109,7 @@ class Betting:
             raise FinalError("Participants cannot bet on their own match.")
         old = await FinalBet.find_one({"market_id": market.id, "wallet_id": wallet.id})
         version = old.version if old else 0
-        available, _, debt = await wallet_summary(wallet)
+        available, debt = await wallet_summary(wallet)
         names = await final_member_names(edition, await member_guild(ctx), market.contestants)
         active = old is not None and old.active
         current_bet = f"\n\n**Your bet**\n{names[old.contestant]} · {old.amount:,} {TOKEN_EMOJI}" if active else ""
@@ -149,7 +149,7 @@ class Betting:
         if contestant not in market.contestants or (old.version if old else 0) != int(version):
             await ctx.edit_origin(content=f"{ERROR_EMOJI} Your bet changed. Open its current view.", embeds=[], components=[])
             return
-        available, _, _ = await wallet_summary(wallet)
+        available, _ = await wallet_summary(wallet)
         await ctx.send_modal(ipy.Modal(ipy.ShortText(label="Tokens", custom_id="amount", required=True,
             placeholder=f"Available: {available:,}", max_length=12,
             value=str(old.amount) if old and old.active and old.contestant == contestant else None),
@@ -201,7 +201,7 @@ class Betting:
                 await publish_betting_round(self.bot, edition, round_name)
             except FinalError as error:
                 publication_pending = str(error)
-            available, _, debt = await wallet_summary(await TokenWallet.get(bet.wallet_id))
+            available, debt = await wallet_summary(await TokenWallet.get(bet.wallet_id))
             names = await final_member_names(edition, await member_guild(ctx), market.contestants)
             copy = (f"{SUCCESS_EMOJI} Bet updated: {bet.amount:,} {TOKEN_EMOJI} on {names[bet.contestant]}." if bet.active else
                     f"{SUCCESS_EMOJI} Bet cancelled. {old.amount if old else 0:,} {TOKEN_EMOJI} returned.")

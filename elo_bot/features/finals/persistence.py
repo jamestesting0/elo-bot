@@ -18,6 +18,7 @@ from elo_bot.db.final_invitation_models import FinalInvitation
 FINAL_DOCUMENT_MODELS = (FinalMatchResult, FinalPlayerProfile, FinalPrediction, FinalResultDraft, FinalInvitation,
                          TokenWallet, TokenLedgerEntry, FinalBettingMarket, FinalBet,
                          TokenItemUse, ParticipantStake, TokenAward)
+_TRANSACTIONS_SUPPORTED = False
 
 
 async def register_final_indexes() -> None:
@@ -37,10 +38,14 @@ async def register_final_indexes() -> None:
 
 
 async def require_transactions() -> None:
+    global _TRANSACTIONS_SUPPORTED
+    if _TRANSACTIONS_SUPPORTED:
+        return
     database = EloFinal.get_pymongo_collection().database
     hello = await database.command("hello")
     if not hello.get("setName") and hello.get("msg") != "isdbgrid":
         raise FinalError("Final results, predictions and tokens require a transaction-capable database.")
+    _TRANSACTIONS_SUPPORTED = True
 
 
 async def transaction[T](action: Callable[[AsyncClientSession], Awaitable[T]]) -> T:

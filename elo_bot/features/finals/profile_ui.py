@@ -39,7 +39,7 @@ async def profile_view(final: EloFinal, user: ipy.User | ipy.Member, owner: str,
                     + (f"\n**Byes:** {stats.byes}" if stats.byes else "")
                     + (f"\n**Forfeits:** {stats.forfeits}" if stats.forfeits else ""))
     embed.add_field(name="__**Bets**__", value=betting_lines(
-        (await betting_stats(str(final.id))).get(wallet.id) if wallet else None))
+        (await betting_stats(str(final.id), wallet_id=wallet.id)).get(wallet.id) if wallet else None))
     if prediction and prediction.submitted_at is not None:
         embed.add_field(name="__**Predictions**__", value=f"`{prediction.points}/{prediction.eligible}` → "
             f"`{prediction.points / prediction.eligible * 100 if prediction.eligible else 0:.2f}%`")

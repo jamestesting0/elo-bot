@@ -1,4 +1,5 @@
 import asyncio
+from unittest.mock import patch
 
 from tests.integration._final_fixture import FinalScenarioCase
 from elo_bot.features.finals.hosting import accept_final_start
@@ -11,7 +12,7 @@ from elo_bot.features.tokens.history import ledger_label
 from elo_bot.features.tokens.stats import betting_lines, betting_stats
 from elo_bot.features.tokens.wallets import adjust_balance, ensure_wallet, wallet_summary
 from elo_bot.db import Player
-from elo_bot.db.token_models import FinalBettingMarket, TokenLedgerEntry, TokenWallet
+from elo_bot.db.token_models import FinalBet, FinalBettingMarket, TokenLedgerEntry, TokenWallet
 
 
 class TestFinalTokens(FinalScenarioCase):
@@ -77,7 +78,6 @@ class TestFinalTokens(FinalScenarioCase):
         await self.bet(9, 2000, side=self.market.contestants[1], version=1)
         market = await FinalBettingMarket.get(self.market.id)
         self.assertEqual(list(market.pools.values()), [0, 2000])
-        from elo_bot.db.token_models import FinalBet
         self.assertEqual(projected_return(market, await FinalBet.get(f"{market.id}:9"), market.contestants[0], 100),
                          (100, 0))
         await self.bet(9, 0, version=2)
@@ -109,7 +109,6 @@ class TestFinalTokens(FinalScenarioCase):
         await self.assert_conserved()
 
     async def test_edit_cancel_and_accepted_start_race_has_one_valid_balance_and_pool(self):
-        from elo_bot.db.token_models import FinalBet
         await self.bet(9, 1000)
         source = await self.scheduled_pairing(self.final, "QF1")
         barrier = asyncio.Event()
@@ -159,10 +158,21 @@ class TestFinalTokens(FinalScenarioCase):
         stats = await betting_stats(str(self.final.id))
         self.assertEqual((stats["10"].won, stats["10"].settled, stats["10"].staked, stats["10"].profit), (1, 1, 100, 300))
         self.assertEqual((stats["11"].won, stats["11"].profit), (0, -300))
+        for wallet_id in ("10", "11"):
+            # A single wallet's stats match its entry in the all-wallet stats.
+            self.assertEqual(await betting_stats(str(self.final.id), wallet_id=wallet_id), {wallet_id: stats[wallet_id]})
+        self.assertEqual(await betting_stats(wallet_id="9"), {})
         self.assertIn("+300", betting_lines(stats["10"]))
         self.assertIn("`+300.00%`", betting_lines(stats["10"]))
         rows = await final_board_rows("Betting", None)
         self.assertEqual([(row.user_id, row.value, row.rank) for row in rows], [("10", 300, 1), ("11", -300, 2)])
+
+    async def test_betting_stats_read_no_ledger_while_nothing_has_settled(self):
+        await self.bet(9, 100)
+        with patch.object(TokenLedgerEntry, "find", wraps=TokenLedgerEntry.find) as ledger:
+            self.assertEqual(await betting_stats(), {})
+            self.assertEqual(await betting_stats(wallet_id="9"), {})
+        ledger.assert_not_called()
 
     async def test_no_winning_stake_and_forfeit_refund(self):
         await self.bet(9, 1000)
@@ -206,7 +216,9 @@ class TestFinalTokens(FinalScenarioCase):
         await recover_market(self.market.id)
         wallet = await TokenWallet.get("9")
         self.assertEqual(wallet.balance, -10000)
-        self.assertEqual(await wallet_summary(wallet), (0, 10000, 10000))
+        self.assertEqual(await wallet_summary(wallet), (0, 10000))
+        active_bet = await FinalBet.find_one({"wallet_id": wallet.id, "market_id": other.id, "active": True})
+        self.assertEqual(active_bet.amount, 10000)
         for amount, side in ((10001, other.contestants[0]), (9000, other.contestants[1])):
             with self.assertRaises(FinalError):
                 await self.bet(9, amount, side=side, version=1, market=other)

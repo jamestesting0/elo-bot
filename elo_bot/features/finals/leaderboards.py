@@ -3,11 +3,11 @@ from fractions import Fraction
 
 from elo_bot.core.finals import FinalError
 from elo_bot.features.tokens.stats import betting_stats
-from elo_bot.features.tokens.wallets import ensure_wallet
+from elo_bot.features.tokens.wallets import ensure_wallet, initialized_wallets
 from elo_bot.discord.mentions import mention_user
 from elo_bot.db import EloFinal, Player
 from elo_bot.db.final_models import FinalPrediction
-from elo_bot.db.token_models import TokenLedgerEntry, TokenWallet
+from elo_bot.db.token_models import TokenWallet
 from elo_bot.config.emojis import RANK_EMOJIS, TOKEN_EMOJI
 from elo_bot.features.finals.lifecycle import final_for_view
 from elo_bot.features.finals.labels import final_nickname
@@ -35,16 +35,12 @@ async def final_board_rows(lb_type: str, season: str) -> list[FinalBoardRow]:
         return [FinalBoardRow(user, wallet.profit, index, "Lifetime", wallet.settled, staked=wallet.staked)
                 for index, (user, wallet) in enumerate(ranked, 1)]
     if lb_type == "Tokens":
-        players = await Player.find_all().to_list()
-        wallets = await TokenWallet.find({"user_id": {"$in": [player.user_id for player in players]}}).to_list()
-        by_user = {wallet.user_id: wallet for wallet in wallets}
-        receipts = await TokenLedgerEntry.find({"operation_key": {
-            "$in": [f"grant:{wallet.id}" for wallet in wallets]}}).to_list()
-        granted = {entry.operation_key for entry in receipts}
-        for player in players:
-            wallet = by_user.get(player.user_id)
-            if wallet is None or not wallet.initialized or f"grant:{wallet.id}" not in granted:
-                by_user[player.user_id] = await ensure_wallet(player.user_id)
+        players = await Player.get_pymongo_collection().find({}, {"user_id": 1}).to_list()
+        user_ids = [player["user_id"] for player in players]
+        by_user = await initialized_wallets(user_ids)
+        for user_id in user_ids:
+            if user_id not in by_user:
+                by_user[user_id] = await ensure_wallet(user_id)
         values = [(wallet.user_id, max(wallet.balance, 0), 0, max(-wallet.balance, 0))
                   for wallet in by_user.values()]
         values.sort(key=lambda item: (-item[1], item[0]))

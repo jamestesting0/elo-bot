@@ -13,25 +13,35 @@ class BettingStats:
     profit: int = 0
 
 
-async def betting_stats(final_id: str | None = None) -> dict[str, BettingStats]:
-    """Settled bets per wallet. Refunded or undecided markets neither win nor lose, so they are left out."""
+async def betting_stats(final_id: str | None = None, *, wallet_id: str | None = None) -> dict[str, BettingStats]:
+    """Settled bets per wallet. Refunded or undecided markets neither win nor lose, so they are left out.
+
+    With `wallet_id`, only that wallet's markets and ledger entries are read.
+    """
     query: dict = {"state": "PAID", "desired_refund": False, "desired_winner": {"$ne": None}}
     if final_id is not None:
         query["final_id"] = final_id
+    if wallet_id is not None:
+        query[f"stakes.{wallet_id}"] = {"$exists": True}
     markets = await FinalBettingMarket.find(query).to_list()
+    if not markets:
+        return {}
+    ledger: dict = {"market_id": {"$in": [market.id for market in markets]}}
+    if wallet_id is not None:
+        ledger["wallet_id"] = wallet_id
     net: dict[tuple[str, str], int] = defaultdict(int)
-    for entry in await TokenLedgerEntry.find({"market_id": {"$in": [market.id for market in markets]}}).to_list():
+    for entry in await TokenLedgerEntry.find(ledger).to_list():
         net[entry.wallet_id, entry.market_id] += entry.amount
     stats: dict[str, BettingStats] = defaultdict(BettingStats)
     for market in markets:
-        for wallet_id, stake in market.stakes.items():
-            if not stake.amount:
+        for stake_wallet, stake in market.stakes.items():
+            if not stake.amount or wallet_id not in (None, stake_wallet):
                 continue
-            wallet = stats[wallet_id]
+            wallet = stats[stake_wallet]
             wallet.settled += 1
             wallet.won += stake.contestant == market.desired_winner
             wallet.staked += stake.amount
-            wallet.profit += net[wallet_id, market.id]
+            wallet.profit += net[stake_wallet, market.id]
     return dict(stats)
 
 

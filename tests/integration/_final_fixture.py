@@ -1,5 +1,6 @@
 import os
 import unittest
+from unittest.mock import patch
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -7,6 +8,7 @@ from beanie import init_beanie
 from pymongo import AsyncMongoClient
 
 from elo_bot.features.finals.persistence import FINAL_DOCUMENT_MODELS, register_final_indexes, require_transactions
+from elo_bot.features.finals import persistence
 from elo_bot.db import BaseLayout, Clan, EloFinal, Helper, Match, Player, PlayerSeasonData, RecordedMatch, Season
 from elo_bot.db.sequential_models import HelperSequentialRun
 
@@ -27,6 +29,7 @@ class FinalMongoCase(unittest.IsolatedAsyncioTestCase):
             *FINAL_DOCUMENT_MODELS,
         ], skip_indexes=True)
         await register_final_indexes()
+        self.enterContext(patch.object(persistence, "_TRANSACTIONS_SUPPORTED", False))
         await require_transactions()
 
     async def cleanup_database(self):

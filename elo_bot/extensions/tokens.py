@@ -1,5 +1,8 @@
+import asyncio
+import logging
 import math
 import re
+from functools import partial
 
 import interactions as ipy
 
@@ -29,6 +32,7 @@ from elo_bot.features.tokens.history import ledger_label, market_scopes, open_be
 ITEM_CONTROL = re.compile(
     r"^tokenitems\|(page|pick|buy|district|back)\|\d+\|(shop|inventory)\|[01]\|[a-f0-9]{32}(\|(?:[a-z_]+|\d+))?$"
 )
+_RECOVERING_TOKENS = asyncio.Lock()
 
 
 class TokenCommands(ipy.Extension):
@@ -36,11 +40,20 @@ class TokenCommands(ipy.Extension):
 
     @ipy.Task.create(ipy.IntervalTrigger(minutes=1))
     async def recover_token_work(self):
-        await recover_awards()
-        await recover_stakes(self.bot)
-        await items.release_expired_codes()
-        await release_orphan_queue_items()
-        await recover_exp()
+        if _RECOVERING_TOKENS.locked():
+            return
+        async with _RECOVERING_TOKENS:
+            for name, step in (
+                ("awards", recover_awards),
+                ("stakes", partial(recover_stakes, self.bot)),
+                ("expired codes", items.release_expired_codes),
+                ("orphan queue items", release_orphan_queue_items),
+                ("EXP", recover_exp),
+            ):
+                try:
+                    await step()
+                except Exception:
+                    logging.exception("Token recovery failed: %s", name)
 
     @ipy.listen(ipy.events.Startup)
     async def start_token_recovery(self):
@@ -270,12 +283,12 @@ class TokenCommands(ipy.Extension):
         await ctx.defer(ephemeral=hidden)
         try:
             wallet = await self._wallet(ctx, user_id=str(user.id) if user is not None else None)
-            available, _, debt = await wallet_summary(wallet)
+            available, debt = await wallet_summary(wallet)
             subject = user or ctx.author
             embed = ipy.Embed(title="**Tokens**", color=embed_color(), author=profile_author(subject),
                               description=f"**Available:** {available:,} {TOKEN_EMOJI}"
                               + (f"\n**Debt:** {debt:,} {TOKEN_EMOJI}" if debt else ""))
-            embed.add_field(name="__**Bets**__", value=betting_lines((await betting_stats()).get(wallet.id)))
+            embed.add_field(name="__**Bets**__", value=betting_lines((await betting_stats(wallet_id=wallet.id)).get(wallet.id)))
             lines = await open_bet_lines(wallet, await member_guild(ctx))
             while lines:
                 value = lines.pop(0)

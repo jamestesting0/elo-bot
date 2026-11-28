@@ -37,14 +37,14 @@ class TestFinalPublication(FinalScenarioCase):
         rendering.start()
         self.addCleanup(rendering.stop)
         self.final = await confirm_bracket(await self.roster(8), "manager")
-        self.message = MagicMock(id=100, pin=AsyncMock(), edit=AsyncMock())
+        self.message = MagicMock(id=100, pinned=False, pin=AsyncMock(), edit=AsyncMock())
         self.channel = MagicMock(send=AsyncMock(return_value=self.message), fetch_message=AsyncMock(return_value=self.message))
         self.messages = {"100": self.message}
 
         async def send(**payload):
             message_id = 99 + self.channel.send.await_count
             message = self.message if message_id == 100 else MagicMock(
-                id=message_id, pin=AsyncMock(), edit=AsyncMock())
+                 id=message_id, pinned=False, pin=AsyncMock(), edit=AsyncMock())
             message.author.id = 42
             message.nonce = payload.get("nonce")
             message.components = payload.get("components") or []
@@ -555,18 +555,20 @@ class TestFinalPublication(FinalScenarioCase):
         self.assertIsNone(payload["files"][0].description)
         self.assertEqual(round_select(payload).options[0].value, current.id)
 
-    async def test_market_changed_during_send_remains_pending_then_recovers_latest_state(self):
+    async def test_market_changed_during_send_republishes_latest_state_without_pending_error(self):
         market = await open_market(self.final, "QF1")
         async def close(**kwargs):
             await close_market(market.id)
             return self.message
         self.channel.send.side_effect = close
-        with self.assertRaises(FinalError):
-            await publish_betting_round(self.bot, self.final, "Quarterfinals")
-        self.channel.send.side_effect = self.send
-        await recover_final(self.final, bot=self.bot)
+        await publish_betting_round(self.bot, self.final, "Quarterfinals")
+        self.assertEqual(self.channel.send.await_count, 1)
+        self.message.edit.assert_awaited_once()
         self.assertIsNone(round_select(self.message.edit.await_args.kwargs))
-        self.assertEqual(self.channel.send.await_count, 2)
+        self.channel.history.assert_not_called()
+        post = (await EloFinal.get(self.final.id)).betting_posts["Quarterfinals"]
+        self.assertIsNone(post.error)
+        self.assertEqual(post.message_id, str(self.message.id))
     async def test_prediction_click_during_publication_does_not_invalidate_the_bracket(self):
         await change_prediction_state(self.final, True)
 

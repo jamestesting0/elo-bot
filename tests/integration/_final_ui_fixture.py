@@ -19,7 +19,7 @@ class FinalUICase(FinalScenarioCase):
         self.next_interaction = 1000
 
         async def send(**payload):
-            message = MagicMock(id=100 + len(self.posts), edit=AsyncMock(), pin=AsyncMock())
+            message = MagicMock(id=100 + len(self.posts), pinned=False, edit=AsyncMock(), pin=AsyncMock())
             message.author.id = 42
             message.nonce = payload.get("nonce")
             message.embeds = [payload["embed"]] if payload.get("embed") else []

@@ -3,13 +3,85 @@ from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from beanie import PydanticObjectId
+from beanie import Link, PydanticObjectId
 from beanie.odm.fields import LinkInfo, LinkTypes
 from beanie.odm.settings.document import DocumentSettings
+from bson import DBRef
 from pydantic import JsonValue
 
-from elo_bot.features.queue.state import add_player_to_queue, normalize_queue_timestamps, remove_player_from_queue
-from elo_bot.db import Player, Queue
+from elo_bot.features.queue.state import (
+    add_player_to_queue,
+    get_closest_elo_difference,
+    get_last_opponent,
+    get_match_queue,
+    normalize_queue_timestamps,
+    remove_player_from_queue,
+)
+from elo_bot.db import Player, Queue, RecordedMatch
+
+
+def recorded_match(match_id: str, opponent: str) -> RecordedMatch:
+    return RecordedMatch.model_construct(id=match_id, players={"111": SimpleNamespace(opponent=opponent)})
+
+
+def reference(match_id: str) -> Link:
+    return Link(DBRef("recorded_matches", match_id), RecordedMatch)
+
+
+class TestQueueLookups(unittest.IsolatedAsyncioTestCase):
+    async def test_last_opponent_reads_only_the_newest_recorded_match(self) -> None:
+        cases = [
+            ("references only", [reference("3"), reference("11"), reference("7")], "11"),
+            ("newest already loaded", [reference("3"), recorded_match("12", "loaded"), reference("7")], None),
+        ]
+        for label, history, fetched_id in cases:
+            with self.subTest(label):
+                # Given: a history in storage order, not id order.
+                player = Player.model_construct(user_id="111", matches=history)
+                newest = recorded_match("11", "fetched")
+                with patch.object(RecordedMatch, "get", new=AsyncMock(return_value=newest)) as get:
+                    # When
+                    opponent = await get_last_opponent(player)
+                # Then: only the highest match id is read, and the rest of the history stays unloaded.
+                if fetched_id is None:
+                    self.assertEqual(opponent, "loaded")
+                    get.assert_not_awaited()
+                else:
+                    self.assertEqual(opponent, "fetched")
+                    self.assertEqual(get.await_args.args, (fetched_id,))
+                self.assertIsInstance(player.matches[0], Link)
+
+    async def test_dangling_newest_reference_uses_the_newest_stored_match(self) -> None:
+        cases = [
+            ("older matches exist", [recorded_match("3", "older"), recorded_match("7", "newer")], "newer"),
+            ("whole history dangling", [], None),
+        ]
+        for label, stored, expected in cases:
+            with self.subTest(label):
+                # Given: the newest reference points at a deleted match.
+                player = Player.model_construct(user_id="111", matches=[reference("3"), reference("11"), reference("7")])
+                with patch.object(RecordedMatch, "get", new=AsyncMock(return_value=None)), \
+                        patch.object(RecordedMatch, "find") as find:
+                    find.return_value.to_list = AsyncMock(return_value=stored)
+                    # When / Then: the result matches a fully fetched history, which drops dangling links.
+                    self.assertEqual(await get_last_opponent(player), expected)
+                find.assert_called_once_with({"_id": {"$in": ["3", "11", "7"]}})
+
+    async def test_closest_elo_difference_reads_only_other_players_elo(self) -> None:
+        for others, expected in (([SimpleNamespace(elo=1180), SimpleNamespace(elo=930)], 70), ([], None)):
+            with self.subTest(expected=expected), patch("elo_bot.features.queue.state.Player") as model:
+                model.find.return_value.project.return_value.to_list = AsyncMock(return_value=others)
+                difference = await get_closest_elo_difference(Player.model_construct(user_id="111", elo=1000))
+                self.assertEqual(difference, expected)
+                model.find.assert_called_once_with({"user_id": {"$ne": "111"}})
+                self.assertEqual(set(model.find.return_value.project.call_args.args[0].model_fields), {"elo"})
+
+    async def test_queue_lookup_loads_players_without_their_match_history(self) -> None:
+        queue = Queue.model_construct(tier=3)
+        with patch("elo_bot.features.queue.state.Queue") as model:
+            model.find_one = AsyncMock(return_value=queue)
+            self.assertIs(await get_match_queue(3), queue)
+        self.assertEqual(model.find_one.await_args.kwargs, {"fetch_links": True, "nesting_depth": 1})
 
 
 class TestQueueStateConsistency(unittest.IsolatedAsyncioTestCase):

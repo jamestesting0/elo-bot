@@ -3,6 +3,7 @@ from datetime import datetime
 
 import interactions as ipy
 from beanie.odm.operators.find.comparison import NotIn
+from pydantic import BaseModel, Field
 
 from elo_bot.config.emojis import IMPORTANT_EMOJI, ERROR_EMOJI
 from elo_bot.config.presentation import FOOTER_TEXT, UNAVAILABLE_IMAGE
@@ -15,6 +16,40 @@ from elo_bot.db.final_models import FinalMatchResult
 from elo_bot.features.finals.matches import require_ongoing_match
 from elo_bot.features.finals.scout_images import request_scout_views
 from elo_bot.features.matches.controls import update_match
+
+
+class _BaseCandidate(BaseModel):
+    link: str
+    image_url: str
+    quality: str
+    records: list = Field(default_factory=list)
+
+
+async def _ongoing_base_links(player_id: str) -> list[str]:
+    links = []
+    for match in await Match.find({"participants.user_id": player_id}).to_list():
+        opponent = next(p for p in match.participants if p.user_id != player_id)
+        links.extend(base.link for base in opponent.bases if base)
+    return links
+
+
+async def _final_base_history(player_id: str) -> tuple[dict[str, float], dict[str, int]]:
+    hits: dict[str, float] = {}
+    usage: dict[str, int] = {}
+    history = await FinalMatchResult.find({"snapshot.contestants": player_id, "snapshot.outcome": "Played"}).to_list()
+    seen_attempts = set()
+    for result in history:
+        attempt_key = (result.final_id, result.node_id, result.contestant_revision, result.attempt)
+        if attempt_key in seen_attempts:
+            continue
+        seen_attempts.add(attempt_key)
+        for owner, links in result.bases.items():
+            if owner == player_id:
+                continue
+            for link in filter(None, links):
+                hits[link] = max(hits.get(link, 0), result.created_at)
+                usage[link] = usage.get(link, 0) + 1
+    return hits, usage
 
 
 async def assign_bases(bot: ipy.Client, token: str, player: int, opponent: int) -> None:
@@ -60,6 +95,8 @@ async def choose_bases(token: str, player: ipy.User, opponent: ipy.User,
     opponent_participant = next(p for p in match.participants if p.user_id == str(opponent.id))
     player_participant = next(p for p in match.participants if p.user_id == str(player.id))
     assigned = {}
+    on_going_bases: list[str] | None = None
+    final_history: tuple[dict[str, float], dict[str, int]] | None = None
     for base in opponent_participant.bases:
         index += 1
         embed = ipy.Embed(
@@ -78,15 +115,8 @@ async def choose_bases(token: str, player: ipy.User, opponent: ipy.User,
             bases_for_opponent = [b.link for b in player_participant.bases if b]
 
             # find bases the player has just attacked
-            on_going_bases = []
-            on_going_matches = await Match.find(
-                {"participants.user_id": str(player.id)}
-            ).to_list()
-            for m in on_going_matches:
-                opp = next(p for p in m.participants if p.user_id != str(player.id))
-                for base_data in opp.bases:
-                    if base_data:
-                        on_going_bases.append(base_data.link)
+            if on_going_bases is None:
+                on_going_bases = await _ongoing_base_links(str(player.id))
 
             # filter bases built the player themselves
             # filter bases identical to opponent's bases if it is not a war match
@@ -101,7 +131,7 @@ async def choose_bases(token: str, player: ipy.User, opponent: ipy.User,
                 NotIn(BaseLayout.link, bases_for_opponent),
                 NotIn(BaseLayout.link, on_going_bases),
                 BaseLayout.expiration_date > now
-            ).to_list()
+            ).project(_BaseCandidate).to_list()
 
             # no available base for the player
             if not bases_filtered:
@@ -109,24 +139,11 @@ async def choose_bases(token: str, player: ipy.User, opponent: ipy.User,
                 embed.description = f"{IMPORTANT_EMOJI} Base missing.\n"
                 continue
 
-            final_hits = {}
-            final_usage = {}
-            if final:
-                history = await FinalMatchResult.find({"snapshot.contestants": str(player.id), "snapshot.outcome": "Played"}).to_list()
-                seen_attempts = set()
-                for result in history:
-                    attempt_key = (result.final_id, result.node_id, result.contestant_revision, result.attempt)
-                    if attempt_key in seen_attempts:
-                        continue
-                    seen_attempts.add(attempt_key)
-                    for owner, links in result.bases.items():
-                        if owner == str(player.id):
-                            continue
-                        for link in filter(None, links):
-                            final_hits[link] = max(final_hits.get(link, 0), result.created_at)
-                            final_usage[link] = final_usage.get(link, 0) + 1
+            if final and final_history is None:
+                final_history = await _final_base_history(str(player.id))
+            final_hits, final_usage = final_history or ({}, {})
 
-            def latest_player_attack_timestamp(base_layout: BaseLayout) -> int | float:
+            def latest_player_attack_timestamp(base_layout: _BaseCandidate) -> int | float:
                 latest_timestamp: int | float = final_hits.get(base_layout.link, 0)
                 for record in base_layout.records:
                     if not isinstance(record, (list, tuple)) or len(record) < 4:

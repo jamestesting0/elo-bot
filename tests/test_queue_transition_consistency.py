@@ -124,7 +124,7 @@ class TestQueueTransitionConsistency(unittest.IsolatedAsyncioTestCase):
         # Given: dequeue is paused at its database write while another player joins.
         self.seed(3, "111")
         self.pause_dequeue = True
-        ctx = MagicMock(author=MagicMock(id=111), send=AsyncMock())
+        ctx = MagicMock(author=MagicMock(id=111), defer=AsyncMock(), send=AsyncMock())
         author = MagicMock(spec=ipy.Member, id=222)
         author.has_role.return_value = False
 
@@ -199,7 +199,7 @@ class TestQueueTransitionConsistency(unittest.IsolatedAsyncioTestCase):
         # Given
         self.seed(1, "111")
         self.seed(2, "111")
-        ctx = MagicMock(author=MagicMock(id=111), send=AsyncMock())
+        ctx = MagicMock(author=MagicMock(id=111), defer=AsyncMock(), send=AsyncMock())
         # When
         await self.cog.match_dequeue.callback.func(self.cog, ctx)
         # Then

@@ -3,7 +3,10 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Optional
 
-from elo_bot.db import Match, Player, Queue
+from beanie import Link
+from pydantic import BaseModel
+
+from elo_bot.db import Match, Player, Queue, RecordedMatch
 from elo_bot.db.player_models import QueueDistrictSelection
 from elo_bot.features.matches.occupancy import PlayerOccupied
 from elo_bot.features.matches.queued_districts import find_attempt_queue
@@ -26,6 +29,10 @@ class QueueOutcome:
     status: QueueOutcomeStatus
     occupied: PlayerOccupied | None = None
     selection: QueueDistrictSelection | None = None
+
+
+class _EloRating(BaseModel):
+    elo: int
 
 
 def autoqueue_expiry(duration: str, now: int | None = None) -> str | None:
@@ -51,20 +58,30 @@ def is_autoqueue_active(expiry: str, now: int | None = None) -> bool:
     return int(expiry) > current_epoch
 
 
+def _recorded_match_number(match: RecordedMatch | Link[RecordedMatch]) -> int:
+    return int(match.ref.id if isinstance(match, Link) else match.id)
+
+
 async def get_last_opponent(player: Player) -> Optional[str]:
     if not player.matches:
         return None
 
-    await player.fetch_link(Player.matches
-                            )
-    sorted_matches = sorted(player.matches, key=lambda m: int(m.id), reverse=True)
-    last_match = sorted_matches[0]
+    last_match = max(player.matches, key=_recorded_match_number)
+    if isinstance(last_match, Link):
+        last_match = await last_match.fetch()
+    if isinstance(last_match, Link):
+        # The newest reference is dangling: like a fetched history, use the newest match that still exists.
+        ids = [match.ref.id if isinstance(match, Link) else match.id for match in player.matches]
+        stored = await RecordedMatch.find({"_id": {"$in": ids}}).to_list()
+        if not stored:
+            return None
+        last_match = max(stored, key=_recorded_match_number)
 
     return last_match.players[player.user_id].opponent
 
 
 async def get_match_queue(tier: int) -> Queue:
-    queue = await Queue.find_one(Queue.tier == tier, fetch_links=True)
+    queue = await Queue.find_one(Queue.tier == tier, fetch_links=True, nesting_depth=1)
     if queue:
         return queue
 
@@ -158,17 +175,9 @@ async def remove_matched_queue_attempts(match: Match) -> None:
                 await queue.save_changes()
 
 
-async def get_closest_elo_player(player: Player) -> Optional[Player]:
-    candidates = [
-        candidate
-        for candidate in await Player.find_all().to_list()
-        if str(candidate.user_id) != str(player.user_id)
-    ]
-
-    if not candidates:
-        return None
-
-    return min(candidates, key=lambda candidate: abs(candidate.elo - player.elo))
+async def get_closest_elo_difference(player: Player) -> Optional[int]:
+    others = await Player.find({"user_id": {"$ne": str(player.user_id)}}).project(_EloRating).to_list()
+    return min((abs(other.elo - player.elo) for other in others), default=None)
 
 
 async def promote_tier1_aged_players(tier0_queue: Queue, tier1_queue: Queue, now: float):

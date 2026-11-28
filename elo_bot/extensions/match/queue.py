@@ -35,6 +35,7 @@ from elo_bot.features.tokens.queue_items import release_queue_items
 class QueueCommands:
     @base.subcommand(sub_cmd_name="dequeue", sub_cmd_description="Stop queuing for a match based on your league")
     async def match_dequeue(self, ctx: ipy.SlashContext):
+        await ctx.defer(ephemeral=True)
         player = await Player.find_one(Player.user_id == str(ctx.author.id))
         if not player:
             await ctx.send(f"{ERROR_EMOJI} You are not registered in the elo system, "
@@ -45,7 +46,7 @@ class QueueCommands:
         player_removed = False
         async with QUEUE_OPERATION_LOCK:
             for tier in QUEUE_TIERS:
-                queue = await Queue.find_one(Queue.tier == tier, fetch_links=True)
+                queue = await Queue.find_one(Queue.tier == tier, fetch_links=True, nesting_depth=1)
                 attempt = queue.token_attempts.get(str(ctx.author.id)) if queue else None
                 if queue and remove_player_from_queue(queue, str(ctx.author.id)):
                     await queue.save_changes()

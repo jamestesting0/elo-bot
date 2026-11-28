@@ -4,6 +4,7 @@ import random
 import secrets
 from collections.abc import Awaitable, Callable
 from datetime import datetime
+from weakref import WeakValueDictionary
 
 import interactions as ipy
 from beanie import PydanticObjectId
@@ -294,7 +295,7 @@ async def cancel_match(bot: ipy.Client, token):
 
 
 # per-token locks to prevent concurrent confirm_match calls on the same match
-_confirm_match_locks: dict[str, asyncio.Lock] = {}
+_confirm_match_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
 
 class MatchChannelUnavailable(RuntimeError):
@@ -378,7 +379,7 @@ async def confirm_match(bot: ipy.Client, token: str) -> str:
             if match.base_submission:
                 for participant in match.participants:
 
-                    player = await Player.find_one(Player.user_id == participant.user_id, fetch_links=True)
+                    player = await Player.find_one(Player.user_id == participant.user_id)
 
                     # for each assigned district, check if a valid preset base exists
                     new_bases = []

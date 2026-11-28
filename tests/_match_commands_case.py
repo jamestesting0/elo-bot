@@ -128,7 +128,7 @@ class MatchCommandsCase(unittest.IsolatedAsyncioTestCase):
         match.save_changes = AsyncMock()
 
         layouts_query = MagicMock()
-        layouts_query.to_list = AsyncMock(return_value=layouts)
+        layouts_query.project.return_value.to_list = AsyncMock(return_value=layouts)
         matches_query = MagicMock()
         matches_query.to_list = AsyncMock(return_value=[])
 

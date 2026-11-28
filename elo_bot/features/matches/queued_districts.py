@@ -46,7 +46,7 @@ async def find_attempt_match(user_id: str, attempt_id: str) -> Match | None:
 
 async def find_attempt_queue(user_id: str, attempt_id: str, tiers: list[int]) -> Queue | None:
     for tier in tiers:
-        queue = await Queue.find_one(Queue.tier == tier, fetch_links=True)
+        queue = await Queue.find_one(Queue.tier == tier, fetch_links=True, nesting_depth=1)
         if queue is None:
             continue
         selection = queue.district_selections.get(user_id)

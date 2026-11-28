@@ -31,8 +31,8 @@ from elo_bot.features.results.records import add_recorded_match
 async def record_match(guild: ipy.Guild, bot: ipy.Client, player1_id: str, player2_id: str, response: dict[str, str],
                        final_districts: list[str], token: str = None, *, manual_key: str | None = None):
     # fetch players
-    player1 = await Player.find_one(Player.user_id == player1_id, fetch_links=True)
-    player2 = await Player.find_one(Player.user_id == player2_id, fetch_links=True)
+    player1 = await Player.find_one(Player.user_id == player1_id)
+    player2 = await Player.find_one(Player.user_id == player2_id)
 
     player1_results = response["player1"].split("\n")
     player1_stars = list(map(get_stars, player1_results))

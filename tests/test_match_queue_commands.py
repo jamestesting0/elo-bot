@@ -1,6 +1,8 @@
 from datetime import datetime
 from unittest.mock import MagicMock, AsyncMock, patch, ANY
 import interactions as ipy
+import asyncio
+
 from elo_bot.features.queue.policy import (
     QUEUE_TIER_AGED, QUEUE_TIER_MIXED, QUEUE_TIER_PRIORITY, QUEUE_TIER_NORMAL, QUEUE_TIER1_AGED_AFTER_SECONDS,
 )
@@ -108,7 +110,7 @@ class TestMatchCommands(MatchCommandsCase):
 
         mock_server_state_current.return_value = MagicMock(queue_disabled=False)
         mock_player.find_one = AsyncMock(return_value=player)
-        mock_player.find_all.return_value.to_list = AsyncMock(return_value=[player, far_player])
+        mock_player.find.return_value.project.return_value.to_list = AsyncMock(return_value=[far_player])
         mock_queue.find_one = AsyncMock(side_effect=[tier0, tier1, tier2, tier3])
         mock_is_occupied.return_value = None
 
@@ -142,7 +144,7 @@ class TestMatchCommands(MatchCommandsCase):
 
         mock_server_state_current.return_value = MagicMock(queue_disabled=False)
         mock_player.find_one = AsyncMock(return_value=player)
-        mock_player.find_all.return_value.to_list = AsyncMock(return_value=[player])
+        mock_player.find.return_value.project.return_value.to_list = AsyncMock(return_value=[])
         mock_queue.find_one = AsyncMock(side_effect=[tier0, tier1, tier2, tier3])
         mock_is_occupied.return_value = None
 
@@ -178,7 +180,7 @@ class TestMatchCommands(MatchCommandsCase):
 
         mock_server_state_current.return_value = MagicMock(queue_disabled=False)
         mock_player.find_one = AsyncMock(return_value=player)
-        mock_player.find_all.return_value.to_list = AsyncMock(return_value=[player, recent_opponent])
+        mock_player.find.return_value.project.return_value.to_list = AsyncMock(return_value=[recent_opponent])
         mock_queue.find_one = AsyncMock(side_effect=[tier0, tier1, tier2, tier3])
         mock_is_occupied.return_value = None
         mock_get_last_opponent.side_effect = [recent_opponent.user_id, None]
@@ -215,7 +217,7 @@ class TestMatchCommands(MatchCommandsCase):
 
         mock_server_state_current.return_value = MagicMock(queue_disabled=False)
         mock_player.find_one = AsyncMock(return_value=player)
-        mock_player.find_all.return_value.to_list = AsyncMock(return_value=[player, opponent])
+        mock_player.find.return_value.project.return_value.to_list = AsyncMock(return_value=[opponent])
         mock_queue.find_one = AsyncMock(side_effect=[tier0, tier1, tier2, tier3])
         mock_is_occupied.return_value = None
 
@@ -268,6 +270,37 @@ class TestMatchCommands(MatchCommandsCase):
 
         # Verify
         ctx.send.assert_called_with(f"{ERROR_EMOJI} You are already in the match-making queue.", ephemeral=True)
+
+    @patch_sites(('elo_bot.features.hosting.war.war_start.Player', 'elo_bot.extensions.match.queue.Player', 'elo_bot.extensions.match.lifecycle.Player', 'elo_bot.extensions.match.results.Player', 'elo_bot.extensions.match.hosting.Player', 'elo_bot.features.queue.state.Player', 'elo_bot.features.queue.matching.Player', 'elo_bot.features.matches.lifecycle.Player', 'elo_bot.features.matches.attack_bases.Player', 'elo_bot.features.results.recording.Player'))
+    @patch_sites(('elo_bot.extensions.match.queue.Queue', 'elo_bot.features.queue.state.Queue', 'elo_bot.features.queue.matching.Queue'))
+    async def test_match_dequeue_acknowledges_before_waiting_for_the_queue_lock(self, mock_queue, mock_player):
+        # Given: matchmaking holds the queue lock.
+        deferred = asyncio.Event()
+        ctx = MagicMock(spec=ipy.SlashContext)
+        ctx.author = MagicMock(spec=ipy.User)
+        ctx.author.id = 123
+        ctx.defer = AsyncMock(side_effect=lambda **_: deferred.set())
+        ctx.send = AsyncMock()
+        player = MagicMock(spec=Player, token_items_active=False)
+        player.user_id = "123"
+        mock_player.find_one = AsyncMock(return_value=player)
+        mock_queue.find_one = AsyncMock(return_value=None)
+        lock = asyncio.Lock()
+        self.enterContext(patch.object(match_queue_module, "QUEUE_OPERATION_LOCK", lock))
+
+        async with lock:
+            # When
+            task = asyncio.create_task(self.cog.match_dequeue.callback.func(self.cog, ctx))
+            async with asyncio.timeout(5):
+                await deferred.wait()
+            # Then: the interaction is acknowledged while the lock is still held.
+            ctx.defer.assert_awaited_once_with(ephemeral=True)
+            mock_queue.find_one.assert_not_awaited()
+        async with asyncio.timeout(5):
+            await task
+        ctx.send.assert_awaited_once()
+        self.assertTrue(ctx.send.await_args.args[0].startswith(str(ERROR_EMOJI)))
+        self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
 
     @patch_sites(('elo_bot.features.hosting.war.war_start.Player', 'elo_bot.extensions.match.queue.Player', 'elo_bot.extensions.match.lifecycle.Player', 'elo_bot.extensions.match.results.Player', 'elo_bot.extensions.match.hosting.Player', 'elo_bot.features.queue.state.Player', 'elo_bot.features.queue.matching.Player', 'elo_bot.features.matches.lifecycle.Player', 'elo_bot.features.matches.attack_bases.Player', 'elo_bot.features.results.recording.Player'))
     @patch_sites(('elo_bot.extensions.match.queue.Queue', 'elo_bot.features.queue.state.Queue', 'elo_bot.features.queue.matching.Queue'))

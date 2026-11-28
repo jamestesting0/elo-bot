@@ -164,7 +164,7 @@ class TestQueueCore(unittest.IsolatedAsyncioTestCase):
                 patch('elo_bot.features.queue.matching.is_player_occupied', new=AsyncMock(return_value=None)), \
                 patch('elo_bot.features.queue.matching.initiate_match', new=AsyncMock(side_effect=insert_match)) as initiate_match:
             player_model.find_one = AsyncMock(return_value=player)
-            player_model.find_all.return_value.to_list = AsyncMock(return_value=[player, opponent])
+            player_model.find.return_value.project.return_value.to_list = AsyncMock(return_value=[opponent])
 
             # When
             matched_outcome = await match_queue_module.queue_player(self.bot, member, priority=True)

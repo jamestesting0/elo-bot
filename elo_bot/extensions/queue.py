@@ -34,7 +34,7 @@ class QueueCommands(ipy.Extension):
 
         for i in range(0, 4):
             description = ""
-            queue = await Queue.find_one(Queue.tier == i, fetch_links=True)
+            queue = await Queue.find_one(Queue.tier == i, fetch_links=True, nesting_depth=1)
             if queue and queue.players:
                 guild = await member_guild(ctx)
                 members = await asyncio.gather(*(guild.fetch_member(player.user_id) for player in queue.players))

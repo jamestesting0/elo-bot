@@ -103,12 +103,23 @@ class TestBaseQualitySelection(unittest.IsolatedAsyncioTestCase):
                         layouts = [b for b in layouts if getattr(b, field) > condition['$gt']]
                 else:
                     layouts = [b for b in layouts if getattr(b, field) == condition]
-        return SimpleNamespace(to_list=AsyncMock(return_value=layouts))
+        def project(model):
+            self.assertEqual(set(model.model_fields), {'link', 'image_url', 'quality', 'records'})
+            return SimpleNamespace(
+                to_list=AsyncMock(return_value=[model.model_validate(vars(layout)) for layout in layouts]),
+            )
+        return SimpleNamespace(project=project, to_list=AsyncMock(return_value=layouts))
 
     async def choose(self):
         return await match_base_store_module.choose_bases(
             'QUALITY', SimpleNamespace(id=111), SimpleNamespace(id=222), True,
         )
+
+    async def test_missing_districts_share_one_open_match_lookup_and_load_only_candidate_fields(self):
+        result = await self.choose()
+        self.assertTrue(all(result.participants[1].bases))
+        self.assertEqual(self.match_model.find.call_count, 1)
+        self.assertEqual(len(self.requests), len(DISTRICTS))
 
     async def test_retry_does_not_upgrade_missing_secondary_base(self):
         self.layouts = [b for b in self.layouts if b.link != 'Barbarian Camp/Great']

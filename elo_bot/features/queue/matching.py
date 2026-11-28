@@ -26,7 +26,7 @@ from elo_bot.features.queue.state import (
     QueueOutcome,
     QueueOutcomeStatus,
     add_player_to_queue,
-    get_closest_elo_player,
+    get_closest_elo_difference,
     get_last_opponent,
     get_match_queue,
     is_autoqueue_active,
@@ -221,8 +221,7 @@ async def queue_player(
         stored_priority = bool(player.priority)
         requested_priority = False
         if priority:
-            closest_player = await get_closest_elo_player(player)
-            closest_elo_diff = abs(closest_player.elo - player.elo) if closest_player else None
+            closest_elo_diff = await get_closest_elo_difference(player)
             requested_priority = closest_elo_diff is not None and closest_elo_diff > 100
 
         initial_tier = QUEUE_TIER_PRIORITY if stored_priority or requested_priority else QUEUE_TIER_NORMAL

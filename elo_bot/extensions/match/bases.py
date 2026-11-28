@@ -298,23 +298,6 @@ class MatchBaseCommands:
                             ipy.DateTrigger(date)
                         )
                         task.start()
-            else:
-                # single scheduled time
-                t = match.matched_time
-                if t and (t - 600 - ts) < 600:
-                    date = datetime.fromtimestamp(t - 600)
-
-                    task1 = ipy.Task(
-                        functools.partial(assign_bases, self.bot, token, 0, 1),
-                        ipy.DateTrigger(date)
-                    )
-                    task1.start()
-
-                    task2 = ipy.Task(
-                        functools.partial(assign_bases, self.bot, token, 1, 0),
-                        ipy.DateTrigger(date)
-                    )
-                    task2.start()
 
     @base_group.subcommand(sub_cmd_name="remove-all", sub_cmd_description="Remove all bases for a match")
     @ipy.slash_option(

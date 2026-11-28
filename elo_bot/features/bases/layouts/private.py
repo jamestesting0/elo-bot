@@ -22,7 +22,7 @@ async def update_private_base_message(ctx: ipy.ComponentContext, district: str, 
     index = min(max(index, 0), len(bases) - 1)
     base = bases[index]
 
-    player = await Player.find_one(Player.user_id == str(ctx.author.id), fetch_links=True)
+    player = await Player.find_one(Player.user_id == str(ctx.author.id))
     is_preset = False
     if player and base.district in player.base_presets:
         preset_base = player.base_presets[base.district]

@@ -15,6 +15,7 @@ from elo_bot.discord.embeds import embed_color, footer_image
 from elo_bot.config.emojis import ERROR_EMOJI, GIVEAWAY_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.ids import GUILD_IDS, LVL1_ROLES
 from elo_bot.db import Giveaway, Player, Season
+from elo_bot.features.seasons.selection import SeasonWindowRow
 from elo_bot.core.parsing import extract_integer
 from elo_bot.discord.mentions import mention_user
 from elo_bot.features.leaderboards.stats import get_season_matches
@@ -303,7 +304,7 @@ class GiveawayCommands(ipy.Extension):
 
             return
 
-        seasons = await Season.find_all().sort("season_number").to_list()
+        seasons = await Season.find_all().sort("season_number").project(SeasonWindowRow).to_list()
         season_start = int(seasons[-1].end) if seasons else -1
         season_end = datetime.now().timestamp()
         season_matches = get_season_matches(player.matches, season_start, season_end)

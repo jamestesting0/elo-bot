@@ -20,7 +20,9 @@ from elo_bot.features.bases.fingerprints.runtime import InferenceWorker, selecte
 from elo_bot.features.bases.fingerprints.types import (
     DISTRICTS, ComparisonSummary, ExtractionResult, FingerprintError, ImageInput,
 )
-from elo_bot.db.fingerprint_types import PIPELINE_ID, PIPELINE_IDENTITIES, BaseFingerprint, ExtractionState, utcnow
+from elo_bot.db.fingerprint_types import (
+    PIPELINE_ID, PIPELINE_IDENTITIES, BaseFingerprint, ExtractionState, ImageAttachment, utcnow,
+)
 from elo_bot.config.ids import BASE_SUBMISSION_CHANNEL, LVL1_ROLES, WHITELISTED_STAFFS
 from elo_bot.db import BaseExtractionRun, BaseFingerprintTask, BaseLayout
 
@@ -172,6 +174,28 @@ class FingerprintService:
         finally:
             await asyncio.to_thread(shutil.rmtree, directory, True)
 
+    async def _comparison_inputs(
+        self, directory: Path, query: BaseFingerprint, base: BaseLayout, candidate: BaseFingerprint,
+        attachment: ImageAttachment | None,
+    ) -> list[ImageInput]:
+        async def prepare(path: Path, expected: BaseFingerprint, url: str, identity: ImageAttachment | None
+                          ) -> ImageInput:
+            source_url = await download_image(self.bot, url, identity, path)
+            return ImageInput(path=str(path), source_revision=expected.source_revision, source_image_url=source_url,
+                              district_id=expected.district_id, pipeline_id=PIPELINE_ID)
+
+        results = await asyncio.gather(
+            prepare(directory / "0", query, query.source_image_url, attachment),
+            prepare(directory / "1", candidate, base.image_url, base.image_attachment),
+            return_exceptions=True,
+        )
+        inputs = []
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
+            inputs.append(result)
+        return inputs
+
     async def compare(self, query: BaseFingerprint, base: BaseLayout, *, fuzzy: bool, attachment=None
                       ) -> tuple[bytes, ComparisonSummary]:
         candidate = base.fingerprint
@@ -180,15 +204,7 @@ class FingerprintService:
         directory = SCRATCH / self.deployment / f"compare-{uuid4()}"
         try:
             directory.mkdir(parents=True)
-            inputs = []
-            for index, (fingerprint, url, identity) in enumerate((
-                    (query, query.source_image_url, attachment),
-                    (candidate, base.image_url, base.image_attachment))):
-                path = directory / str(index)
-                source_url = await download_image(self.bot, url, identity, path)
-                inputs.append(ImageInput(path=str(path), source_revision=fingerprint.source_revision,
-                                         source_image_url=source_url, district_id=fingerprint.district_id,
-                                         pipeline_id=PIPELINE_ID))
+            inputs = await self._comparison_inputs(directory, query, base, candidate, attachment)
             response = await self.cpu.request({"images": [source.model_dump() for source in inputs],
                                                "compare": [fp.model_dump(mode="json") for fp in (query, candidate)],
                                                "fuzzy": fuzzy})
@@ -210,15 +226,7 @@ class FingerprintService:
         directory = SCRATCH / self.deployment / f"labels-{uuid4()}"
         try:
             directory.mkdir(parents=True)
-            inputs = []
-            for index, (expected, url, identity) in enumerate((
-                    (query, query.source_image_url, attachment),
-                    (fingerprint, base.image_url, base.image_attachment))):
-                path = directory / str(index)
-                source_url = await download_image(self.bot, url, identity, path)
-                inputs.append(ImageInput(path=str(path), source_revision=expected.source_revision,
-                                         source_image_url=source_url, district_id=expected.district_id,
-                                         pipeline_id=PIPELINE_ID))
+            inputs = await self._comparison_inputs(directory, query, base, fingerprint, attachment)
             response = await self.cpu.request({"images": [source.model_dump() for source in inputs],
                                                "labels": [fp.model_dump(mode="json") for fp in (query, fingerprint)]})
             if response.get("labels") is not True:

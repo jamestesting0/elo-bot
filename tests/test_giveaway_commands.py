@@ -217,6 +217,7 @@ class TestGiveawayRuntime(unittest.IsolatedAsyncioTestCase):
         ctx.send = AsyncMock()
         seasons = MagicMock()
         seasons.sort.return_value = seasons
+        seasons.project.return_value = seasons
         seasons.to_list = AsyncMock(return_value=[])
 
         # When: the first entry succeeds and the second atomic update rejects a duplicate

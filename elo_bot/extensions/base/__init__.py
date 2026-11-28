@@ -1,4 +1,5 @@
 import asyncio
+import logging
 
 import anyio
 
@@ -31,6 +32,7 @@ class BaseCommands(BaseExtractionCommands, BaseSearchCommands, BaseSubmissionCom
         self._similarity = SearchSessions()
         self._review_refresh_cursor = None
         self._review_refresh_retry_after: dict[str, float] = {}
+        self._builder_names_task: asyncio.Task[None] | None = None
 
 
 
@@ -92,11 +94,17 @@ class BaseCommands(BaseExtractionCommands, BaseSearchCommands, BaseSubmissionCom
 
 
 
+
+    @staticmethod
+    def _log_builder_names_failure(task: asyncio.Task[None]) -> None:
+        if not task.cancelled() and (error := task.exception()) is not None:
+            logging.error("Unable to warm base builder names", exc_info=error)
 
     @ipy.listen(ipy.events.Startup)
     async def on_start(self):
         print("➤ Base commands loaded")
-        asyncio.create_task(self.warm_builder_names())
+        self._builder_names_task = asyncio.create_task(self.warm_builder_names())
+        self._builder_names_task.add_done_callback(self._log_builder_names_failure)
         self.bot.base_fingerprints.start()
         self.refresh_similarity_buttons.start()
 

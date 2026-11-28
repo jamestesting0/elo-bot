@@ -33,6 +33,9 @@ class FingerprintSearchStateMixin:
             return next((base for base in self.bases if base.id == query["_id"] and base.quality != "Private"), None)
 
         self.enterContext(patch.object(BaseLayout, "find_one", new=AsyncMock(side_effect=visible)))
+        self.enterContext(patch.object(BaseLayout, "get_pymongo_collection", return_value=MagicMock(
+            find=MagicMock(side_effect=lambda query: layout_cursor(self.bases, query)),
+        )))
         self.find = self.enterContext(patch('elo_bot.extensions.base.search.find_matches', new=AsyncMock(
             return_value=(self.scores, 3, 3))))
 
@@ -46,3 +49,13 @@ class FingerprintSearchStateMixin:
 
     async def search(self, ctx):
         await self.cog.find_similar_submission.callback.func(self.cog, ctx)
+
+
+def layout_cursor(bases: list[BaseLayout], query: dict) -> MagicMock:
+    cursor = MagicMock()
+    cursor.__aiter__.return_value = [
+        base.model_dump(by_alias=True) for base in reversed(bases)
+        if base.id in query["_id"]["$in"] and base.district == query["district"]
+        and base.quality != query["quality"]["$ne"] and base.builder_id == query.get("builder_id", base.builder_id)
+    ]
+    return cursor

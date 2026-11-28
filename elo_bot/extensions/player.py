@@ -16,7 +16,7 @@ from elo_bot.config.emojis import (
 from elo_bot.config.game import DISTRICT_ORDER, LEAGUES
 from elo_bot.discord.decorators import lock_files, create_async_task
 from elo_bot.db import Match, Player, RecordedMatch, Queue, Season
-from elo_bot.features.seasons.selection import interpret_season_string
+from elo_bot.features.seasons.selection import SeasonWindowRow, interpret_season_string
 from elo_bot.discord.members import fetch_member_otherwise_user, member_guild
 from elo_bot.discord.mentions import mention_user
 from elo_bot.features.leaderboards.stats import (
@@ -310,6 +310,7 @@ class PlayerCommands(ipy.Extension):
         required=True
     )
     async def player_register(self, ctx: ipy.SlashContext | ipy.ModalContext, player_tag: str):
+        await ctx.defer(ephemeral=True)
         p_doc = await Player.find_one(Player.user_id == str(ctx.user.id))
         if p_doc:
             await ctx.send(f"{ERROR_EMOJI} You are already registered in the system.", ephemeral=True)
@@ -512,7 +513,7 @@ class PlayerCommands(ipy.Extension):
                            ephemeral=True)
             return
 
-        seasons = await Season.find_all().sort("season_number").to_list()
+        seasons = await Season.find_all().sort("season_number").project(SeasonWindowRow).to_list()
         select_options = [
             ipy.StringSelectOption(label="All Seasons", value="All Seasons"),
             ipy.StringSelectOption(label="Current Season", value="Current Season"),
@@ -576,7 +577,7 @@ class PlayerCommands(ipy.Extension):
         _, player_id = ctx.custom_id.split("|")
         p_doc = await Player.find_one(Player.user_id == player_id, fetch_links=True)
 
-        seasons = await Season.find_all().sort("season_number").to_list()
+        seasons = await Season.find_all().sort("season_number").project(SeasonWindowRow).to_list()
         scope, season_start, season_end = interpret_season_string(seasons, ctx.values[0])
 
         player_matches = get_season_matches(p_doc.matches, season_start, season_end)
@@ -817,7 +818,7 @@ class PlayerCommands(ipy.Extension):
 
             return
 
-        seasons = await Season.find_all().sort("season_number").to_list()
+        seasons = await Season.find_all().sort("season_number").project(SeasonWindowRow).to_list()
         scope, season_start, season_end = interpret_season_string(seasons, season)
 
         # p_doc.matches contains RecordedMatch objects
@@ -860,7 +861,7 @@ class PlayerCommands(ipy.Extension):
         )
         embed.add_field(name="**Scope**", value=scope)
 
-        seasons = await Season.find_all().sort("season_number").to_list()
+        seasons = await Season.find_all().sort("season_number").project(SeasonWindowRow).to_list()
         select_options = [
             ipy.StringSelectOption(label="All Seasons", value="All Seasons"),
             ipy.StringSelectOption(label="Current Season", value="Current Season"),
@@ -891,7 +892,7 @@ class PlayerCommands(ipy.Extension):
         _, player_id = ctx.custom_id.split("|")
         p_doc = await Player.find_one(Player.user_id == player_id, fetch_links=True)
 
-        seasons = await Season.find_all().sort("season_number").to_list()
+        seasons = await Season.find_all().sort("season_number").project(SeasonWindowRow).to_list()
         scope, season_start, season_end = interpret_season_string(seasons, ctx.values[0])
 
         player_matches = get_season_matches(p_doc.matches, season_start, season_end)

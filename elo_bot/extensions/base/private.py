@@ -166,7 +166,7 @@ class PrivateBaseCommands:
     async def base_private_list(self, ctx: ipy.SlashContext, district: str = "Any", embed_type: str = "Performance"):
         await ctx.defer(ephemeral=True)
 
-        player = await Player.find_one(Player.user_id == str(ctx.author.id), fetch_links=True)
+        player = await Player.find_one(Player.user_id == str(ctx.author.id))
         if not player:
             await ctx.send(f"{ERROR_EMOJI} You are not registered. Please register first.", ephemeral=True)
             return
@@ -308,7 +308,7 @@ class PrivateBaseCommands:
             await ctx.send(f"{ERROR_EMOJI} Base not found.", ephemeral=True)
             return
 
-        player = await Player.find_one(Player.user_id == str(ctx.author.id), fetch_links=True)
+        player = await Player.find_one(Player.user_id == str(ctx.author.id))
         if player:
             await clear_private_base_preset(player, base)
 

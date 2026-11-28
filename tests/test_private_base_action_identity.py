@@ -178,6 +178,9 @@ class TestPrivateBaseActionIdentity(unittest.IsolatedAsyncioTestCase):
         # When: the bound Delete control is clicked.
         await self.click_private("p_base_delete")
         # Then: only the document identified by the button is deleted.
+        self.assertTrue(self.player_model.find_one.await_args_list)
+        for player_read in self.player_model.find_one.await_args_list:
+            self.assertFalse(player_read.kwargs.get("fetch_links", False))
         self.assertEqual(self.base_model.find_one.await_args.args[0], {
             "quality": "Private", "builder_id": "111", "_id": self.shown.id,
         })

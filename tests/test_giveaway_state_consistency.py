@@ -123,7 +123,7 @@ class TestGiveawayStateConsistency(unittest.IsolatedAsyncioTestCase):
         ctx.author.id = 200
         with patch.object(commands, "Player") as players, patch.object(commands, "Season") as seasons:
             players.find_one = AsyncMock(return_value=SimpleNamespace(elo=1500, matches=[]))
-            seasons.find_all.return_value.sort.return_value.to_list = AsyncMock(return_value=[])
+            seasons.find_all.return_value.sort.return_value.project.return_value.to_list = AsyncMock(return_value=[])
             await self.cog.enter_giveaway.callback.func(self.cog, ctx)
 
         self.assertEqual(self.row["entries"], ["100"])

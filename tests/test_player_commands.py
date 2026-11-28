@@ -15,6 +15,7 @@ from elo_bot.extensions.player import PlayerCommands
 from elo_bot.config.emojis import ERROR_EMOJI, TOKEN_EMOJI
 from elo_bot.config.ids import PLAYER_ROLE
 from elo_bot.features.finals.head_to_head import render_head_to_head
+from elo_bot.features.seasons.selection import SeasonWindowRow
 from tests._patch_sites import patch_sites
 
 class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
@@ -75,10 +76,15 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         ctx.user.id = 123
         ctx.author = MagicMock(spec=ipy.Member)
         ctx.author.add_role = AsyncMock()
+        ctx.defer = AsyncMock()
         ctx.send = AsyncMock()
 
         # Mock player not registered
-        mock_player.find_one = AsyncMock(return_value=None)
+        async def find_unregistered(*_args):
+            ctx.defer.assert_awaited_once_with(ephemeral=True)
+            return None
+
+        mock_player.find_one = AsyncMock(side_effect=find_unregistered)
         mock_player.return_value.insert = AsyncMock()
 
         # Mock coc player
@@ -87,13 +93,14 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         self.bot.coc_client.get_player.return_value = mock_coc_player
 
         # Execute
-        await self.cog.player_register.callback(ctx, player_tag="#TAG")
+        await self.cog.player_register.callback.func(self.cog, ctx, player_tag="#TAG")
 
         # Verify
         mock_player.assert_called() # Constructor called
-        mock_player.return_value.insert.assert_called_once()
-        ctx.author.add_role.assert_called_with(PLAYER_ROLE)
-        ctx.send.assert_called()
+        mock_player.return_value.insert.assert_awaited_once()
+        ctx.author.add_role.assert_awaited_once_with(PLAYER_ROLE)
+        ctx.send.assert_awaited_once()
+        self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
         self.assertIn("registered", ctx.send.call_args[0][0])
 
     @patch_sites(('elo_bot.extensions.player.Player', 'elo_bot.features.players.match_choices.Player'))
@@ -156,7 +163,8 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         mock_coc_player.share_link = "http://link"
 
         # Mock seasons
-        mock_season.find_all.return_value.sort.return_value.to_list = AsyncMock(return_value=[
+        season_query = mock_season.find_all.return_value.sort.return_value
+        season_query.project.return_value.to_list = AsyncMock(return_value=[
             SimpleNamespace(season_number=3, start=300, end=400),
             SimpleNamespace(season_number=7, start=700, end=800),
         ])
@@ -167,6 +175,7 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
             await self.cog.player_profile.callback(ctx, user=None, hidden=False)
 
         # Verify
+        season_query.project.assert_called_once_with(SeasonWindowRow)
         ctx.send.assert_called()
         embed = ctx.send.call_args[1]['embed']
         self.assertEqual(embed.title, "**Player Profile**")
@@ -204,7 +213,7 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         mock_player.find.return_value.count = AsyncMock(return_value=0)
         mock_player.elo = MagicMock()
         mock_player.elo.__gt__ = MagicMock(return_value=True)
-        mock_season.find_all.return_value.sort.return_value.to_list = AsyncMock(return_value=[])
+        mock_season.find_all.return_value.sort.return_value.project.return_value.to_list = AsyncMock(return_value=[])
         coc_player = MagicMock(tag="#TAG", share_link="http://link")
         coc_player.name = "TestPlayer"
 
@@ -404,7 +413,7 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         mock_player.find_one = AsyncMock(return_value=mock_p_doc)
 
         # Mock seasons
-        mock_season.find_all.return_value.sort.return_value.to_list = AsyncMock(return_value=[
+        mock_season.find_all.return_value.sort.return_value.project.return_value.to_list = AsyncMock(return_value=[
             SimpleNamespace(season_number=3, start=300, end=400),
             SimpleNamespace(season_number=7, start=700, end=800),
         ])
@@ -479,7 +488,7 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         mock_player.find_one = AsyncMock(return_value=mock_p_doc)
 
         # Mock seasons
-        mock_season.find_all.return_value.sort.return_value.to_list = AsyncMock(return_value=[])
+        mock_season.find_all.return_value.sort.return_value.project.return_value.to_list = AsyncMock(return_value=[])
 
         # Execute
         await self.cog.stats_select.callback(ctx)
@@ -575,7 +584,7 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         mock_player.find_one = AsyncMock(return_value=mock_p_doc)
 
         # Mock seasons
-        mock_season.find_all.return_value.sort.return_value.to_list = AsyncMock(return_value=[])
+        mock_season.find_all.return_value.sort.return_value.project.return_value.to_list = AsyncMock(return_value=[])
 
         # Execute
         await self.cog.hitrates_select.callback(ctx)

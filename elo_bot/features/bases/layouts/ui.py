@@ -11,6 +11,7 @@ from elo_bot.discord.embeds import embed_color, footer_image
 from elo_bot.db import BaseLayout
 from elo_bot.discord.mentions import mention_user
 from elo_bot.discord.pagination import build_page_button
+from elo_bot.features.bases.layouts.queries import BaseLeaderboardRow
 
 
 _DEFENSE_LOG_MAX_ENTRIES = 10
@@ -79,17 +80,23 @@ def _parse_base_lb_title(title: str):
     return district, quality
 
 
-async def construct_base_leaderboard_string(bot: ipy.Client, bases_sorted: list[BaseLayout], starting_index: int = 0):
+async def construct_base_leaderboard_string(
+    bot: ipy.Client, bases_sorted: list[BaseLeaderboardRow], starting_index: int = 0,
+) -> str:
     leaderboard = ""
-    index = 0
-    for base in bases_sorted[starting_index:]:
-        if index >= 10:
-            break
+    page = bases_sorted[starting_index:][:10]
+    builders = iter(await asyncio.gather(
+        *(bot.fetch_user(base.builder_id) for base in page if base.builder_id),
+        return_exceptions=True,
+    ))
+    for index, base in enumerate(page):
 
         if not base.builder_id:
             builder_mention = mention_user(None, base.builder_id, mention_type="Builder")
         else:
-            builder = await bot.fetch_user(base.builder_id)
+            builder = next(builders)
+            if isinstance(builder, BaseException):
+                raise builder
             builder_mention = mention_user(builder)
 
         rank_index = starting_index + index
@@ -108,8 +115,6 @@ async def construct_base_leaderboard_string(bot: ipy.Client, bases_sorted: list[
 
         leaderboard += (f"{emoji} {builder_mention} `{entries}` → "
                         f"`{avg_stars:.2f}⭐ {avg_destruction:.2f}%`\n")
-
-        index += 1
 
     return leaderboard
 

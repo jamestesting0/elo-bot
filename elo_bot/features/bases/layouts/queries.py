@@ -17,14 +17,23 @@ class BaseExtractionAutocompleteRow(BaseAutocompleteRow):
     link: str
 
 
+class BaseLeaderboardRow(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    builder_id: str | None = None
+    records: list
+
+    class Settings:
+        projection = {"_id": 0, "builder_id": 1, "records": 1}
+
+
 def _resolve_builder_id(bot: ipy.Client, builder_id: str) -> str | None:
     return None if builder_id == str(bot.user.id) else builder_id
 
 
-async def sort_bases(query: FindMany[BaseLayout]) -> list[BaseLayout]:
+async def sort_bases(query: FindMany[BaseLayout]) -> list[BaseLeaderboardRow]:
     query = query.find({"records.5": {"$exists": True}})
 
-    bases = await query.to_list()
+    bases = await query.project(BaseLeaderboardRow).to_list()
 
     bases_sorted = sorted(
         bases,

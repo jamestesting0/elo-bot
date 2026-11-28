@@ -237,6 +237,28 @@ class TestComparisonService(unittest.IsolatedAsyncioTestCase):
                 await self.compare()
             self.assert_clean()
 
+    async def test_both_image_actions_raise_the_uploaded_error_when_found_fails_first(self):
+        for action in (self.compare, lambda: self.service.labels(self.query, self.base)):
+            with self.subTest(action=action):
+                found_failed = asyncio.Event()
+                uploaded_error = FingerprintError("uploaded_download_failed")
+
+                async def download(_bot, url, _attachment, path):
+                    path.write_bytes(b"partial download")
+                    if url == self.base.image_url:
+                        found_failed.set()
+                        raise FingerprintError("found_download_failed")
+                    await found_failed.wait()
+                    raise uploaded_error
+
+                self.download.side_effect = download
+                async with asyncio.timeout(5):
+                    with self.assertRaises(FingerprintError) as error:
+                        await action()
+                self.assertIs(error.exception, uploaded_error)
+                self.service.cpu.request.assert_not_awaited()
+                self.assertEqual(list((self.root / "test").iterdir()), [])
+
     async def test_unwritable_scratch_returns_reportable_failure(self):
         with patch.object(Path, "mkdir", side_effect=PermissionError("not writable")):
             with self.assertRaisesRegex(FingerprintError, "comparison_image_unavailable"):

@@ -242,7 +242,9 @@ class TestLeaderboardScopes(unittest.IsolatedAsyncioTestCase):
         season_cog = SeasonCommands(MagicMock())
         with patch("elo_bot.extensions.season.Season") as model:
             for seasons in (self.seasons, []):
-                model.find_all.return_value.sort.return_value.to_list = AsyncMock(return_value=seasons)
+                model.find_all.return_value.sort.return_value.project.return_value.to_list = AsyncMock(
+                    return_value=seasons,
+                )
                 for lb_type in ("Elo", "Elo Reversed", "Highest Elo", "Tokens", "Addiction", "Predictions", None):
                     with self.subTest(lb_type=lb_type, seasons=bool(seasons)):
                         ctx = SimpleNamespace(

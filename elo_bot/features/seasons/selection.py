@@ -1,17 +1,32 @@
+from collections.abc import Sequence
 from datetime import datetime
 
+from pydantic import BaseModel, ConfigDict
+
 from elo_bot.db import Season
+
+
+class SeasonWindowRow(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    season_number: int
+    start: int
+    end: int
+
+    class Settings:
+        projection = {"_id": 0, "season_number": 1, "start": 1, "end": 1}
 
 
 class InvalidSeasonSelectionError(ValueError):
     pass
 
 
-def get_season_by_number(seasons: list[Season], season_number: int) -> Season | None:
+def get_season_by_number[T: (Season, SeasonWindowRow)](seasons: Sequence[T], season_number: int) -> T | None:
     return next((season for season in seasons if season.season_number == season_number), None)
 
 
-def interpret_season_string(seasons: list[Season], season: str) -> tuple[str, int, int]:
+def interpret_season_string(
+    seasons: Sequence[Season] | Sequence[SeasonWindowRow], season: str,
+) -> tuple[str, int, int]:
     if season == "All Seasons":
         scope = season
         season_start = -1

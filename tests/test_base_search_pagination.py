@@ -13,6 +13,7 @@ from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.db import BaseLayout
 from tests._base_fingerprint_fixture import fingerprint
 from tests._base_finder_lock_fixture import ContendedLock
+from tests._base_search_fixture import layout_cursor
 import elo_bot.extensions.base as base_module
 import elo_bot.extensions.base.listing as base_listing_module
 
@@ -25,7 +26,7 @@ class TestSimilarPagination(unittest.IsolatedAsyncioTestCase):
         self.bases = [BaseLayout.model_construct(
             id=ObjectId(), district="Barbarian Camp", link=f"https://base/{index}",
             image_url=f"https://image/{index}", quality="Good", builder_id="123",
-            fingerprint=fingerprint(), image_revision=0,
+            fingerprint=fingerprint(), image_revision=0, expiration_date=0,
         ) for index in range(3)]
         self.session = SearchSession(
             "123", "Barbarian Camp", [MatchScore(
@@ -34,10 +35,8 @@ class TestSimilarPagination(unittest.IsolatedAsyncioTestCase):
         )
         self.cog._similarity.add(self.session)
 
-        async def visible(query: dict) -> BaseLayout | None:
-            return next((base for base in self.bases if base.id == query["_id"] and base.quality != "Private"), None)
-
-        self.enterContext(patch.object(BaseLayout, "find_one", new=AsyncMock(side_effect=visible)))
+        self.collection = MagicMock(find=MagicMock(side_effect=lambda query: layout_cursor(self.bases, query)))
+        self.enterContext(patch.object(BaseLayout, "get_pymongo_collection", return_value=self.collection))
 
     def context(self, *, modal: bool = False) -> SimpleNamespace:
         prefix = "base_similar_modal" if modal else "base_similar"
@@ -52,6 +51,20 @@ class TestSimilarPagination(unittest.IsolatedAsyncioTestCase):
 
     async def jump(self, ctx: SimpleNamespace, page: str) -> None:
         await self.cog.similar_page_modal.callback.func(self.cog, ctx, page=page)
+
+    async def test_page_batches_reads_and_skips_malformed_rows_in_session_order(self) -> None:
+        first, malformed, last = self.bases
+        self.bases[1] = malformed.model_copy(update={"expiration_date": None})
+        self.session.page = 1
+
+        payload = await render_page(self.session, self.context())
+
+        self.collection.find.assert_called_once_with({
+            "district": "Barbarian Camp", "quality": {"$ne": "Private"},
+            "_id": {"$in": [first.id, malformed.id, last.id]},
+        })
+        self.assertEqual([score.base_id for score in self.session.matches], [str(first.id), str(last.id)])
+        self.assertEqual(payload["embeds"][0].image.url, last.image_url)
 
     async def test_pager_matches_base_list_on_first_middle_last_and_single_pages(self) -> None:
         ctx = self.context()

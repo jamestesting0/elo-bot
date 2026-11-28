@@ -138,16 +138,21 @@ class SearchSessions:
 async def render_page(session: SearchSession, ctx, *, page_number: str | None = None) -> dict:
     visible = []
     bases = {}
-    for score in session.matches:
+    ids = {score.base_id: PydanticObjectId(score.base_id) for score in session.matches}
+    if ids:
         filters = visibility_filter(ctx, session.district)
-        filters["_id"] = PydanticObjectId(score.base_id)
-        try:
-            base = await BaseLayout.find_one(filters)
-        except ValidationError:
-            continue
-        if base and eligible(base) and base.image_revision == score.source_revision:
+        filters["_id"] = {"$in": list(ids.values())}
+        async for raw in BaseLayout.get_pymongo_collection().find(filters):
+            try:
+                base = BaseLayout.model_validate(raw)
+            except ValidationError:
+                continue
+            if eligible(base):
+                bases[base.id] = base
+    for score in session.matches:
+        base = bases.get(ids[score.base_id])
+        if base is not None and base.image_revision == score.source_revision:
             visible.append(score)
-            bases[score.base_id] = base
     if not can_search(ctx, review=bool(session.review_id)):
         return {"content": f"{ERROR_EMOJI} You no longer have access to this search.",
                 "embeds": [], "components": []}
@@ -159,7 +164,7 @@ async def render_page(session: SearchSession, ctx, *, page_number: str | None = 
     if page_number is not None:
         session.page = parse_page_number(page_number, len(visible)) - 1
     score = visible[session.page]
-    base = bases[score.base_id]
+    base = bases[ids[score.base_id]]
     warnings = list(dict.fromkeys([*session.warnings, *base.fingerprint.warnings]))
     score_text = f"{score.similarity:.1f}% - {score.matched}/{score.total}"
     match score:

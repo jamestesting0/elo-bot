@@ -24,6 +24,7 @@ from datetime import datetime
 from elo_bot.core.parsing import extract_integer
 from elo_bot.discord.mentions import mention_user
 from elo_bot.features.bases.layouts.queries import sort_bases
+from elo_bot.features.seasons.selection import SeasonWindowRow
 
 
 _stats_logger = logging.getLogger(__name__)
@@ -265,7 +266,7 @@ class SeasonCommands(ipy.Extension):
 
     @ipy.global_autocomplete(option_name="season")
     async def season_autocomplete(self, ctx: ipy.AutocompleteContext):
-        seasons = await Season.find_all().sort("season_number").to_list()
+        seasons = await Season.find_all().sort("season_number").project(SeasonWindowRow).to_list()
         choices = {}
         leaderboard_type = ctx.kwargs.get("lb_type", "Elo") if str(ctx.command.name) == "leaderboard" else None
         if str(ctx.command.name) != "season":
@@ -308,6 +309,7 @@ class SeasonCommands(ipy.Extension):
         required=True
     )
     async def season_base_record(self, ctx: ipy.SlashContext, district: str):
+        await ctx.defer(ephemeral=True)
         current_season = await Season.find_all().sort("-season_number").first_or_none()
         if not current_season:
             await ctx.send(f"{ERROR_EMOJI} No active season found.", ephemeral=True)

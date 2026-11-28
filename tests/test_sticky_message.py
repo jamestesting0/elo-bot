@@ -296,10 +296,9 @@ class TestStickyListener(unittest.IsolatedAsyncioTestCase):
         for module in self.modules:
             module._bot_sticky_posts.clear()
 
-    async def test_a_burst_of_messages_reposts_once_each_and_never_chases_its_own_reposts(self):
+    async def test_a_burst_of_messages_reposts_once_and_never_chases_its_own_repost(self):
         channel = guild_text()
-        posted = iter(["60", "61"])
-        channel.send = AsyncMock(side_effect=lambda **_: MagicMock(id=next(posted), delete=AsyncMock()))
+        channel.send = AsyncMock(return_value=MagicMock(id="60", delete=AsyncMock()))
         channel.delete_message = AsyncMock()
         collection = MagicMock(update_one=AsyncMock(return_value=MagicMock(matched_count=1)))
         with patch.object(sticky_commands.StickyMessage, "get_pymongo_collection", return_value=collection):
@@ -307,12 +306,12 @@ class TestStickyListener(unittest.IsolatedAsyncioTestCase):
                                      embed_type="Elo Final")
             with patch.object(sticky_commands.StickyMessage, "for_channel", new_callable=AsyncMock,
                               return_value=[stored]):
-                for message_id in ("20", "21", "60", "61"):
+                for message_id in ("20", "21", "60"):
                     await sticky_commands.on_sticky_message.callback(message_event(channel, message_id))
 
-        self.assertEqual([call.args[0] for call in channel.delete_message.await_args_list], ["11", "60"])
-        self.assertEqual(channel.send.await_count, 2)
-        self.assertEqual(stored.message_id, "61")
+        self.assertEqual([call.args[0] for call in channel.delete_message.await_args_list], ["11"])
+        channel.send.assert_awaited_once()
+        self.assertEqual(stored.message_id, "60")
         self.assertEqual(sticky_commands._bot_sticky_posts, set())
 
     async def test_new_message_saves_the_repost_before_deleting_the_original(self):
@@ -534,7 +533,7 @@ class TestStickyListener(unittest.IsolatedAsyncioTestCase):
             sent.delete.assert_awaited_once()
             channel.delete_message.assert_not_awaited()
 
-    async def test_concurrent_messages_leave_the_later_repost(self):
+    async def test_two_queued_messages_produce_exactly_one_repost(self):
         for module in self.modules:
             channel = guild_text("10")
             state = {"message_id": "11", "next_id": 100}
@@ -556,7 +555,14 @@ class TestStickyListener(unittest.IsolatedAsyncioTestCase):
                 state.update(update["$set"])
                 return MagicMock(matched_count=1)
 
+            both_queried = asyncio.Event()
+            reads = 0
+
             async def get(channel_id):
+                nonlocal reads
+                reads += 1
+                if reads == 2:
+                    both_queried.set()
                 return [sticky_document(id=channel_id, message_id=state["message_id"])]
 
             channel.delete_message = AsyncMock(side_effect=delete_message)
@@ -568,13 +574,15 @@ class TestStickyListener(unittest.IsolatedAsyncioTestCase):
                 patch.object(module.StickyMessage, "for_channel", side_effect=get),
                 patch.object(module, "sticky_webhook", new_callable=AsyncMock, return_value=(webhook, None)),
             ):
-                await asyncio.wait_for(asyncio.gather(
-                    module.on_sticky_message.callback(message_event(channel, "20")),
-                    module.on_sticky_message.callback(message_event(channel, "21")),
-                ), timeout=5)
+                async with asyncio.timeout(5), asyncio.TaskGroup() as group:
+                    async with module.sticky_channel_lock("10"):
+                        for message_id in ("20", "21"):
+                            group.create_task(module.on_sticky_message.callback(message_event(channel, message_id)))
+                        await both_queried.wait()
 
-            self.assertEqual(state["message_id"], "102")
-            self.assertEqual(deleted, ["11", "101"])
+            self.assertEqual(state["message_id"], "101")
+            self.assertEqual(deleted, ["11"])
+            webhook.send.assert_awaited_once()
             for sent in sent_messages:
                 sent.delete.assert_not_awaited()
 
@@ -723,14 +731,15 @@ class TestMultipleStickies(unittest.IsolatedAsyncioTestCase):
             delete = state.channel.delete_message.side_effect
             state.channel.delete_message.side_effect = ipy.errors.Forbidden(MagicMock(status=403, reason="Forbidden"))
             with self.assertLogs(sticky_commands.__name__, level="WARNING"):
-                await sticky_commands.on_sticky_message.callback(message_event(state.channel, "200"))
+                await sticky_commands.on_sticky_message.callback(message_event(state.channel, "98"))
 
             replacement_id = state.rows["10"]["message_id"]
             self.assertNotEqual(replacement_id, "11")
             self.assertEqual(state.visible, {"11": "hello", replacement_id: "hello"})
             state.channel.delete_message.side_effect = delete
             sticky_commands._bot_sticky_posts.clear()
-            await sticky_commands.on_sticky_message.callback(message_event(state.channel, "201"))
+            await sticky_commands.on_sticky_message.callback(message_event(state.channel, "99"))
+            self.assertEqual(state.rows["10"]["message_id"], replacement_id)
             self.assertEqual(state.visible, {state.rows["10"]["message_id"]: "hello"})
 
     async def test_manual_delete_during_send_unsticks_without_leaving_a_replacement(self):
@@ -819,8 +828,13 @@ class TestMultipleStickies(unittest.IsolatedAsyncioTestCase):
                 state.visible.pop("11")
                 state.visible.pop("101")
 
-                await module.on_sticky_bulk_deleted.callback(bulk_delete_event("10", ["11", "101", "999"]))
+                state.collection.find.reset_mock()
+                await module.on_sticky_bulk_deleted.callback(bulk_delete_event("10", ["101", "11", "999"]))
 
+                self.assertEqual(
+                    [call.args[0]["message_id"] for call in state.collection.delete_one.await_args_list],
+                    ["101", "11"],
+                )
                 self.assertEqual(state.visible, {"102": "third"})
                 self.assertEqual(set(state.rows), {"102"})
 
@@ -898,11 +912,11 @@ class TestMultipleStickies(unittest.IsolatedAsyncioTestCase):
                 with patch.object(StickyMessage, "for_channel", side_effect=for_channel):
                     async with module.sticky_channel_lock("10"):
                         tasks = [asyncio.create_task(module.on_sticky_message.callback(message_event(state.channel, id)))
-                                 for id in ("200", "201")]
+                                 for id in ("98", "99")]
                         await asyncio.wait_for(both_queried.wait(), timeout=1)
                     await asyncio.wait_for(asyncio.gather(*tasks), timeout=5)
 
-                self.assertEqual(state.visible, {"104": "hello", "105": "second"})
+                self.assertEqual(state.visible, {"102": "hello", "103": "second"})
                 self.assertEqual(set(state.rows), {"10", "101"})
                 self.assertEqual({row["message_id"] for row in state.rows.values()}, set(state.visible))
 

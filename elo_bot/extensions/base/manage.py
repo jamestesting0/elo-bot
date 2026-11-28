@@ -1,4 +1,5 @@
 import difflib
+import logging
 import os
 import secrets
 import tempfile
@@ -557,9 +558,13 @@ class BaseManagementCommands:
             )
             embed.set_image(base.image_url)
 
-            await warning_thread.send(embed=embed, components=renew_button)
-            warned = True
-            await helper_preserve.automatically_renew_base(self, base, str(self.bot.user.id))
+            try:
+                await warning_thread.send(embed=embed, components=renew_button)
+                warned = True
+                await helper_preserve.automatically_renew_base(self, base, str(self.bot.user.id))
+            except ipy.errors.HTTPException:
+                logging.exception("Unable to warn or renew expiring base %s", base.id)
+                continue
 
         if warned:
             await warning_thread.send(LINE_SEPERATOR_GIF)

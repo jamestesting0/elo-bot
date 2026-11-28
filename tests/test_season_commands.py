@@ -14,6 +14,34 @@ class TestSeasonPagination(unittest.IsolatedAsyncioTestCase):
         self.bot.ext = {}
         self.cog = SeasonCommands(self.bot)
 
+    async def test_base_record_defers_privately_before_reading_and_saves_before_replying(self):
+        district = "Barbarian Camp"
+        ctx = SimpleNamespace(defer=AsyncMock(), send=AsyncMock())
+        season = SimpleNamespace(districts={}, save_changes=AsyncMock())
+
+        def season_lookup():
+            ctx.defer.assert_awaited_once_with(ephemeral=True)
+            return season
+
+        async def reply(*_args, **kwargs):
+            season.save_changes.assert_awaited_once()
+            self.assertTrue(kwargs["ephemeral"])
+
+        ctx.send.side_effect = reply
+        row = SimpleNamespace(builder_id="42", records=[[0, 1, 50], [0, 2, 90]])
+        with (
+            patch("elo_bot.extensions.season.Season") as seasons,
+            patch("elo_bot.extensions.season.BaseLayout"),
+            patch("elo_bot.extensions.season.sort_bases", new=AsyncMock(return_value=[row])),
+        ):
+            seasons.find_all.return_value.sort.return_value.first_or_none = AsyncMock(side_effect=season_lookup)
+            await self.cog.season_base_record.callback.func(self.cog, ctx, district=district)
+
+        ctx.send.assert_awaited_once()
+        self.assertEqual(season.districts[district][0].model_dump(), {
+            "builder_id": "42", "attacks": 2, "average_stars": 1.5, "average_destruction": 70.0,
+        })
+
     @patch("elo_bot.extensions.season.construct_season_leaderboard_string", new_callable=AsyncMock)
     @patch("elo_bot.extensions.season.Season")
     async def test_initial_page_button_is_enabled(self, mock_season, mock_construct_leaderboard):

@@ -164,6 +164,12 @@ async def on_sticky_message(event: ipy.events.MessageCreate) -> None:
         ):
             return
 
+        if all(int(sticky.message_id) > int(event.message.id) for sticky in stickies):
+            # Older events still give us a chance to clean up interrupted retirements.
+            for sticky in stickies:
+                await finish_retirement(channel, sticky)
+            return
+
         webhook = thread_id = None
         for sticky in stickies:
             if not await finish_retirement(channel, sticky):

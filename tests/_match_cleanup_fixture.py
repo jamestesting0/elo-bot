@@ -67,11 +67,12 @@ class ReservedThreadStateMixin:
             base_store=deepcopy(self.store), opponent_bases_stored=True)
         self.channel = MagicMock(id=321, parent_channel=MagicMock(id=MATCH_CHANNEL), delete=AsyncMock())
         self.channel.name = "🔴 Match Thread"
-        self.ctx = MagicMock(custom_id="delete_thread|TOKEN", defer=AsyncMock(),
+        self.ctx = MagicMock(custom_id="delete_thread|TOKEN", defer=AsyncMock(), edit=AsyncMock(),
             send=AsyncMock(return_value=MagicMock(id=123)), channel=self.channel,
             author=MagicMock(id=999, roles=[MagicMock(id=LVL2_ROLES[0])]))
-        confirm = MagicMock(custom_id="confirm", channel=self.channel, edit_origin=AsyncMock())
-        self.runtime.fixture.state.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=confirm))
+        self.confirm = MagicMock(custom_id="confirm", channel=self.channel, edit_origin=AsyncMock(),
+                                 defer=AsyncMock(), send=AsyncMock())
+        self.runtime.fixture.state.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=self.confirm))
         self.clear = self.enterContext(patch_sites(('elo_bot.extensions.match.lifecycle.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new=AsyncMock(wraps=storage.clear_match_base_stores)))
         self.enterContext(patch.object(thread_commands, "clear_match_base_stores", new=self.clear))
         self.enterContext(patch.object(storage, "sync_base_store_slots", new=AsyncMock()))
@@ -130,7 +131,8 @@ class ThreadReservationStateMixin:
         self.case.channel.delete.assert_not_awaited()
         self.assertTrue(self.case.runtime.alive)
         self.assertIsNotNone(self.case.runtime.fixture.match["participants"][0]["base_store"])
-        self.assertIn("reserved bases", self.case.ctx.send.await_args.args[0])
+        reply = self.case.confirm.send if callback == "slash" else self.case.ctx.send
+        self.assertIn("reserved bases", reply.await_args.args[0])
 
 
 class MatchCleanupStateMixin:

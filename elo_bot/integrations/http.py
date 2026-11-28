@@ -1,24 +1,47 @@
+import logging
 import os
+from pathlib import Path
 
 import aiohttp
-import validators
 from PIL import Image, UnidentifiedImageError
+
+from elo_bot.integrations.files import finish_in_thread
 
 
 async def download_file(url: str, filename: str) -> bool:
-    max_size = 10 * 1024 * 1024  # 8 MB
+    """Download to `filename`; a file this call wrote only remains when it returns True."""
+    written = False
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(url) as response:
+                if response.status != 200:
+                    return False
 
-    async with aiohttp.ClientSession() as session:
-        async with session.get(url) as response:
-            if response.status != 200:
-                return False
+                with open(filename, 'wb') as f:
+                    written = True
+                    async for chunk in response.content.iter_chunked(64 * 1024):
+                        f.write(chunk)
 
-            # temporary save of original file
-            with open(filename, 'wb') as f:
-                async for chunk in response.content.iter_chunked(1024):
-                    f.write(chunk)
+        if await finish_in_thread(_compress_large_image, filename):
+            return True
+    except BaseException:
+        if written:
+            _remove_download(filename)
+        raise
+    _remove_download(filename)
+    return False
 
-    # check size
+
+def _remove_download(filename: str) -> None:
+    try:
+        Path(filename).unlink(missing_ok=True)
+    except OSError:
+        logging.exception("Failed to remove download %s", filename)
+
+
+def _compress_large_image(filename: str) -> bool:
+    max_size = 10 * 1024 * 1024
+
     if os.path.getsize(filename) > max_size:
         try:
             with Image.open(filename) as img:
@@ -36,16 +59,3 @@ async def download_file(url: str, filename: str) -> bool:
             return False
 
     return True
-
-
-async def is_url_image(image_url: str) -> True:
-    if not validators.url(image_url):
-        return False
-
-    image_formats = ("image/png", "image/jpeg", "image/jpg")
-    async with aiohttp.ClientSession() as session:
-        async with session.head(image_url) as r:
-            content_type = r.headers.get("content-type")
-            if content_type in image_formats:
-                return True
-            return False

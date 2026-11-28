@@ -62,18 +62,16 @@ async def extract_player_tags(client: coc.Client, str_input: str, context: ipy.S
 async def construct_helper_leaderboard_string(guild: ipy.Guild, helpers_sorted: List[Helper], lb_type: str,
                                               starting_index: int = 0) -> str:
     description = ""
-    index = 0
-    for helper in helpers_sorted[starting_index:]:
-        if index >= LB_ENTRIES_PER_PAGE:
-            break
-
-        rank_index = index + starting_index
+    page = helpers_sorted[starting_index:][:LB_ENTRIES_PER_PAGE]
+    members = await asyncio.gather(*(guild.fetch_member(helper.user_id) for helper in page), return_exceptions=True)
+    for rank_index, (helper, member) in enumerate(zip(page, members, strict=True), start=starting_index):
+        if isinstance(member, BaseException):
+            raise member
         if rank_index > 2:
             emoji = f"**#{rank_index + 1}**"
         else:
             emoji = RANK_EMOJIS[rank_index]
 
-        member = await guild.fetch_member(helper.user_id)
         user_mention = mention_user(member, helper.user_id, mention_type="Helper")
 
         if lb_type == "Points":
@@ -82,8 +80,6 @@ async def construct_helper_leaderboard_string(guild: ipy.Guild, helpers_sorted: 
             points = sum(0.5 if h.player2 is None else 1 for h in helper.history)
 
         description += f"{emoji} {user_mention} `{points:.1f}`\n"
-
-        index += 1
 
     return description
 
@@ -513,16 +509,16 @@ class HelperCommands(ipy.Extension):
         if not helper_doc or not helper_doc.accounts:
             return
 
+        players = await asyncio.gather(
+            *(self.coc_client.get_player(tag) for tag in helper_doc.accounts), return_exceptions=True,
+        )
         choices = []
-        for tag in helper_doc.accounts:
-            try:
-                player = await self.coc_client.get_player(tag)
-            except coc.errors.NotFound:
+        for tag, player in zip(helper_doc.accounts, players, strict=True):
+            if isinstance(player, coc.errors.NotFound):
                 continue
-
-            name = f"{player.name} ({player.tag})"
-            choices.append({"name": name, "value": tag})
-
+            if isinstance(player, BaseException):
+                raise player
+            choices.append({"name": f"{player.name} ({player.tag})", "value": tag})
         await ctx.send(choices)
 
     @account_group.subcommand(sub_cmd_name="view", sub_cmd_description="View accounts of a helper")

@@ -28,6 +28,7 @@ from elo_bot.features.finals.labels import match_player_links
 from elo_bot.extensions.match.groups import set_group
 from elo_bot.features.matches.controls import check_current_match, update_match
 from elo_bot.features.matches.message_lock import coordinated_match_message
+from elo_bot.discord.decorators import acknowledge_privately
 from elo_bot.features.matches.messages import (
     MatchMessageState,
     publish_match_message,
@@ -49,10 +50,9 @@ class MatchSettingsCommands:
         opt_type=ipy.OptionType.USER,
         required=True
     )
+    @acknowledge_privately
     @coordinated_match_message
     async def match_set_host(self, ctx: ipy.SlashContext, user: ipy.Member):
-        await ctx.defer(ephemeral=True)
-
         match = await Match.find_one(Match.thread == str(ctx.channel.id))
         if match is None:
             await ctx.send(
@@ -203,10 +203,9 @@ class MatchSettingsCommands:
         choices=HOST_CLAN_CHOICES,
         required=True
     )
+    @acknowledge_privately
     @coordinated_match_message
     async def match_set_clan(self, ctx: ipy.SlashContext, clan: str):
-        await ctx.defer(ephemeral=True)
-
         match = await Match.find_one(Match.thread == str(ctx.channel.id))
         if match is None:
             await ctx.send(

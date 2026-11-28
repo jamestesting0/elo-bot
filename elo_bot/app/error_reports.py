@@ -1,3 +1,4 @@
+import logging
 import sys
 import traceback
 
@@ -9,15 +10,25 @@ from elo_bot.discord import runtime
 from elo_bot.discord.embeds import embed_color, footer_image
 
 
-async def copy_error_to_channel(embed: ipy.Embed) -> None:
+async def copy_error_to_channel(embed: ipy.Embed) -> bool:
     try:
         channel = await runtime.bot.fetch_channel(BUG_REPORT_CHANNEL)
         if isinstance(channel, ipy.MessageableMixin):
             await channel.send(embed=embed, silent=True)
-        else:
-            print(f"Bug report channel {BUG_REPORT_CHANNEL} is unavailable", file=sys.stderr)
+            return True
+        print(f"Bug report channel {BUG_REPORT_CHANNEL} is unavailable", file=sys.stderr)
     except ipy.errors.HTTPException as error:
         print(f"Failed to post to bug report channel {BUG_REPORT_CHANNEL}: {error}", file=sys.stderr)
+    return False
+
+
+async def send_error_to_owner(embed: ipy.Embed, **kwargs) -> bool:
+    try:
+        await runtime.bot.owner.send(embed=embed, **kwargs)
+    except ipy.errors.HTTPException:
+        logging.exception("Failed to send error report to the owner")
+        return False
+    return True
 
 
 def log_error_traceback(error: BaseException) -> str:
@@ -34,5 +45,5 @@ async def report_unexpected_error(error: BaseException) -> None:
         footer=ipy.EmbedFooter(text=FOOTER_TEXT, icon_url=footer_image()),
         color=embed_color(),
     )
-    await runtime.bot.owner.send(embed=embed, silent=True)
+    await send_error_to_owner(embed, silent=True)
     await copy_error_to_channel(embed)

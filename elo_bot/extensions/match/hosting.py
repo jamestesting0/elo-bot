@@ -1,6 +1,7 @@
 import asyncio
 import copy
 import functools
+import logging
 import re
 from dataclasses import replace
 from datetime import datetime
@@ -1431,7 +1432,11 @@ class MatchHostingCommands:
             if is_match_finished(match):
                 continue
 
-            thread = await self.bot.fetch_channel(match.thread)
+            try:
+                thread = await self.bot.fetch_channel(match.thread)
+            except ipy.errors.HTTPException:
+                logging.exception("Unable to fetch thread %s for raid weekend reminder", match.thread)
+                continue
             if not thread or "🔴" in getattr(thread, "name", ""):
                 continue
 
@@ -1444,7 +1449,13 @@ class MatchHostingCommands:
                 if all(participant.result):
                     continue
 
-                await thread.send(
-                    f"<@{participant.user_id}>, raid weekend is starting soon! "
-                    f"To play during the raid weekend, please inform the helpers to store bases for you."
-                )
+                try:
+                    await thread.send(
+                        f"<@{participant.user_id}>, raid weekend is starting soon! "
+                        f"To play during the raid weekend, please inform the helpers to store bases for you."
+                    )
+                except ipy.errors.HTTPException:
+                    logging.exception(
+                        "Unable to send raid weekend reminder to user %s in thread %s",
+                        participant.user_id, match.thread,
+                    )

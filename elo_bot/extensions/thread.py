@@ -75,33 +75,34 @@ class ThreadCommands(ipy.Extension):
             return
 
         if res.custom_id == "confirm":
+            await res.defer(ephemeral=True)
             match = await Match.find_one(Match.thread == str(res.channel.id))
             lock_key = match.token if match else f"thread:{res.channel.id}"
             lock = result_store.RESULT_FINALIZATION_LOCKS.setdefault(lock_key, anyio.Lock())
             async with lock:
                 match = await Match.find_one(Match.thread == str(res.channel.id))
                 if match and has_pending_match_operation(match):
-                    await ctx.send(
+                    await res.send(
                         f"{ERROR_EMOJI} A result or auto-win submission is unfinished. "
                         "Complete it before deleting this thread.",
                         ephemeral=True,
                     )
                     return
                 if match and has_reserved_match_slots(match):
-                    await ctx.send(
+                    await res.send(
                         f"{ERROR_EMOJI} This match still has reserved bases. "
                         "Finish the match or use Undo before deleting this thread.", ephemeral=True,
                     )
                     return
 
-                await res.edit_origin(components=ipy.utils.misc_utils.disable_components(button_actionrow))
-                await ctx.send(f"{LOADING_EMOJI} The thread will be deleted in 5 seconds.", ephemeral=True)
+                await ctx.edit(msg, components=ipy.utils.misc_utils.disable_components(button_actionrow))
+                await res.send(f"{LOADING_EMOJI} The thread will be deleted in 5 seconds.", ephemeral=True)
                 await asyncio.sleep(5)
 
                 async with BASE_STORE_RESERVATION_LOCK:
                     match = await Match.find_one(Match.thread == str(res.channel.id))
                     if match and (has_pending_match_operation(match) or has_reserved_match_slots(match)):
-                        await ctx.send(
+                        await res.send(
                             f"{ERROR_EMOJI} This match now has reserved bases or an unfinished submission. "
                             "Finish the match, or use Undo for its reservation, before deleting this thread.",
                             ephemeral=True,

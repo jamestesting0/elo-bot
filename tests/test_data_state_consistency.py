@@ -1,7 +1,14 @@
+import asyncio
+import io
+import json
+import os
 import unittest
 from copy import deepcopy
+from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiohttp
+import interactions as ipy
 from beanie import PydanticObjectId
 from beanie.odm.fields import ExpressionField
 from beanie.odm.settings.document import DocumentSettings
@@ -10,6 +17,7 @@ from pymongo.errors import OperationFailure
 from pymongo.results import DeleteResult, UpdateResult
 
 from elo_bot.extensions import data as data_commands
+from elo_bot.integrations import files as file_helpers
 from tests import _data_reset_fixture as reset_fixture
 from elo_bot.config.game import BASE_STORE_SLOTS
 from elo_bot.config.emojis import SUCCESS_EMOJI
@@ -272,3 +280,138 @@ class TestResetAllConsistency(reset_fixture.DataResetFixture):
         self.assertNotIn("free-clan", self.events)
         self.assertIn("Undo", ctx.send.await_args.args[0])
         self.assertFalse(ctx.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
+
+
+class TestEditMatchFiles(unittest.IsolatedAsyncioTestCase):
+    async def test_failed_edit_cannot_remove_a_concurrent_edit_file_of_the_same_author(self) -> None:
+        files: dict[str, str] = {}
+        first_written, second_done = asyncio.Event(), asyncio.Event()
+
+        async def download(url: str, path: str) -> bool:
+            files[path] = json.dumps({"players": {"111": {}}})
+            if url == "good":
+                first_written.set()
+                async with asyncio.timeout(5):
+                    await second_done.wait()
+                return True
+            files.pop(path, None)
+            raise aiohttp.ClientPayloadError("interrupted after the file was opened")
+
+        async def delete(path: str) -> None:
+            del files[path]
+
+        def attachment(url: str) -> MagicMock:
+            return MagicMock(url=url, content_type="application/json; charset=utf-8")
+
+        recorded = MagicMock(update=AsyncMock())
+        cog = data_commands.DataCommands(MagicMock())
+        good_ctx, bad_ctx = context(), context()
+        good_ctx.author.id = bad_ctx.author.id = 111
+        with patch.object(data_commands, "download_file", download), \
+                patch.object(data_commands, "discard_file", delete), \
+                patch.object(data_commands, "open", lambda path, _mode="r": io.StringIO(files[path]), create=True), \
+                patch.object(data_commands, "RecordedMatch") as model:
+            model.find_one = AsyncMock(return_value=recorded)
+            # Given: one edit has downloaded its file while a second edit by the same author fails mid-download.
+            good = asyncio.create_task(cog.data_edit_match.callback.func(cog, good_ctx, "R1", attachment("good")))
+            async with asyncio.timeout(5):
+                await first_written.wait()
+            with self.assertRaises(aiohttp.ClientPayloadError):
+                await cog.data_edit_match.callback.func(cog, bad_ctx, "R1", attachment("bad"))
+            second_done.set()
+            # When: the first edit continues.
+            async with asyncio.timeout(5):
+                await good
+
+        # Then: it still persists its edit, reports success, and leaves no file behind.
+        recorded.update.assert_awaited_once()
+        self.assertTrue(good_ctx.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
+        self.assertEqual(files, {})
+
+
+class TestExportMatchFiles(unittest.IsolatedAsyncioTestCase):
+    async def test_failed_export_cannot_remove_a_concurrent_export_of_the_same_match(self) -> None:
+        folder = self.enterContext(TemporaryDirectory())
+        os.makedirs(os.path.join(folder, "temp"))
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(folder)
+        recorded = MagicMock()
+        recorded.model_dump.return_value = {"id": "R1", "players": {}}
+        cog = data_commands.DataCommands(MagicMock())
+        delivering_started, failure_done = asyncio.Event(), asyncio.Event()
+        delivered = {}
+
+        async def deliver(**kwargs):
+            delivering_started.set()
+            async with asyncio.timeout(5):
+                await failure_done.wait()
+            upload = kwargs["file"]
+            with upload.open_file() as stream:
+                delivered[upload.file_name] = json.loads(stream.read())
+
+        delivering, failing = context(), context()
+        delivering.send = AsyncMock(side_effect=deliver)
+        failing.send = AsyncMock(side_effect=ipy.errors.Forbidden(MagicMock(status=403, reason="Forbidden")))
+        with patch.object(data_commands, "RecordedMatch") as model:
+            model.find_one = AsyncMock(return_value=recorded)
+            # Given: one export is uploading while a second export of the same match fails to send.
+            first = asyncio.create_task(cog.data_export_match.callback.func(cog, delivering, "R1"))
+            async with asyncio.timeout(5):
+                await delivering_started.wait()
+            with self.assertRaises(ipy.errors.HTTPException):
+                await cog.data_export_match.callback.func(cog, failing, "R1")
+            failure_done.set()
+            # When: the first upload reads its file.
+            async with asyncio.timeout(5):
+                await first
+
+        # Then: it delivers the expected JSON under the usual name, and both exports cleaned up.
+        self.assertEqual(delivered, {"R1.json": {"id": "R1", "players": {}}})
+        self.assertEqual(os.listdir("temp"), [])
+
+    async def test_failed_write_surfaces_its_error_and_leaves_no_partial_file(self) -> None:
+        folder = self.enterContext(TemporaryDirectory())
+        os.makedirs(os.path.join(folder, "temp"))
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(folder)
+        error = TypeError("not JSON serializable")
+
+        def partial_dump(_data, stream, **_kwargs):
+            stream.write('{"id": ')
+            raise error
+
+        cog = data_commands.DataCommands(MagicMock())
+        with patch.object(data_commands, "RecordedMatch") as model, \
+                patch.object(data_commands.json, "dump", side_effect=partial_dump):
+            model.find_one = AsyncMock(return_value=MagicMock())
+            for _attempt in range(2):
+                ctx = context()
+                with self.assertRaises(TypeError) as raised:
+                    await cog.data_export_match.callback.func(cog, ctx, "R1")
+                self.assertIs(raised.exception, error)
+                ctx.send.assert_not_awaited()
+
+        self.assertEqual(os.listdir("temp"), [])
+
+    async def test_cleanup_failure_cannot_replace_the_upload_error(self) -> None:
+        folder = self.enterContext(TemporaryDirectory())
+        os.makedirs(os.path.join(folder, "temp"))
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(folder)
+        upload_error = ipy.errors.Forbidden(MagicMock(status=403, reason="Forbidden"))
+        recorded = MagicMock()
+        recorded.model_dump.return_value = {"id": "R1"}
+        ctx = context()
+        ctx.send = AsyncMock(side_effect=upload_error)
+        cog = data_commands.DataCommands(MagicMock())
+        with patch.object(data_commands, "RecordedMatch") as model, \
+                patch.object(file_helpers, "delete_file", AsyncMock(side_effect=PermissionError("locked"))), \
+                self.assertLogs(level="ERROR") as logs:
+            model.find_one = AsyncMock(return_value=recorded)
+            # When: the upload fails and removing the scratch file fails too.
+            with self.assertRaises(ipy.errors.HTTPException) as raised:
+                await cog.data_export_match.callback.func(cog, ctx, "R1")
+
+        # Then: the caller sees the upload error, and the cleanup failure is logged instead.
+        self.assertIs(raised.exception, upload_error)
+        self.assertIsInstance(logs.records[0].exc_info[1], PermissionError)

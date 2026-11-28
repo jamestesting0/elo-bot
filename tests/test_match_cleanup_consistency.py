@@ -6,7 +6,7 @@ from pymongo.results import UpdateResult
 
 from elo_bot.features.base_store import storage
 from elo_bot.features.hosting.war import war_start
-from elo_bot.config.emojis import SUCCESS_EMOJI
+from elo_bot.config.emojis import LOADING_EMOJI, SUCCESS_EMOJI
 from elo_bot.features.matches.cleanup import delete_unreserved_match
 from elo_bot.db import BaseStore
 
@@ -132,6 +132,9 @@ class TestMatchCleanupConsistency(MatchCleanupStateMixin, unittest.IsolatedAsync
         # Given: the Discord deletion succeeds for a fully released Match.
         async def delete_thread(**_kwargs):
             self.assertIsNotNone(self.persisted)
+            self.confirm.defer.assert_awaited_once_with(ephemeral=True)
+            self.assertTrue(self.confirm.send.await_args.args[0].startswith(str(LOADING_EMOJI)))
+            self.assertTrue(self.confirm.send.await_args.kwargs["ephemeral"])
 
         self.ctx.channel.delete.side_effect = delete_thread
         # When: the registered staff command completes.

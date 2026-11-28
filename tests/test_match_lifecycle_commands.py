@@ -13,6 +13,24 @@ from tests._match_commands_case import MatchCommandsCase
 
 
 class TestMatchCommands(MatchCommandsCase):
+    async def test_inactive_thread_deletion_continues_after_a_discord_error(self):
+        missing = MagicMock(id=91, fetch_messages=AsyncMock(side_effect=ipy.errors.NotFound(MagicMock(status=404))))
+        missing.name = "🔴 Missing match"
+        expired = MagicMock(id=92, fetch_messages=AsyncMock(return_value=[
+            MagicMock(created_at=datetime(2026, 11, 23, tzinfo=timezone.utc)),
+        ]), delete=AsyncMock())
+        expired.name = "🔴 Old match"
+        self.bot.fetch_channel.return_value = MagicMock(
+            fetch_all_threads=AsyncMock(return_value=MagicMock(threads=[missing, expired])),
+        )
+        model = MagicMock(find_one=AsyncMock(return_value=None))
+        with patch("elo_bot.extensions.match.lifecycle.Match", model), \
+                patch("elo_bot.extensions.match.lifecycle.datetime", wraps=datetime) as clock, self.assertLogs():
+            clock.now.return_value = datetime(2026, 11, 28, tzinfo=timezone.utc)
+            await self.cog.inactive_threads_delete.callback.func(self.cog)
+
+        expired.delete.assert_awaited_once_with()
+
     async def test_inactive_threads_delete_removes_only_finished_threads_inactive_for_one_day(self):
         old_thread = MagicMock()
         old_thread.name = "🔴 Old match"

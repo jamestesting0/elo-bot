@@ -254,6 +254,7 @@ class AuditlogCommands(ipy.Extension):
     @base.subcommand(sub_cmd_name="clear", sub_cmd_description="Clear the auditlog")
     @ipy.check(ipy.has_any_role(*LVL1_ROLES))
     async def auditlog_clear(self, ctx: ipy.SlashContext):
+        await ctx.defer(ephemeral=True)
         await AuditLogEntry.delete_all()
 
         await ctx.send(f"{SUCCESS_EMOJI} The auditlog is now cleared.", ephemeral=True)

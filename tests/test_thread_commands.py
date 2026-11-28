@@ -227,10 +227,9 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
 
         prompt = MagicMock(id=123)
         ctx.send.return_value = prompt
-        res = MagicMock()
+        res = MagicMock(spec=ipy.ComponentContext)
         res.custom_id = "confirm"
         res.channel.id = 987
-        res.edit_origin = AsyncMock()
         self.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=res))
 
         match = MagicMock(token_districts={}, token_protections={}, token_challenge_use=None, token="TOKEN", thread="987", result_operation=None, autowin_winner_id=None,
@@ -244,6 +243,9 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
             await self.cog.thread_delete.callback.func(self.cog, ctx)
 
         mock_clear_base_stores.assert_not_awaited()
+        ctx.edit.assert_awaited_once()
+        self.assertIs(ctx.edit.await_args.args[0], prompt)
+        res.defer.assert_awaited_once_with(ephemeral=True)
         mock_free_match_clans.assert_awaited_once_with(match)
         match.delete.assert_not_awaited()
         collection.delete_one.assert_awaited_once()

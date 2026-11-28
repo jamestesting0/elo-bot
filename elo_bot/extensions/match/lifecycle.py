@@ -589,36 +589,41 @@ class MatchLifecycleCommands:
             if not thread.name.startswith("🔴"):
                 continue
 
-            last_messages = await thread.fetch_messages(limit=1)
-            if not last_messages:
-                continue
+            try:
+                last_messages = await thread.fetch_messages(limit=1)
+                if not last_messages:
+                    continue
 
-            last_message = last_messages[0]
-            if datetime.now().timestamp() - last_message.created_at.timestamp() > 24 * 3600:
-                match = await Match.find_one(Match.thread == str(thread.id))
-                lock_key = match.token if match else f"thread:{thread.id}"
-                lock = result_store.RESULT_FINALIZATION_LOCKS.setdefault(lock_key, anyio.Lock())
-                async with lock:
+                last_message = last_messages[0]
+                if datetime.now().timestamp() - last_message.created_at.timestamp() > 24 * 3600:
                     match = await Match.find_one(Match.thread == str(thread.id))
-                    if match and (has_pending_match_operation(match) or has_reserved_match_slots(match)):
-                        continue
-                    current_messages = await thread.fetch_messages(limit=1)
-                    if not current_messages or (
-                            datetime.now().timestamp() - current_messages[0].created_at.timestamp() <= 24 * 3600
-                    ):
-                        continue
-                    async with BASE_STORE_RESERVATION_LOCK:
+                    lock_key = match.token if match else f"thread:{thread.id}"
+                    lock = result_store.RESULT_FINALIZATION_LOCKS.setdefault(lock_key, anyio.Lock())
+                    async with lock:
                         match = await Match.find_one(Match.thread == str(thread.id))
                         if match and (has_pending_match_operation(match) or has_reserved_match_slots(match)):
                             continue
-                        await thread.delete()
-                        if match and not await delete_unreserved_match(match):
-                            logging.warning("Match %s changed before expired-thread cleanup could finish", match.token)
+                        current_messages = await thread.fetch_messages(limit=1)
+                        if not current_messages or (
+                                datetime.now().timestamp() - current_messages[0].created_at.timestamp() <= 24 * 3600
+                        ):
                             continue
-                    if match:
-                        await free_match_clans(match)
-                        for participant in match.participants:
-                            await remove_helper_task(match.thread, participant.user_id)
+                        async with BASE_STORE_RESERVATION_LOCK:
+                            match = await Match.find_one(Match.thread == str(thread.id))
+                            if match and (has_pending_match_operation(match) or has_reserved_match_slots(match)):
+                                continue
+                            await thread.delete()
+                            if match and not await delete_unreserved_match(match):
+                                logging.warning(
+                                    "Match %s changed before expired-thread cleanup could finish", match.token
+                                )
+                                continue
+                        if match:
+                            await free_match_clans(match)
+                            for participant in match.participants:
+                                await remove_helper_task(match.thread, participant.user_id)
+            except ipy.errors.HTTPException:
+                logging.exception("Unable to delete inactive thread %s", thread.id)
 
     @ipy.Task.create(ipy.IntervalTrigger(minutes=10))
     async def auto_match_confirm(self):
@@ -708,18 +713,21 @@ class MatchLifecycleCommands:
                 if part.confirmed:
                     continue
 
-                user = await self.bot.fetch_user(int(part.user_id))
+                try:
+                    user = await self.bot.fetch_user(int(part.user_id))
 
-                # avoid duplicate reminders if the last DM already warned them
-                dm = await user.fetch_dm(force=True)
-                last = await dm.fetch_messages(limit=1)
-                if last and last[0].content.startswith(f"{IMPORTANT_EMOJI} Please remember"):
-                    break
+                    # avoid duplicate reminders if the last DM already warned them
+                    dm = await user.fetch_dm(force=True)
+                    last = await dm.fetch_messages(limit=1)
+                    if last and last[0].content.startswith(f"{IMPORTANT_EMOJI} Please remember"):
+                        break
 
-                await user.send(
-                    f"{IMPORTANT_EMOJI} Please remember to confirm your match, thank you!\n\n"
-                    f"*Please cancel the match, if you do not have time to play.*"
-                )
+                    await user.send(
+                        f"{IMPORTANT_EMOJI} Please remember to confirm your match, thank you!\n\n"
+                        f"*Please cancel the match, if you do not have time to play.*"
+                    )
+                except ipy.errors.HTTPException:
+                    logging.exception("Unable to remind user %s to confirm match %s", part.user_id, match.token)
                 break
 
     @ipy.Task.create(ipy.IntervalTrigger(minutes=5))

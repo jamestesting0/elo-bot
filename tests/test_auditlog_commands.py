@@ -211,11 +211,17 @@ class TestAuditlogCommands(unittest.IsolatedAsyncioTestCase):
         ctx = MagicMock(spec=ipy.SlashContext)
         ctx.send = AsyncMock()
 
-        with patch("elo_bot.extensions.auditlog.AuditLogEntry.delete_all", new_callable=AsyncMock) as delete_all:
+        async def check_acknowledged():
+            ctx.defer.assert_awaited_once_with(ephemeral=True)
+            ctx.send.assert_not_awaited()
+
+        with patch("elo_bot.extensions.auditlog.AuditLogEntry.delete_all",
+                   new=AsyncMock(side_effect=check_acknowledged)) as delete_all:
             await cog.auditlog_clear.callback.func(cog, ctx)
 
         delete_all.assert_awaited_once_with()
         ctx.send.assert_awaited_once()
+        self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
 
 
 if __name__ == "__main__":

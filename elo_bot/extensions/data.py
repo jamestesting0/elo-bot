@@ -14,7 +14,8 @@ from elo_bot.config.ids import GUILD_IDS, LVL1_ROLES, LVL2_ROLES
 from elo_bot.db import Match, Player, RecordedMatch, Season, Helper, BaseLayout
 import coc
 import json
-from elo_bot.integrations.files import delete_file
+import secrets
+from elo_bot.integrations.files import discard_file
 from elo_bot.integrations.http import download_file
 from elo_bot.features.finals.administration import migrate_final_identity, guard_result_deletion, guard_full_reset
 from elo_bot.core.finals import FinalError
@@ -209,37 +210,37 @@ class DataCommands(ipy.Extension):
 
             return
 
-        downloaded = await download_file(edited_match.url, f"temp/{ctx.author.id}.{content_type}")
+        # A private path per invocation: a concurrent edit by the same author must not share (or delete) this file.
+        path = f"temp/{ctx.author.id}-{secrets.token_hex(8)}.{content_type}"
+        downloaded = await download_file(edited_match.url, path)
         if not downloaded:
             await ctx.send(f"{ERROR_EMOJI} Failed to download the file.", ephemeral=True)
 
             return
 
         try:
-            with open(f"temp/{ctx.author.id}.{content_type}", "r") as f:
-                edited_match_data = json.load(f)
-        except json.decoder.JSONDecodeError as e:
-            await ctx.send(f"{ERROR_EMOJI} The JSON formatting is incorrect. Here is the error message:\n"
-                           f"```{e}```")
-            await delete_file(f"temp/{ctx.author.id}.{content_type}")
+            try:
+                with open(path, "r") as f:
+                    edited_match_data = json.load(f)
+            except json.decoder.JSONDecodeError as e:
+                await ctx.send(f"{ERROR_EMOJI} The JSON formatting is incorrect. Here is the error message:\n"
+                               f"```{e}```")
 
-            return
+                return
 
-        if "players" not in edited_match_data:
-            await ctx.send(f"{ERROR_EMOJI} The JSON must contain a 'players' key.", ephemeral=True)
-            await delete_file(f"temp/{ctx.author.id}.{content_type}")
+            if "players" not in edited_match_data:
+                await ctx.send(f"{ERROR_EMOJI} The JSON must contain a 'players' key.", ephemeral=True)
 
-            return
+                return
 
-        try:
-            await recorded_match.update(Set(edited_match_data))
-        except Exception as e:
-            await ctx.send(f"{ERROR_EMOJI} Failed to update match: {e}", ephemeral=True)
-            await delete_file(f"temp/{ctx.author.id}.{content_type}")
+            try:
+                await recorded_match.update(Set(edited_match_data))
+            except Exception as e:
+                await ctx.send(f"{ERROR_EMOJI} Failed to update match: {e}", ephemeral=True)
 
-            return
-
-        await delete_file(f"temp/{ctx.author.id}.{content_type}")
+                return
+        finally:
+            await discard_file(path)
 
         await ctx.send(f"{SUCCESS_EMOJI} The match is successfully updated.", ephemeral=True)
 
@@ -501,13 +502,16 @@ class DataCommands(ipy.Extension):
 
         match_data = recorded_match.model_dump(mode="json")
 
-        filename = f"temp/{match_id}.json"
-        with open(filename, "w", encoding="utf-8") as f:
-            json.dump(match_data, f, indent=4)
-
-        file = ipy.File(file=filename)
-        await ctx.send(file=file, ephemeral=True)
-        await delete_file(filename)
+        # A private path per export (the upload keeps the <match-id>.json name): a concurrent export of the
+        # same match must not share, or delete, this file.
+        path = f"temp/{match_id}-{secrets.token_hex(8)}.json"
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(match_data, f, indent=4)
+            file = ipy.File(file=path, file_name=f"{match_id}.json")
+            await ctx.send(file=file, ephemeral=True)
+        finally:
+            await discard_file(path)
 
     reset_group = base.group(name="reset", description="")
 

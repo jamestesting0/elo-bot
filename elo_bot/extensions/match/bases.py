@@ -50,7 +50,7 @@ from elo_bot.features.matches.thread_messages import (
     find_match_thread_announcement,
 )
 from elo_bot.core.match_results import is_match_finished
-from elo_bot.integrations.files import delete_file
+from elo_bot.integrations.files import discard_file
 from elo_bot.integrations.http import download_file
 from elo_bot.features.matches.controls import check_current_match, update_match
 
@@ -617,8 +617,10 @@ class MatchBaseCommands:
                 await ctx.send(f"{ERROR_EMOJI} Something went wrong when downloading the image.", ephemeral=True)
                 return
 
-            file_msg = await self.bot.owner.send(file=ipy.File(f"temp/{token}.webp"), silent=True)
-            await delete_file(f"temp/{token}.webp")
+            try:
+                file_msg = await self.bot.owner.send(file=ipy.File(f"temp/{token}.webp"), silent=True)
+            finally:
+                await discard_file(f"temp/{token}.webp")
             base_image_url = file_msg.attachments[0].url
 
         # write into the document and persist
@@ -776,8 +778,10 @@ class MatchBaseCommands:
                 await ctx.send(f"{ERROR_EMOJI} Something went wrong when downloading the image.", ephemeral=True)
                 return
 
-            file_msg = await self.bot.owner.send(file=ipy.File(f"temp/{token}.webp"), silent=True)
-            await delete_file(f"temp/{token}.webp")
+            try:
+                file_msg = await self.bot.owner.send(file=ipy.File(f"temp/{token}.webp"), silent=True)
+            finally:
+                await discard_file(f"temp/{token}.webp")
             base_image_url = file_msg.attachments[0].url
 
         # persist on the document (no list-size enforcing per your note)

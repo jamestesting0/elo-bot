@@ -8,7 +8,9 @@ import interactions as ipy
 
 from elo_bot.discord.message_edits import edit_channel_message
 from elo_bot.discord import runtime
-from elo_bot.app.error_reports import copy_error_to_channel, log_error_traceback, report_unexpected_error
+from elo_bot.app.error_reports import (
+    copy_error_to_channel, log_error_traceback, report_unexpected_error, send_error_to_owner,
+)
 from elo_bot.app.events import on_raid_weekend_end
 from elo_bot.config.emojis import ERROR_EMOJI, STAFF_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.presentation import FOOTER_TEXT
@@ -26,12 +28,14 @@ async def report_error(ctx: ipy.SlashContext | ipy.ModalContext | ipy.ComponentC
         emoji=ipy.PartialEmoji(name="📢")
     )
 
-    await ctx.send(f"{ERROR_EMOJI} An unexpected error has occurred. Please try again!\n\n"
-                   f"*If you believe this is a bug, please press the `Report Bug` button! Thanks!*",
-                   components=report_button, ephemeral=True)
+    message = await ctx.send(f"{ERROR_EMOJI} An unexpected error has occurred. Please try again!\n\n"
+                             f"*If you believe this is a bug, please press the `Report Bug` button! Thanks!*",
+                             components=report_button, ephemeral=True)
 
     try:
-        res: ipy.ComponentContext = (await runtime.bot.wait_for_component(components=report_button, timeout=180)).ctx
+        res: ipy.ComponentContext = (
+            await runtime.bot.wait_for_component(messages=message, components=report_button, timeout=180)
+        ).ctx
     except asyncio.TimeoutError:
         return
 
@@ -78,8 +82,10 @@ async def report_error(ctx: ipy.SlashContext | ipy.ModalContext | ipy.ComponentC
         emoji=STAFF_EMOJI
     )
 
-    await runtime.bot.owner.send(embed=embed, components=button)
-    await copy_error_to_channel(embed)
+    delivered = await send_error_to_owner(embed, components=button)
+    delivered = await copy_error_to_channel(embed) or delivered
+    if not delivered:
+        raise RuntimeError("The bug report reached neither the owner nor the bug report channel.")
 
     await res.send(f"{SUCCESS_EMOJI} Thanks for reporting the bug! A message has been sent "
                    f"to the bot developer, there will be a fix **ASAP**!",
@@ -172,11 +178,12 @@ async def on_command_error(event: ipy.events.CommandError):
             return
 
         async with runtime.bot.coc_client_lock:
-            await runtime.bot.coc_client.close()
+            old_client = runtime.bot.coc_client
             coc_client = coc.EventsClient(key_names=COC_API_KEYS[runtime.VERSION])
             coc_client.add_events(on_raid_weekend_end)
             await coc_client.login(COC_API_EMAIL, COC_API_PASSWORD)
             runtime.bot.coc_client = coc_client
+            await old_client.close()
     elif "Unknown interaction" in str(error):
         await ctx.send(f"{ERROR_EMOJI} Looks like something is wrong with Discord, please try again later.",
                        ephemeral=True)

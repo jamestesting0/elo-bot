@@ -420,9 +420,9 @@ class MatchResultStoreCommands:
         ],
         required=True,
     )
+    @acknowledge_privately
     @coordinated_match_message
     async def match_result_clear(self, ctx: ipy.SlashContext, player: int) -> None:
-        await ctx.defer(ephemeral=True)
         match = await Match.find_one(Match.thread == str(ctx.channel.id))
         if match is None:
             await ctx.send(f"{ERROR_EMOJI} Unable to fetch a valid match, please make sure to use "

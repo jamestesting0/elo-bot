@@ -1,12 +1,14 @@
 import asyncio  # noqa: ANYIO_OK - interactions.py runtime and the requested registry use asyncio locks
+import logging
 import anyio
 
 import interactions as ipy
+from pymongo.errors import PyMongoError
 from elo_bot.config.ids import BOT_ID
 from elo_bot.config.settings import HELPER_API_BASE_URL, HELPER_API_KEY
 from elo_bot.db import ServerState
 import coc
-from datetime import datetime
+from datetime import datetime, timezone
 from elo_bot.features.base_store.match_adapters import sync_base_store_slots
 from elo_bot.extensions.match import groups
 from elo_bot.extensions.match.queue import QueueCommands
@@ -147,46 +149,51 @@ class MatchCommands(QueueCommands, MatchLifecycleCommands, MatchStakeCommands, M
 
     @ipy.listen(ipy.events.Startup)
     async def on_start(self):
-        await sync_base_store_slots(bot=self.bot)
+        try:
+            await sync_base_store_slots(bot=self.bot)
+        except (PyMongoError, ipy.errors.HTTPException):
+            logging.exception("Unable to synchronize base store slots at startup")
         print("➤ Match commands loaded")
 
         is_main_bot = int(self.bot.user.id) == BOT_ID
         if is_main_bot:
             await self.inactive_threads_delete()
-        await self.auto_match_confirm()
-        await self.auto_match_cancel()
-        await self.match_confirmation_remind()
-        await self.base_notify()
-        await self.host_notify()
-        await self.match_data_clean_up()
-        await self.repair_match_publications()
-        await self.update_clan_availability_embed()
-        await self.update_hosting_queue_embed()
-
-        if is_main_bot:
             self.inactive_threads_delete.start()
+        await self.auto_match_confirm()
         self.auto_match_confirm.start()
+        await self.auto_match_cancel()
         self.auto_match_cancel.start()
+        await self.match_confirmation_remind()
         self.match_confirmation_remind.start()
+        await self.base_notify()
         self.base_notify.start()
+        await self.host_notify()
         self.host_notify.start()
+        await self.match_data_clean_up()
         self.match_data_clean_up.start()
+        await self.repair_match_publications()
         self.repair_match_publications.start()
-        self.raid_weekend_start_notify.start()
-        self.raid_weekend_auto_store.start()
+        await self.update_clan_availability_embed()
         self.update_clan_availability_embed.start()
+        await self.update_hosting_queue_embed()
         self.update_hosting_queue_embed.start()
 
-        last_matching_timestamp = (await ServerState.current()).last_matching
-        if not last_matching_timestamp:
-            await self.create_matches()
-        else:
-            last_matching = datetime.fromtimestamp(last_matching_timestamp)
-            now = datetime.now()
-            diff = (now - last_matching).seconds
+        self.raid_weekend_start_notify.start()
+        self.raid_weekend_auto_store.start()
+
+        try:
+            last_matching_timestamp = (await ServerState.current()).last_matching
+        except (PyMongoError, ipy.errors.HTTPException, RuntimeError):
+            logging.exception("Unable to read matchmaking state at startup")
+            self.create_matches.start()
+            return
+        if last_matching_timestamp:
+            last_matching = datetime.fromtimestamp(last_matching_timestamp, tz=timezone.utc)
+            now = datetime.now(timezone.utc)
+            # A future timestamp (clock skew) must not delay us more than one interval.
+            diff = max(0, (now - last_matching).total_seconds())
             if diff < 10800:
                 await asyncio.sleep(10800 - diff)
 
-            await self.create_matches()
-
+        await self.create_matches()
         self.create_matches.start()

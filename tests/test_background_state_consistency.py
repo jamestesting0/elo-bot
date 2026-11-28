@@ -134,20 +134,31 @@ class TestBackgroundStateConsistency(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(persisted["setup_revision"], 1)
             ctx.send.assert_awaited_once()
 
-    async def test_bug_report_acknowledgement_waits_for_owner_delivery(self) -> None:
+    async def test_bug_report_acknowledgement_follows_channel_fallback_after_failed_owner_delivery(self) -> None:
         for module in (errors,):
             with self.subTest(module=module.__name__):
                 ctx = MagicMock(spec=ipy.ComponentContext, send=AsyncMock(), kwargs={}, custom_id="test")
                 response = MagicMock(send=AsyncMock(), defer=AsyncMock())
                 error = ipy.errors.Forbidden(MagicMock(status=403, reason="Forbidden"))
-                bot = MagicMock(wait_for_component=AsyncMock(return_value=SimpleNamespace(ctx=response)))
+                channel = MagicMock(spec=ipy.GuildText)
+                bot = MagicMock(
+                    wait_for_component=AsyncMock(return_value=SimpleNamespace(ctx=response)),
+                    fetch_channel=AsyncMock(return_value=channel),
+                )
                 bot.owner.send = AsyncMock(side_effect=error)
-                with patch.object(runtime, "bot", bot, create=True), redirect_stderr(io.StringIO()):
-                    with self.assertRaises(ipy.errors.Forbidden):
-                        await module.report_error(ctx, RuntimeError("synthetic failure"))
+
+                async def copy_report(**_kwargs):
+                    bot.owner.send.assert_awaited_once()
+                    response.send.assert_not_awaited()
+
+                channel.send.side_effect = copy_report
+                with patch.object(runtime, "bot", bot, create=True), redirect_stderr(io.StringIO()), self.assertLogs():
+                    await module.report_error(ctx, RuntimeError("synthetic failure"))
 
                 bot.owner.send.assert_awaited_once()
-                response.send.assert_not_awaited()
+                self.assertEqual(channel.send.await_args.kwargs["embed"], bot.owner.send.await_args.kwargs["embed"])
+                response.send.assert_awaited_once()
+                self.assertTrue(response.send.await_args.kwargs["ephemeral"])
 
     async def test_failed_bug_response_keeps_retry_control(self) -> None:
         for module in (errors,):

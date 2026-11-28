@@ -131,17 +131,19 @@ async def main():
         ],
         skip_indexes=True
     )
-    await OverrideCode.get_pymongo_collection().create_indexes(OVERRIDE_CODE_INDEXES)
-    await register_final_indexes()
-    await AuditLogEntry.get_pymongo_collection().create_indexes(AUDIT_LOG_INDEXES)
-    await Giveaway.get_pymongo_collection().create_indexes(GIVEAWAY_INDEXES)
-    await StickyMessage.get_pymongo_collection().create_index("channel_id")
-    await BaseLayout.get_pymongo_collection().create_indexes(BASE_FINGERPRINT_INDEXES)
-    await BaseFingerprintTask.get_pymongo_collection().create_indexes(FINGERPRINT_TASK_INDEXES)
-    await BaseExtractionRun.get_pymongo_collection().create_indexes(EXTRACTION_RUN_INDEXES)
-    await HelperSequentialRun.get_pymongo_collection().create_indexes(SEQUENTIAL_RUN_INDEXES)
-    await TimestampDraft.get_pymongo_collection().create_indexes(TIMESTAMP_DRAFT_INDEXES)
-    await TimestampPost.get_pymongo_collection().create_indexes(TIMESTAMP_POST_INDEXES)
+    await asyncio.gather(
+        OverrideCode.get_pymongo_collection().create_indexes(OVERRIDE_CODE_INDEXES),
+        register_final_indexes(),
+        AuditLogEntry.get_pymongo_collection().create_indexes(AUDIT_LOG_INDEXES),
+        Giveaway.get_pymongo_collection().create_indexes(GIVEAWAY_INDEXES),
+        StickyMessage.get_pymongo_collection().create_index("channel_id"),
+        BaseLayout.get_pymongo_collection().create_indexes(BASE_FINGERPRINT_INDEXES),
+        BaseFingerprintTask.get_pymongo_collection().create_indexes(FINGERPRINT_TASK_INDEXES),
+        BaseExtractionRun.get_pymongo_collection().create_indexes(EXTRACTION_RUN_INDEXES),
+        HelperSequentialRun.get_pymongo_collection().create_indexes(SEQUENTIAL_RUN_INDEXES),
+        TimestampDraft.get_pymongo_collection().create_indexes(TIMESTAMP_DRAFT_INDEXES),
+        TimestampPost.get_pymongo_collection().create_indexes(TIMESTAMP_POST_INDEXES),
+    )
     await ServerState.current()
     print(f"  ✓ Beanie initialized in {time.time() - beanie_start:.2f}s")
 

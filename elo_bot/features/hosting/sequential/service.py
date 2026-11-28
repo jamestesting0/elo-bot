@@ -7,12 +7,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from io import BytesIO
 from typing import assert_never
+from weakref import WeakValueDictionary
 
 import aiohttp
 import anyio
 import interactions as ipy
 from beanie import PydanticObjectId
-from pymongo.errors import DuplicateKeyError
+from pydantic import BaseModel
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
 import elo_bot.features.hosting.live.eligibility as live_eligibility
 import elo_bot.features.hosting.live.live_reservations as live_reservations
@@ -22,7 +24,7 @@ from elo_bot.discord.message_edits import edit_channel_message
 from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.ids import LVL1_ROLES, LVL2_ROLES
 from elo_bot.config.settings import HELPER_API_BASE_URL, HELPER_API_KEY
-from elo_bot.core.finals import FINAL_DISTRICTS, FinalError
+from elo_bot.core.finals import FINAL_DISTRICTS, FinalError, FinalState
 from elo_bot.core.match_results import is_match_finished
 from elo_bot.db import EloFinal, Match, Player
 from elo_bot.db.sequential_models import LIVE_SIDE, HelperSequentialRun, SequentialRunEvent
@@ -83,7 +85,11 @@ from elo_bot.integrations.helper_api import (
 
 TERMINAL_JOB_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
 _WATCHERS: dict[PydanticObjectId, asyncio.Task[None]] = {}
-_RUN_LOCKS: dict[PydanticObjectId, anyio.Lock] = {}
+_RUN_LOCKS: WeakValueDictionary[PydanticObjectId, anyio.Lock] = WeakValueDictionary()
+
+
+class _FinalStateProjection(BaseModel):
+    state: FinalState = "REGISTRATION"
 
 
 @dataclass(frozen=True, slots=True)
@@ -447,7 +453,7 @@ async def refresh_progress(bot: ipy.Client, run: HelperSequentialRun, *, retire:
 async def stale_reason(run: HelperSequentialRun, match: Match | None) -> str | None:
     if match is None:
         return "The match no longer exists."
-    final = await EloFinal.get(PydanticObjectId(run.final_id))
+    final = await EloFinal.find_one({"_id": PydanticObjectId(run.final_id)}, projection_model=_FinalStateProjection)
     if final is not None and final.state in {"CANCELLING", "CANCELLED"}:
         return "The Final was cancelled."
     if match.final_superseded or (match.final_contestant_revision, match.final_attempt) != (
@@ -566,20 +572,35 @@ def start_watcher(bot: ipy.Client, run_id: PydanticObjectId) -> None:
         return
     task = asyncio.create_task(watch_run(bot, run_id), name=f"helper_sequential_run:{run_id}")
     _WATCHERS[run_id] = task
-    task.add_done_callback(log_watcher_exit)
+    task.add_done_callback(lambda done: _watcher_finished(run_id, done))
 
 
-def log_watcher_exit(task: asyncio.Task[None]) -> None:
+def _watcher_finished(run_id: PydanticObjectId, task: asyncio.Task[None]) -> None:
+    if _WATCHERS.get(run_id) is task:
+        del _WATCHERS[run_id]
     if not task.cancelled() and task.exception() is not None:
         logging.error("Helper sequential watcher %s stopped", task.get_name(), exc_info=task.exception())
 
 
 async def watch_run(bot: ipy.Client, run_id: PydanticObjectId) -> None:
+    delay = POLL_INTERVAL_SECONDS
     while True:
-        run = await sync_run(bot, run_id)
-        if run is None or not run.open or run.state != "ACTIVE":
-            return
-        await anyio.sleep(min(POLL_INTERVAL_SECONDS * 2 ** run.poll_failures, MAX_POLL_BACKOFF_SECONDS))
+        try:
+            run = await sync_run(bot, run_id)
+        except ipy.errors.HTTPException as error:
+            if error.status not in {408, 429} and not 500 <= error.status < 600:
+                raise
+            logging.exception("Unable to sync Helper sequential run %s; retrying in %ss", run_id, delay)
+        except PyMongoError:
+            logging.exception("Unable to sync Helper sequential run %s; retrying in %ss", run_id, delay)
+        else:
+            if run is None or not run.open or run.state != "ACTIVE":
+                return
+            delay = POLL_INTERVAL_SECONDS
+            await anyio.sleep(min(POLL_INTERVAL_SECONDS * 2 ** run.poll_failures, MAX_POLL_BACKOFF_SECONDS))
+            continue
+        await anyio.sleep(delay)
+        delay = min(delay * 2, MAX_POLL_BACKOFF_SECONDS)
 
 
 async def choose(bot: ipy.Client, ctx: ipy.BaseContext, prompt: str, *buttons: ipy.Button) -> str | None:

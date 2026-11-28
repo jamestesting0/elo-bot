@@ -1,6 +1,6 @@
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import anyio
 import interactions as ipy
@@ -111,6 +111,16 @@ class TestSelfHostInvitations(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.thread.send.await_args.kwargs["allowed_mentions"].users, [123])
         self.assertTrue(self.thread.send.await_args.kwargs["enforce_nonce"])
         self.bot.fetch_member.assert_awaited_once_with("123", 456, force=True)
+        self.assertEqual(self.lookup.await_args_list, [
+            call({"user_id": "123"}),
+            call({"user_id": "123"}, fetch_links=True),
+            call({"user_id": "123"}),
+        ])
+
+    async def test_pending_only_skips_linked_read_without_prior_attempt(self):
+        await self_hosting.invite_eligible_players(self.bot, ("123",), pending_only=True)
+        self.lookup.assert_awaited_once_with({"user_id": "123"})
+        self.thread.send.assert_not_awaited()
 
     async def test_first_record_never_pings(self):
         self.player.matches = self.player.matches[:1]

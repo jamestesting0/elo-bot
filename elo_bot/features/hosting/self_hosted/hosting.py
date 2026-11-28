@@ -1,3 +1,4 @@
+import asyncio
 import random
 from typing import Protocol
 
@@ -20,6 +21,12 @@ class SelfHostingRuntime(Protocol):
     live_requests: LiveRequestCoordinator
 
 
+async def _player_clan_tag(bot: ipy.Client, user_id: str) -> str | None:
+    player = await Player.find_one(Player.user_id == user_id)
+    account = await bot.coc_client.get_player(player.tag)
+    return account.clan.tag if account.clan else None
+
+
 async def order_self_host_clans(
         bot: ipy.Client,
         match: Match,
@@ -28,20 +35,21 @@ async def order_self_host_clans(
 ) -> list[Clan]:
     random.shuffle(available_clans)
     participant = match.participants[player]
-    player_doc = await Player.find_one(Player.user_id == participant.user_id)
-    player_account = await bot.coc_client.get_player(player_doc.tag)
-    player_clan_tag = player_account.clan.tag if player_account.clan else None
-    if player_clan_tag:
-        available_clans.sort(key=lambda clan: clan.tag != player_clan_tag)
-
     opponent = 1 - player
     opponent_finished = is_match_finished(match, player=opponent)
-    if opponent_finished:
-        opponent_clan_tag = match.host_clans[opponent]
-    else:
-        opponent_doc = await Player.find_one(Player.user_id == match.participants[opponent].user_id)
-        opponent_account = await bot.coc_client.get_player(opponent_doc.tag)
-        opponent_clan_tag = opponent_account.clan.tag if opponent_account.clan else None
+    opponent_lookup = None if opponent_finished else asyncio.create_task(
+        _player_clan_tag(bot, match.participants[opponent].user_id),
+    )
+    try:
+        # Await in input order so an earlier opponent failure does not mask the player's error.
+        player_clan_tag = await _player_clan_tag(bot, participant.user_id)
+        if player_clan_tag:
+            available_clans.sort(key=lambda clan: clan.tag != player_clan_tag)
+        opponent_clan_tag = match.host_clans[opponent] if opponent_lookup is None else await opponent_lookup
+    finally:
+        if opponent_lookup is not None:
+            opponent_lookup.cancel()
+            await asyncio.gather(opponent_lookup, return_exceptions=True)
     if opponent_clan_tag and not opponent_finished:
         available_clans.sort(key=lambda clan: clan.tag == opponent_clan_tag)
 

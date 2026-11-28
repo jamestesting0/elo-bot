@@ -56,9 +56,13 @@ async def clear_expired_base_store_reservations(matches: list[Match], *, bot: ip
 
 
 async def fetch_reconciled_base_store_matches(*, bot: ipy.Client | None = None) -> list[Match]:
-    matches = await Match.find().to_list()
+    reservation_filter = {"$or": [
+        {"participants.base_store": {"$type": "object"}},
+        {"participants.opponent_bases_stored": True},
+    ]}
+    matches = await Match.find(reservation_filter).to_list()
     if not await clear_expired_base_store_reservations(matches, bot=bot):
-        return await Match.find().to_list()
+        return await Match.find(reservation_filter).to_list()
     return matches
 
 

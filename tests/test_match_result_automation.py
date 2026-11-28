@@ -15,7 +15,7 @@ from elo_bot.features.hosting.war import result_store_ui
 from elo_bot.features.hosting.war import result_store_task
 from elo_bot.features.hosting.war.helper_store import HelperScoreStoreOutcome
 from elo_bot.discord.concurrency import CHANNEL_USER_CONCURRENCY_BUCKET
-from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, STAR_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, STAR_EMOJI, SUCCESS_EMOJI
 from elo_bot.features.hosting.self_hosted import invitations as self_hosting
 from elo_bot.db import Match, Player
 from elo_bot.db.final_models import FinalPlayerProfile
@@ -82,6 +82,51 @@ class TestMatchResultAutomation(unittest.IsolatedAsyncioTestCase):
         ctx.defer = AsyncMock()
         ctx.send = AsyncMock()
         return ctx
+
+    async def test_duplicate_autostore_replies_busy_then_later_click_can_start(self) -> None:
+        match = self._match()
+        first, duplicate, later = (self._slash_ctx(actor) for actor in (777, 888, 999))
+        entered, finish, finished = anyio.Event(), anyio.Event(), anyio.Event()
+        scores = tuple(zip(DISTRICTS, COMPLETE))
+
+        async def fetch_scores(_runtime, ctx, _request):
+            if ctx is first:
+                entered.set()
+                await finish.wait()
+            return HelperScoreStoreOutcome(tuple(COMPLETE), True, (), "job", "succeeded", "ok", scores)
+
+        async def first_click():
+            await self.cog.store_match_result_automatically(first, match, 0)
+            finished.set()
+
+        with (
+            patch.object(result_store, "Match") as model,
+            patch.object(result_store.helper_store, "store_helper_score",
+                         new=AsyncMock(side_effect=fetch_scores)) as helper,
+            patch.object(self.cog, "_finish_stored_result_side", new_callable=AsyncMock),
+            patch.object(self.cog, "_finalize_match_results_locked", new_callable=AsyncMock),
+            anyio.fail_after(5),
+        ):
+            model.find_one = AsyncMock(return_value=match)
+            async with anyio.create_task_group() as tasks:
+                tasks.start_soon(first_click)
+                await entered.wait()
+                await self.cog.store_match_result_automatically(duplicate, match, 0)
+                duplicate.send.assert_awaited_once()
+                self.assertTrue(duplicate.send.await_args.args[0].startswith(str(ERROR_EMOJI)))
+                self.assertTrue(duplicate.send.await_args.kwargs["ephemeral"])
+                helper.assert_awaited_once()
+                self.assertFalse(finished.is_set())
+                finish.set()
+                await finished.wait()
+                first.send.assert_awaited_once()
+                self.assertTrue(first.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
+                self.assertTrue(first.send.await_args.kwargs["ephemeral"])
+                self.assertEqual(match.participants[0].result, COMPLETE)
+                await self.cog.store_match_result_automatically(later, match, 0)
+
+        self.assertEqual([args.args[1] for args in helper.await_args_list], [first, later])
+        match.get_pymongo_collection().update_one.assert_awaited_once()
 
     def test_command_metadata_has_player_and_detection_type_options(self) -> None:
         command = MatchCommands.match_result_autostore

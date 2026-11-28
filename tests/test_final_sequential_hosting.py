@@ -3,7 +3,7 @@ import json
 import unittest
 from copy import deepcopy
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import aiohttp
 import anyio
@@ -11,6 +11,7 @@ import interactions as ipy
 from aiohttp import web
 from beanie import PydanticObjectId
 from pydantic import ValidationError
+from pymongo.errors import AutoReconnect
 
 import elo_bot.features.hosting.sequential.service as service
 from elo_bot.core.finals import FINAL_DISTRICTS
@@ -281,6 +282,42 @@ class TestLedger(unittest.TestCase):
                     },
                 })
                 self.assertEqual(run.create_request, saved)
+
+
+class TestWatcher(unittest.IsolatedAsyncioTestCase):
+    async def test_recovers_from_database_and_discord_outages_and_removes_finished_task(self) -> None:
+        run_id = PydanticObjectId()
+        bot = MagicMock()
+        unavailable = ipy.errors.HTTPException(SimpleNamespace(status=503, reason="Unavailable"))
+        active = SimpleNamespace(open=True, state="ACTIVE", poll_failures=0)
+        closed = SimpleNamespace(open=False, state="ENDED")
+        errors = [AutoReconnect("offline")] * 6 + [unavailable]
+        with (
+            patch.object(service, "sync_run", new=AsyncMock(side_effect=[*errors, active, unavailable, closed])) as sync,
+            patch.object(service.anyio, "sleep", new_callable=AsyncMock) as sleep,
+            self.assertLogs(level="ERROR"),
+            anyio.fail_after(5),
+        ):
+            service.start_watcher(bot, run_id)
+            await service._WATCHERS[run_id]
+
+        self.assertNotIn(run_id, service._WATCHERS)
+        self.assertEqual(sync.await_args_list, [call(bot, run_id)] * 10)
+        self.assertEqual(sleep.await_args_list, [
+            *[call(min(service.POLL_INTERVAL_SECONDS * 2 ** attempt, service.MAX_POLL_BACKOFF_SECONDS))
+              for attempt in range(len(errors))],
+            call(service.POLL_INTERVAL_SECONDS), call(service.POLL_INTERVAL_SECONDS),
+        ])
+
+    async def test_stale_reason_requests_only_final_state(self) -> None:
+        final_id = PydanticObjectId()
+        run = SimpleNamespace(final_id=str(final_id))
+        with patch.object(service.EloFinal, "find_one", new_callable=AsyncMock) as lookup:
+            lookup.return_value = SimpleNamespace(state="CANCELLED")
+            self.assertIsNotNone(await service.stale_reason(run, MagicMock()))
+
+        self.assertEqual(lookup.await_args.args, ({"_id": final_id},))
+        self.assertEqual(set(lookup.await_args.kwargs["projection_model"].model_fields), {"state"})
 
 
 class TestLifecycle(unittest.IsolatedAsyncioTestCase):
@@ -684,7 +721,7 @@ class TestLifecycle(unittest.IsolatedAsyncioTestCase):
         cancelled = running.model_copy(update={"status": "cancelled", "finished_at": 3})
         client = MagicMock(read=AsyncMock(side_effect=[running, cancelled]), cancel=AsyncMock())
         with patch.object(service.Match, "get", new=AsyncMock(return_value=source)), \
-                patch.object(service.EloFinal, "get", new=AsyncMock(return_value=MagicMock(state="CANCELLED"))), \
+                patch.object(service.EloFinal, "find_one", new=AsyncMock(return_value=MagicMock(state="CANCELLED"))), \
                 patch.object(service, "helper_client", return_value=client), \
                 patch.object(service, "refresh_progress", new=AsyncMock()), \
                 patch.object(service, "store_verified_scores", new=AsyncMock()) as store, \

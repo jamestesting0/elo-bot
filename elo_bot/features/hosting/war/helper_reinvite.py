@@ -4,6 +4,8 @@ from typing import Protocol, assert_never
 import aiohttp
 import interactions as ipy
 
+from elo_bot.features.hosting.helper_progress import HelperProgressEdits
+
 from elo_bot.integrations.helper_api import (
     HelperJob,
     HelperJobCreateAcceptedInvalid,
@@ -75,10 +77,9 @@ async def kick_and_reinvite(
             case unexpected:
                 assert_never(unexpected)
 
-        progress_message = await ctx.send(
-            f"{LOADING_EMOJI} Helper re-invite job `{job.id}` has been queued.",
-            ephemeral=True,
-        )
+        progress_content = f"{LOADING_EMOJI} Helper re-invite job `{job.id}` has been queued."
+        progress_message = await ctx.send(progress_content, ephemeral=True)
+        progress_edits = HelperProgressEdits(progress_content)
 
         async def update_progress(current_job: HelperJob) -> None:
             match current_job.status:
@@ -90,7 +91,8 @@ async def kick_and_reinvite(
                     emoji = ERROR_EMOJI
                 case unexpected:
                     assert_never(unexpected)
-            await ctx.edit(
+            await progress_edits.edit(
+                ctx.edit,
                 progress_message,
                 content=f"{emoji} {helper_job_notification(current_job)}",
             )

@@ -1,8 +1,10 @@
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import anyio
+import interactions as ipy
 
+from elo_bot.features.hosting.helper_progress import HelperProgressEdits
 from elo_bot.features.hosting.war import helper_reinvite
 from elo_bot.features.hosting.war import helper_host_job
 from elo_bot.integrations.helper_api import HelperHostWarMatchPayload, HelperJobCreateRequest
@@ -26,12 +28,13 @@ class TestHelperProgressStatus(unittest.IsolatedAsyncioTestCase):
         await self.fixture.asyncTearDown()
 
     def responses(self, job_type: str) -> None:
-        for status in ("running", "succeeded"):
+        for status in ("running", "running", "succeeded"):
             job = self.fixture.job_document("store_bases", status)
             job["type"] = job_type
             self.fixture.status_responses.append((200, job))
 
     def assert_pending_then_success(self) -> None:
+        self.assertEqual(self.ctx.edit.await_count, 2)
         self.assertTrue(self.ctx.send.await_args.args[0].startswith(str(LOADING_EMOJI)))
         self.assertTrue(self.ctx.edit.await_args_list[0].kwargs["content"].startswith(str(LOADING_EMOJI)))
         self.assertTrue(self.ctx.edit.await_args.kwargs["content"].startswith(str(SUCCESS_EMOJI)))
@@ -52,6 +55,25 @@ class TestHelperProgressStatus(unittest.IsolatedAsyncioTestCase):
         await helper_host_job.run_helper_host_job(self.fixture.runtime, self.ctx, request)
         # Then
         self.assert_pending_then_success()
+
+    async def test_failed_edit_retries_and_other_edits_invalidate_component_snapshot(self) -> None:
+        button = ipy.Button(style=ipy.ButtonStyle.DANGER, label="Cancel", custom_id="cancel")
+        message = MagicMock(spec=ipy.Message)
+        edit = AsyncMock(side_effect=[TimeoutError(), message, message, message])
+        progress = HelperProgressEdits("Queued", button)
+
+        with self.assertRaises(TimeoutError):
+            await progress.edit(edit, message, content="Running", components=button)
+        await progress.edit(edit, message, content="Running", components=button)
+        await progress.edit(edit, message, content="Running", components=button)
+        self.assertEqual(edit.await_count, 2)
+
+        button.disabled = True
+        await progress.edit(edit, message, content="Running", components=button)
+        with progress.changing():
+            await message.edit(components=[])
+        await progress.edit(edit, message, content="Running", components=button)
+        self.assertEqual(edit.await_count, 4)
 
     async def test_reinvite_progress_does_not_announce_success_while_pending(self) -> None:
         # Given

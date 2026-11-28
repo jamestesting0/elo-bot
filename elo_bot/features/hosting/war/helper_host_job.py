@@ -11,6 +11,8 @@ import aiohttp
 import anyio
 import interactions as ipy
 
+from elo_bot.features.hosting.helper_progress import HelperProgressEdits
+
 from elo_bot.discord.message_edits import edit_channel_message
 from elo_bot.features.base_store.publication import BaseStoreMessageConflict
 from elo_bot.features.hosting.war.confirmation import confirm_helper_queue
@@ -198,13 +200,13 @@ async def run_helper_host_job(
         else:
             progress_message = await ctx.send(progress_content, components=cancel_button, ephemeral=True)
         cancel_available = True
+        progress_edits = HelperProgressEdits(progress_content, cancel_button)
+        edit_message = edit_channel_message if request.public_progress else ctx.edit
 
         async def edit_progress_message(**kwargs) -> None:
             try:
-                if request.public_progress:
-                    await edit_channel_message(progress_message, **kwargs)
-                else:
-                    await ctx.edit(progress_message, **kwargs)
+                with progress_edits.changing():
+                    await edit_message(progress_message, **kwargs)
             except ipy.errors.HTTPException:
                 logging.exception("Unable to publish Helper hosting progress for message %s", progress_message.id)
 
@@ -222,14 +224,15 @@ async def run_helper_host_job(
                     emoji = ERROR_EMOJI
                 case unexpected:
                     assert_never(unexpected)
-            await edit_progress_message(
-                content=f"{emoji} {helper_job_notification(current_job)}",
-                components=(
-                    cancel_button
-                    if cancel_available and current_job.status in {"queued", "running"}
-                    else []
-                ),
-            )
+            try:
+                await progress_edits.edit(
+                    edit_message,
+                    progress_message,
+                    content=f"{emoji} {helper_job_notification(current_job)}",
+                    components=cancel_button if cancel_available and current_job.status in {"queued", "running"} else [],
+                )
+            except ipy.errors.HTTPException:
+                logging.exception("Unable to publish Helper hosting progress for message %s", progress_message.id)
 
         send_outcome, receive_outcome = anyio.create_memory_object_stream[HelperHostOutcome](0)
 
@@ -253,10 +256,12 @@ async def run_helper_host_job(
                         )
                     ).ctx
                     if not cancel_available:
-                        await component_ctx.edit_origin(components=[])
+                        with progress_edits.changing():
+                            await component_ctx.edit_origin(components=[])
                         return
                     cancel_button.disabled = True
-                    await component_ctx.edit_origin(components=cancel_button)
+                    with progress_edits.changing():
+                        await component_ctx.edit_origin(components=cancel_button)
                     try:
                         await HelperJobCanceller(runtime.helper_api_base_url, runtime.helper_api_key).cancel(
                             session,
@@ -271,7 +276,8 @@ async def run_helper_host_job(
                             ephemeral=True,
                         )
                         if not cancel_available:
-                            await component_ctx.edit_origin(components=[])
+                            with progress_edits.changing():
+                                await component_ctx.edit_origin(components=[])
                             return
                         continue
                     cancel_available = False

@@ -6,6 +6,8 @@ import aiohttp
 import anyio
 import interactions as ipy
 
+from elo_bot.features.hosting.helper_progress import HelperProgressEdits
+
 import elo_bot.features.hosting.war.stored_bases as stored_bases
 from elo_bot.integrations.helper_api import (
     HelperHostWarMatchOnStoredPayload,
@@ -115,8 +117,9 @@ async def _run_stored_base_job_interactively(
             custom_id=f"{ui.cancel_id_prefix}|{job.id}",
             emoji=CROSS_EMOJI,
         )
+        progress_content = f"{LOADING_EMOJI} Helper {ui.name} job `{job.id}` has been queued."
         progress_message = await ctx.send(
-            f"{LOADING_EMOJI} Helper {ui.name} job `{job.id}` has been queued.",
+            progress_content,
             components=cancel_button,
             ephemeral=True,
         )
@@ -125,6 +128,7 @@ async def _run_stored_base_job_interactively(
         cancellation_requested = False
         job_finished = False
         progress_lock = anyio.Lock()
+        progress_edits = HelperProgressEdits(progress_content, cancel_button)
 
         async def update_progress(current_job: HelperJob) -> None:
             nonlocal cancel_available, job_finished
@@ -144,7 +148,8 @@ async def _run_stored_base_job_interactively(
                         assert_never(unexpected)
                 if cancellation_requested and not job_finished:
                     content += " Cancellation requested; waiting for Helper to confirm the final result."
-                await ctx.edit(
+                await progress_edits.edit(
+                    ctx.edit,
                     progress_message,
                     content=content,
                     components=cancel_button if cancel_available else [],
@@ -174,10 +179,12 @@ async def _run_stored_base_job_interactively(
                 ).ctx
                 async with progress_lock:
                     if not cancel_available:
-                        await component_ctx.edit_origin(components=[])
+                        with progress_edits.changing():
+                            await component_ctx.edit_origin(components=[])
                         return
                     cancel_button.disabled = True
-                    await component_ctx.edit_origin(components=cancel_button)
+                    with progress_edits.changing():
+                        await component_ctx.edit_origin(components=cancel_button)
                 try:
                     await HelperJobCanceller(runtime.helper_api_base_url, runtime.helper_api_key).cancel(
                         session,
@@ -187,28 +194,31 @@ async def _run_stored_base_job_interactively(
                     async with progress_lock:
                         if cancel_available:
                             cancel_button.disabled = False
-                            await ctx.edit(progress_message, components=cancel_button)
+                            with progress_edits.changing():
+                                await ctx.edit(progress_message, components=cancel_button)
                     await component_ctx.send(
                         f"{ERROR_EMOJI} Helper could not confirm the cancellation request. "
                         "Tracking will continue; you can try again.",
                         ephemeral=True,
                     )
                     if not cancel_available:
-                        await component_ctx.edit_origin(components=[])
+                        with progress_edits.changing():
+                            await component_ctx.edit_origin(components=[])
                         return
                     continue
                 async with progress_lock:
                     cancellation_requested = True
                     cancel_available = False
                     if not job_finished:
-                        await ctx.edit(
-                            progress_message,
-                            content=(
-                                f"{LOADING_EMOJI} Helper {ui.name} job `{job.id}` cancellation requested. "
-                                "Waiting for Helper to confirm the final result."
-                            ),
-                            components=[],
-                        )
+                        with progress_edits.changing():
+                            await ctx.edit(
+                                progress_message,
+                                content=(
+                                    f"{LOADING_EMOJI} Helper {ui.name} job `{job.id}` cancellation requested. "
+                                    "Waiting for Helper to confirm the final result."
+                                ),
+                                components=[],
+                            )
                 return
 
         async with send_outcome, receive_outcome:

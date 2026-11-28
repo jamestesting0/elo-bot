@@ -1,11 +1,14 @@
 import unittest
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import coc
 import interactions as ipy
 from pymongo.errors import PyMongoError
 
 from elo_bot.features.base_store import live_service
 from elo_bot.features.base_store import live_publication
+from elo_bot.features.base_store import clan_lookup
+from elo_bot.config.presentation import CLAN_LINK_PREFIX
 from elo_bot.features.base_store.live import live_pair_ready, ready_live_reservation_id
 from tests._live_base_fixture import CLAN, LiveBaseFixture
 
@@ -64,6 +67,30 @@ class TestLiveBaseStorage(unittest.IsolatedAsyncioTestCase):
                          "**[Player 111](<https://discordapp.com/users/111?tab=wishlist>)** — Slot 1\n"
                          "**[Player 222](<https://discordapp.com/users/222?tab=wishlist>)** — Slot 2")
         self.assertEqual([b.label for b in message.components[0].components], ["Undo"])
+
+    async def test_coc_outage_after_storage_publishes_bound_live_controls(self):
+        self.f.jobs(["succeeded", "succeeded"])
+        self.f.runtime.coc_client.get_clan.side_effect = coc.Maintenance(503)
+        with (
+            patch.object(clan_lookup.Clan, "find_one", new=AsyncMock(return_value=self.f.clan)) as lookup,
+            self.assertLogs(level="ERROR"),
+        ):
+            await self.store()
+
+        lookup.assert_awaited_once_with({"tag": CLAN})
+        stores = [participant["base_store"] for participant in self.f.document["participants"]]
+        self.assertEqual(len(self.f.http.create_payloads), 2)
+        self.assertEqual(stores[0]["message_id"], stores[1]["message_id"])
+        message = self.f.messages[stores[0]["message_id"]]
+        clan_field = message.embeds[0].fields[2].value
+        self.assertIn(self.f.clan.name, clan_field)
+        self.assertIn(f"{CLAN_LINK_PREFIX}{CLAN[1:]}", clan_field)
+        start, undo = message.components[0].components
+        reservation = stores[0]["reservation_id"]
+        self.assertEqual(start.custom_id.split("|")[0], "helper_stored_live_start")
+        self.assertEqual(undo.custom_id.split("|")[0], "helper_stored_live_undo")
+        self.assertEqual({start.custom_id.split("|")[2], undo.custom_id.split("|")[2]}, {reservation})
+        self.assertTrue(live_pair_ready(await self.f.find({}), stores[0]["reservation_id"]))
 
     async def test_first_job_cancel_prevents_second_job_but_retains_pair(self):
         self.f.jobs(["cancelled"])

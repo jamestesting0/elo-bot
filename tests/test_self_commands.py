@@ -1,13 +1,17 @@
 # noqa: SIZE_OK - self-host scenarios share one local HTTP server fixture
 import unittest
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import aiohttp
 from aiohttp import web
 import anyio
 import interactions as ipy
+from beanie.odm.fields import ExpressionField
+from pymongo.errors import AutoReconnect
 
+from elo_bot.features.hosting.self_hosted import hosting
 from elo_bot.integrations.helper_api import HelperTrackingFailure
 from elo_bot.extensions.self_service import SelfCommands
 from elo_bot.config.game import BASE_STORE_SLOTS
@@ -20,6 +24,39 @@ from tests._patch_sites import patch_sites
 JOB_ID = "0123456789abcdef0123456789abcdef"
 REQUESTER_ID = "123456789012345678"
 type JSONValue = None | bool | int | float | str | list[JSONValue] | dict[str, JSONValue]
+
+
+class TestSelfHostClanOrder(unittest.IsolatedAsyncioTestCase):
+    async def test_overlapping_lookup_keeps_player_error_when_opponent_fails_first(self) -> None:
+        opponent_failed = anyio.Event()
+        player_error = TimeoutError("player lookup failed")
+
+        async def get_player(tag: str):
+            if tag == "#PLAYER":
+                await opponent_failed.wait()
+                raise player_error
+            opponent_failed.set()
+            raise AutoReconnect("opponent lookup failed")
+
+        accounts = AsyncMock(side_effect=get_player)
+        players = SimpleNamespace(
+            user_id=ExpressionField("user_id"),
+            find_one=AsyncMock(side_effect=lambda query: SimpleNamespace(
+                tag={"1": "#PLAYER", "2": "#OPPONENT"}[query["user_id"]],
+            )),
+        )
+        match = MagicMock(participants=[SimpleNamespace(user_id="1"), SimpleNamespace(user_id="2")])
+        bot = MagicMock(coc_client=SimpleNamespace(get_player=accounts))
+        with (
+            patch.object(hosting, "Player", players),
+            patch.object(hosting, "is_match_finished", return_value=False),
+            anyio.fail_after(5),
+            self.assertRaises(TimeoutError) as raised,
+        ):
+            await hosting.order_self_host_clans(bot, match, 0, [])
+
+        self.assertIs(raised.exception, player_error)
+        accounts.assert_has_awaits([call("#PLAYER"), call("#OPPONENT")], any_order=True)
 
 
 class TestSelfCommands(unittest.IsolatedAsyncioTestCase):

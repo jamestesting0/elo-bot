@@ -15,12 +15,25 @@ from elo_bot.features.bases.fingerprints.artifacts import MAX_IMAGE_BYTES
 from elo_bot.features.bases.fingerprints.extractor import decode_image
 from elo_bot.features.bases.fingerprints.images import MAX_SCREENSHOT_BYTES
 from elo_bot.features.bases.fingerprints.types import FingerprintError
+from elo_bot.features.hosting.helper_progress import HelperProgressEdits
+from elo_bot.integrations.files import finish_in_thread
 from elo_bot.config.emojis import ERROR_EMOJI, LOADING_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.settings import HELPER_API_BASE_URL, HELPER_API_KEY
 
 
 class HelperScreenshotDeferred(Exception):
     pass
+
+
+def _write_screenshot(path: Path, content: bytearray) -> bool:
+    path.write_bytes(content)
+    with decode_image(path) as image:
+        if path.stat().st_size > MAX_SCREENSHOT_BYTES:
+            for quality in range(90, 19, -10):
+                image.save(path, "WEBP", quality=quality, optimize=True)
+                if path.stat().st_size <= MAX_SCREENSHOT_BYTES:
+                    break
+    return path.stat().st_size <= MAX_SCREENSHOT_BYTES
 
 
 async def capture_base_screenshot(
@@ -35,22 +48,21 @@ async def capture_base_screenshot(
     accepted = False
     last_content = f"{LOADING_EMOJI} Requesting a screenshot from Helper..."
     progress = await ctx.send(last_content, ephemeral=True) if ctx else None
+    progress_edits = HelperProgressEdits(last_content)
 
     async def report(content: str) -> None:
         nonlocal last_content
-        if content == last_content:
-            return
         if ctx is None:
+            if content == last_content:
+                return
             if content.startswith(str(ERROR_EMOJI)):
                 logging.warning("Helper screenshot failed: %s", content)
             last_content = content
             return
         try:
-            await ctx.edit(progress, content=content)
+            await progress_edits.edit(ctx.edit, progress, content=content)
         except ipy.errors.HTTPException:
             logging.exception("Unable to update Helper screenshot progress for %s", requested_by)
-        else:
-            last_content = content
 
     async def defer_background(content: str) -> bool:
         await report(content)
@@ -136,14 +148,7 @@ async def capture_base_screenshot(
                     if len(content) > MAX_IMAGE_BYTES:
                         await report(f"{ERROR_EMOJI} Helper returned a screenshot that is too large.")
                         return False
-        path.write_bytes(content)
-        with decode_image(path) as image:
-            if path.stat().st_size > MAX_SCREENSHOT_BYTES:
-                for quality in range(90, 19, -10):
-                    image.save(path, "WEBP", quality=quality, optimize=True)
-                    if path.stat().st_size <= MAX_SCREENSHOT_BYTES:
-                        break
-        if path.stat().st_size > MAX_SCREENSHOT_BYTES:
+        if not await finish_in_thread(_write_screenshot, path, content):
             await report(f"{ERROR_EMOJI} The Helper screenshot is too large to upload.")
             return False
         await report(f"{SUCCESS_EMOJI} Helper screenshot ready.")
@@ -160,4 +165,8 @@ async def capture_base_screenshot(
         return False
     finally:
         if not accepted:
-            path.unlink(missing_ok=True)
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                # A cleanup failure must not replace the capture's own outcome or cancellation.
+                logging.exception("Could not remove the Helper screenshot %s", path)

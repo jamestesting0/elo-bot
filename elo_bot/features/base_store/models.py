@@ -3,6 +3,7 @@ from typing import Literal, Protocol
 
 import coc
 import interactions as ipy
+from coc.abc import BaseClan
 
 from elo_bot.db import Match
 from elo_bot.features.base_store.messages import BaseStoreReleaseReason
@@ -72,7 +73,7 @@ class BaseStorePresentationRequest:
     match: Match
     player: int
     helper_id: str
-    clan: coc.Clan
+    clan: BaseClan
     bases_stored: bool = True
     failure_reason: str | None = None
 

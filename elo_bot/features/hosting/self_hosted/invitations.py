@@ -3,6 +3,7 @@ import logging
 from collections.abc import Sequence
 from hashlib import sha256
 from typing import assert_never
+from weakref import WeakValueDictionary
 
 import anyio
 import interactions as ipy
@@ -16,7 +17,7 @@ from elo_bot.db import Match, Player, RecordedMatch
 from elo_bot.db.final_models import FinalPlayerProfile
 
 
-INVITATION_LOCKS: dict[str, anyio.Lock] = {}
+INVITATION_LOCKS: WeakValueDictionary[str, anyio.Lock] = WeakValueDictionary()
 PAIRING_GRANTS: dict[str, asyncio.Task[None]] = {}
 
 
@@ -34,7 +35,8 @@ async def is_automatic_thread_member(bot: ipy.Client, user_id: str) -> bool:
 
 
 async def grant_at_pairing(bot: ipy.Client, user_id: str) -> None:
-    async with INVITATION_LOCKS.setdefault(user_id, anyio.Lock()):
+    lock = INVITATION_LOCKS.setdefault(user_id, anyio.Lock())
+    async with lock:
         if await is_automatic_thread_member(bot, user_id):
             return
         try:
@@ -118,12 +120,17 @@ async def has_two_completed_matches(player: Player) -> bool:
 async def invite_eligible_players(bot: ipy.Client, user_ids: Sequence[str], *, pending_only: bool = False) -> None:
     """Check newly stored completions and recover interrupted invitations without another ping."""
     for user_id in dict.fromkeys(user_ids):
-        async with INVITATION_LOCKS.setdefault(user_id, anyio.Lock()):
+        lock = INVITATION_LOCKS.setdefault(user_id, anyio.Lock())
+        async with lock:
             try:
-                player = await Player.find_one({"user_id": user_id}, fetch_links=True)
-                if player is None or player.self_host_invitation_message_id is not None:
+                query = {"user_id": user_id}
+                player = await Player.find_one(query)
+                if (player is None or player.self_host_invitation_message_id is not None
+                        or (pending_only and not player.self_host_invitation_attempted)):
                     continue
-                if pending_only and not player.self_host_invitation_attempted:
+                player = await Player.find_one(query, fetch_links=True)
+                if (player is None or player.self_host_invitation_message_id is not None
+                        or (pending_only and not player.self_host_invitation_attempted)):
                     continue
                 if not await has_two_completed_matches(player):
                     continue

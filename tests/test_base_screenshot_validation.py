@@ -1,6 +1,7 @@
 import io
 import asyncio
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,6 +10,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import interactions as ipy
 from PIL import Image
 
+from elo_bot.features.bases import screenshots
+from elo_bot.integrations.helper_api import HelperJob, HelperJobCreated
 import elo_bot.extensions.preset as presets
 from elo_bot.features.bases.fingerprints import images
 import elo_bot.extensions.base as base_module
@@ -18,6 +21,99 @@ from tests._patch_sites import BASE_MODULE_FAMILY, patch_family
 
 
 BASE_LINK = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
+
+
+class TestHelperScreenshotValidation(unittest.IsolatedAsyncioTestCase):
+    async def test_cancelled_capture_keeps_its_cancellation_when_cleanup_is_denied(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "capture.webp"
+        job_id = "0123456789abcdef0123456789abcdef"
+        job = HelperJob.model_validate({
+            "id": job_id, "type": "get_base_image", "status": "succeeded",
+            "created_at": 100.0, "started_at": 101.0, "finished_at": 102.0,
+            "events": [], "result": {"image": f"{job_id}.webp"}, "error": None,
+        })
+        started, release = threading.Event(), threading.Event()
+
+        def slow_write(_path, _content):
+            started.set()
+            release.wait(5)
+            return True
+
+        ctx = MagicMock(spec=ipy.SlashContext, send=AsyncMock(), edit=AsyncMock())
+        with (
+            patch.object(screenshots, "HELPER_API_BASE_URL", "https://helper.example"),
+            patch.object(screenshots, "HELPER_API_KEY", "test"),
+            patch.object(screenshots.HelperJobCreator, "create", new=AsyncMock(return_value=HelperJobCreated(id=job_id))),
+            patch.object(screenshots.HelperJobPoller, "wait", new=AsyncMock(return_value=job)),
+            patch.object(screenshots.aiohttp, "ClientSession") as session,
+            patch.object(screenshots, "_write_screenshot", slow_write),
+        ):
+            session.return_value.__aenter__.return_value = MagicMock()
+            response = session.return_value.__aenter__.return_value.get.return_value.__aenter__.return_value
+            response.status = 200
+            response.content_length = 4
+            response.content = MagicMock()
+            response.content.iter_chunked.return_value.__aiter__.return_value = [b"data"]
+            task = asyncio.create_task(screenshots.capture_base_screenshot(BASE_LINK, "123", str(path), ctx=ctx))
+            self.assertTrue(await asyncio.to_thread(started.wait, 5))
+            # When: the capture is cancelled mid-write and removing its file is denied.
+            with patch.object(Path, "unlink", side_effect=PermissionError("denied")), \
+                    self.assertLogs(level="ERROR") as logs:
+                task.cancel()
+                release.set()
+                with self.assertRaises(asyncio.CancelledError):
+                    async with asyncio.timeout(5):
+                        await task
+
+        # Then: the caller still sees the cancellation; the cleanup failure is logged.
+        self.assertTrue(any(isinstance(record.exc_info[1], PermissionError) for record in logs.records if record.exc_info))
+
+    async def test_decodes_off_loop_and_removes_failed_screenshot(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "capture.webp"
+        buffer = io.BytesIO()
+        with Image.new("RGB", (220, 175), "red") as image:
+            image.save(buffer, format="PNG")
+        job_id = "0123456789abcdef0123456789abcdef"
+        job = HelperJob.model_validate({
+            "id": job_id, "type": "get_base_image", "status": "succeeded",
+            "created_at": 100.0, "started_at": 101.0, "finished_at": 102.0,
+            "events": [], "result": {"image": f"{job_id}.webp"}, "error": None,
+        })
+        loop_thread = threading.get_ident()
+        decode = screenshots.decode_image
+        ctx = MagicMock(spec=ipy.SlashContext, send=AsyncMock(), edit=AsyncMock())
+
+        def decode_off_loop(file):
+            self.assertNotEqual(threading.get_ident(), loop_thread)
+            return decode(file)
+
+        with (
+            patch.object(screenshots, "HELPER_API_BASE_URL", "https://helper.example"),
+            patch.object(screenshots, "HELPER_API_KEY", "test"),
+            patch.object(screenshots.HelperJobCreator, "create", new=AsyncMock(return_value=HelperJobCreated(id=job_id))),
+            patch.object(screenshots.HelperJobPoller, "wait", new=AsyncMock(return_value=job)),
+            patch.object(screenshots.aiohttp, "ClientSession") as session,
+            patch.object(screenshots, "decode_image", side_effect=decode_off_loop) as decode_mock,
+            patch.object(screenshots, "MAX_SCREENSHOT_BYTES", 256),
+        ):
+            session.return_value.__aenter__.return_value = MagicMock()
+            response = session.return_value.__aenter__.return_value.get.return_value.__aenter__.return_value
+            response.content = MagicMock()
+            response.status = 200
+            for content, expected in ((buffer.getvalue(), True), (b"invalid image", False)):
+                with self.subTest(valid=expected):
+                    response.content_length = len(content)
+                    response.content.iter_chunked.return_value.__aiter__.return_value = [content]
+                    self.assertEqual(await screenshots.capture_base_screenshot(
+                        BASE_LINK, "123", str(path), ctx=ctx,
+                    ), expected)
+                    if expected:
+                        with Image.open(path) as image:
+                            self.assertEqual(image.format, "WEBP")
+                        self.assertLessEqual(path.stat().st_size, 256)
+                    else:
+                        self.assertFalse(path.exists())
+            self.assertEqual(decode_mock.call_count, 2)
 
 
 class TestBaseScreenshotValidation(unittest.IsolatedAsyncioTestCase):

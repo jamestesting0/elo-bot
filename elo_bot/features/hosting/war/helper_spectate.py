@@ -4,6 +4,8 @@ import aiohttp
 import coc
 import interactions as ipy
 
+from elo_bot.features.hosting.helper_progress import HelperProgressEdits
+
 from elo_bot.integrations.helper_api import (
     HelperInviteSpectatorPayload,
     HelperJob,
@@ -136,9 +138,9 @@ async def invite_spectator(
             case unexpected:
                 assert_never(unexpected)
 
-        progress = await ctx.send(
-            f"{LOADING_EMOJI} Helper spectator-invite job `{job_id}` is {status}.", ephemeral=True,
-        )
+        progress_content = f"{LOADING_EMOJI} Helper spectator-invite job `{job_id}` is {status}."
+        progress = await ctx.send(progress_content, ephemeral=True)
+        progress_edits = HelperProgressEdits(progress_content)
 
         async def update_progress(job: HelperJob) -> None:
             match job.status:
@@ -150,7 +152,7 @@ async def invite_spectator(
                     emoji = ERROR_EMOJI
                 case unexpected:
                     assert_never(unexpected)
-            await ctx.edit(progress, content=f"{emoji} {helper_job_notification(job)}")
+            await progress_edits.edit(ctx.edit, progress, content=f"{emoji} {helper_job_notification(job)}")
 
         outcome = await HelperJobPoller(runtime.helper_api_base_url, runtime.helper_api_key).wait(
             session, job_id, update_progress,

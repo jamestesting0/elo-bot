@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 import logging
 from typing import Protocol
+from weakref import WeakValueDictionary
 
 import anyio
 import interactions as ipy
@@ -19,8 +20,8 @@ from elo_bot.features.hosting.self_hosted.invitations import invite_eligible_pla
 from elo_bot.db import Match
 
 
-RESULT_FINALIZATION_LOCKS: dict[str, anyio.Lock] = {}
-RESULT_AUTOSTORE_LOCKS: dict[tuple[str, int], anyio.Lock] = {}
+RESULT_FINALIZATION_LOCKS: WeakValueDictionary[str, anyio.Lock] = WeakValueDictionary()
+RESULT_AUTOSTORE_LOCKS: WeakValueDictionary[tuple[str, int], anyio.Lock] = WeakValueDictionary()
 LOGGER = logging.getLogger(__name__)
 
 type ResultStoreContext = helper_store.HelperScoreStoreContext
@@ -149,7 +150,14 @@ async def store_match_result_automatically(
     expected_identity = _result_store_identity(request.match, player)
     changed_message = f"{ERROR_EMOJI} The match changed. These results were not saved. Please check the current match."
     lock = RESULT_AUTOSTORE_LOCKS.setdefault((token, player), anyio.Lock())
-    async with lock:
+    if request.interactive and lock.locked():
+        await ctx.send(f"{ERROR_EMOJI} A Helper job is already running for this side of the match.", ephemeral=True)
+        return
+    if request.interactive:
+        lock.acquire_nowait()
+    else:
+        await lock.acquire()
+    try:
         source_match = await Match.find_one(Match.token == token)
         if source_match is None or player not in {0, 1} or len(source_match.participants) <= player:
             await ctx.send(f"{ERROR_EMOJI} Unable to fetch a valid match.", ephemeral=True)
@@ -304,3 +312,5 @@ async def store_match_result_automatically(
         except PlayerDataReset as error:
             await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
             return
+    finally:
+        lock.release()

@@ -109,6 +109,21 @@ class TestBaseStoreStorage(unittest.IsolatedAsyncioTestCase):
             call(self.bot, StoredBaseMessageRetirement("42", 43, "raid_weekend_ended")),
         ])
 
+    async def test_expiry_conflict_rereads_only_reservation_candidates(self) -> None:
+        self.collection.update_one.return_value.matched_count = 0
+        with (
+            patch.object(repository, "latest_completed_raid_weekend_end_timestamp", return_value=200),
+            patch.object(repository, "retire_stored_base_message", new_callable=AsyncMock),
+            patch.object(Match, "find", return_value=MagicMock(to_list=AsyncMock(return_value=[self.match]))) as find,
+        ):
+            self.assertEqual(await repository.fetch_reconciled_base_store_matches(bot=self.bot), [self.match])
+
+        reservation_filter = {"$or": [
+            {"participants.base_store": {"$type": "object"}},
+            {"participants.opponent_bases_stored": True},
+        ]}
+        self.assertEqual(find.call_args_list, [call(reservation_filter), call(reservation_filter)])
+
     async def test_database_failure_leaves_reservation_held_with_neutral_message(self) -> None:
         error = OperationFailure("write failed")
         self.collection.update_one.side_effect = error

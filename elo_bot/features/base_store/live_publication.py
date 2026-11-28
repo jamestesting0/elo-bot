@@ -4,6 +4,7 @@ import asyncio
 import interactions as ipy
 from pymongo.errors import PyMongoError
 
+from elo_bot.features.base_store.clan_lookup import get_publication_clan
 from elo_bot.features.base_store.models import BaseStoreRuntime
 from elo_bot.features.base_store.preparation import BASE_STORE_RESERVATION_LOCK
 from elo_bot.features.base_store.publication import mark_store_unavailable
@@ -28,7 +29,7 @@ async def publish_live_storage(
         return False
     reservation_id = stores[0][1].reservation_id
     assert reservation_id is not None
-    clan = await runtime.coc_client.get_clan(stores[0][1].clan_tag)
+    clan = await get_publication_clan(runtime.coc_client, stores[0][1].clan_tag)
     mentions = " ".join(f"<@{participant.user_id}>" for participant in match.participants[:2])
     user_ids = [participant.user_id for participant in match.participants[:2]]
     guild = await member_guild(ctx)

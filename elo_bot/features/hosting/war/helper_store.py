@@ -1,6 +1,7 @@
 # noqa: SIZE_OK — one cohesive score-job lifecycle keeps cancellation and merge state together
 
 from dataclasses import dataclass
+import logging
 import time
 from typing import Final, Protocol, assert_never
 
@@ -8,6 +9,8 @@ import aiohttp
 import anyio
 import coc
 import interactions as ipy
+
+from elo_bot.features.hosting.helper_progress import HelperProgressEdits
 
 from elo_bot.features.hosting.war import result_store_ui
 from elo_bot.integrations.helper_api import (
@@ -359,15 +362,18 @@ async def store_helper_score(
             custom_id=f"helper_score_cancel|{job.id}",
             emoji=CROSS_EMOJI,
         )
+        progress_content = f"{LOADING_EMOJI} Helper score job `{job.id}` has been queued."
+        initial_components = cancel_button if request.allow_cancellation else []
         progress_message = await ctx.send(
-            f"{LOADING_EMOJI} Helper score job `{job.id}` has been queued.",
-            components=cancel_button if request.allow_cancellation else [],
+            progress_content,
+            components=initial_components,
             ephemeral=request.ephemeral,
         )
 
         cancellation_requested = False
         job_finished = False
         progress_lock = anyio.Lock()
+        progress_edits = HelperProgressEdits(progress_content, initial_components)
 
         async def update_progress(current_job: HelperJob) -> None:
             nonlocal job_finished
@@ -384,13 +390,16 @@ async def store_helper_score(
                         assert_never(unexpected)
                 if cancellation_requested and not job_finished:
                     content += " Cancellation requested. Waiting for the final result."
-                await _safe_edit_progress(
-                    ctx,
-                    progress_message,
-                    content=content,
-                    components=cancel_button if request.allow_cancellation and not job_finished
-                    and not cancellation_requested else [],
-                )
+                try:
+                    await progress_edits.edit(
+                        ctx.edit,
+                        progress_message,
+                        content=content,
+                        components=cancel_button if request.allow_cancellation and not job_finished
+                        and not cancellation_requested else [],
+                    )
+                except (ipy.errors.HTTPException, aiohttp.ClientError, TimeoutError):
+                    logging.exception("Unable to publish Helper score progress for message %s", progress_message.id)
 
         poller = HelperJobPoller(runtime.helper_api_base_url, runtime.helper_api_key)
         send_outcome, receive_outcome = anyio.create_memory_object_stream[
@@ -418,10 +427,12 @@ async def store_helper_score(
                 ).ctx
                 async with progress_lock:
                     if job_finished:
-                        await _safe_edit_origin(component_ctx, components=[])
+                        with progress_edits.changing():
+                            await _safe_edit_origin(component_ctx, components=[])
                         return
                     cancel_button.disabled = True
-                    await _safe_edit_origin(component_ctx, components=cancel_button)
+                    with progress_edits.changing():
+                        await _safe_edit_origin(component_ctx, components=cancel_button)
                 try:
                     await HelperJobCanceller(runtime.helper_api_base_url, runtime.helper_api_key).cancel(
                         session,
@@ -431,7 +442,8 @@ async def store_helper_score(
                     async with progress_lock:
                         if not job_finished:
                             cancel_button.disabled = False
-                            await _safe_edit_progress(ctx, progress_message, components=cancel_button)
+                            with progress_edits.changing():
+                                await _safe_edit_progress(ctx, progress_message, components=cancel_button)
                     try:
                         await component_ctx.send(
                             f"{ERROR_EMOJI} Helper could not confirm the cancellation request. Tracking will continue.",
@@ -443,12 +455,13 @@ async def store_helper_score(
                 async with progress_lock:
                     cancellation_requested = True
                     if not job_finished:
-                        await _safe_edit_progress(
-                            ctx,
-                            progress_message,
-                            content=f"{LOADING_EMOJI} Cancellation requested. Waiting for Helper's final result.",
-                            components=[],
-                        )
+                        with progress_edits.changing():
+                            await _safe_edit_progress(
+                                ctx,
+                                progress_message,
+                                content=f"{LOADING_EMOJI} Cancellation requested. Waiting for Helper's final result.",
+                                components=[],
+                            )
                 return
 
         async with send_outcome, receive_outcome:

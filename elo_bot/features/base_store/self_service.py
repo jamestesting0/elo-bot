@@ -5,6 +5,7 @@ import interactions as ipy
 import elo_bot.features.hosting.war.helper_base_store as helper_base_store
 import elo_bot.features.hosting.war.helper_base_store_availability as helper_base_store_availability
 import elo_bot.features.hosting.war.stored_bases as stored_bases
+from elo_bot.features.base_store.clan_lookup import get_publication_clan
 from elo_bot.features.base_store.preparation import prepare_base_store
 from elo_bot.features.base_store.channel_context import ScheduledBaseStoreContext
 from elo_bot.features.base_store.raid_policy import eligible_for_raid_storage
@@ -138,7 +139,10 @@ async def store_self_bases(
                     failure_reason = "Helper returned an uncertain state after this slot was reserved."
                 case unreachable:
                     assert_never(unreachable)
-        clan = await runtime.coc_client.get_clan(clan_tag)
+        clan = (
+            await runtime.coc_client.get_clan(clan_tag) if failure_reason
+            else await get_publication_clan(runtime.coc_client, clan_tag)
+        )
         presentation = BaseStorePresentationRequest(
             match=prepared_match,
             player=request.player,

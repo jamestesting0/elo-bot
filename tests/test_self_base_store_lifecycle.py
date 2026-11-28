@@ -4,10 +4,12 @@ import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import anyio
+import coc
 import interactions as ipy
 from pymongo.errors import PyMongoError
 
 import elo_bot.features.base_store.self_service as self_service
+from elo_bot.features.base_store import clan_lookup
 import elo_bot.features.hosting.war.helper_base_store as helper_base_store
 import elo_bot.features.hosting.war.helper_base_store_availability as helper_base_store_availability
 from elo_bot.features.hosting.war import war_start
@@ -19,6 +21,7 @@ from elo_bot.integrations.helper_api import (
     HelperTrackingFailure,
 )
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
+from elo_bot.config.presentation import CLAN_LINK_PREFIX
 from tests._stored_start_fixture import (
     BASE_LINKS, DISTRICTS, FIRST_CLAN_TAG, PLAYER_ID, SECOND_CLAN_TAG, TOKEN,
     StoredStartFixture, terminal_job,
@@ -140,6 +143,35 @@ class TestSelfBaseStoreLifecycle(StoredStartFixture):
              f"[{self.clans[SECOND_CLAN_TAG].name}]"
              f"({self.clans[SECOND_CLAN_TAG].share_link})", "Slot 1"],
         )
+        self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
+
+    async def test_coc_outage_after_helper_storage_publishes_exact_undo(self) -> None:
+        match = self.make_match()
+        ctx = self.make_slash_context()
+        stored_clan = self.clans[SECOND_CLAN_TAG]
+        self.bot.coc_client.get_clan.side_effect = coc.Maintenance(503)
+        with (
+            patch.object(match_adapters_module.Match, "find_one", new=AsyncMock(return_value=match)),
+            patch_sites(('elo_bot.extensions.match.sync_base_store_slots', 'elo_bot.extensions.match.base_store.sync_base_store_slots', 'elo_bot.extensions.match.dashboards.sync_base_store_slots'), new=AsyncMock(side_effect=self.slot_map)),
+            patch_sites(('elo_bot.extensions.match.base_store.choose_bases', 'elo_bot.features.matches.attack_bases.choose_bases'), new=AsyncMock(return_value=match)),
+            patch.object(helper_base_store, "store_bases_interactively",
+                         new=AsyncMock(return_value=terminal_job("store_bases", "succeeded"))) as helper,
+            patch.object(clan_lookup.Clan, "find_one", new=AsyncMock(return_value=stored_clan)),
+            self.assertLogs(level="ERROR"),
+        ):
+            await self.cog.store_self_bases(ctx, match, 0)
+
+        helper.assert_awaited_once()
+        reservation = match.participants[0].base_store
+        self.assertTrue(reservation.ready)
+        self.assertEqual(reservation.message_id, ctx.channel.send.return_value.id)
+        edit = ctx.channel.send.return_value.edit.await_args.kwargs
+        clan_field = edit["embed"]["fields"][2]["value"]
+        self.assertIn(stored_clan.name, clan_field)
+        self.assertIn(f"{CLAN_LINK_PREFIX}{SECOND_CLAN_TAG[1:]}", clan_field)
+        self.assertEqual(edit["components"][1].custom_id, f"helper_stored_undo|{TOKEN}|0|{reservation.reservation_id}")
+        ctx.send.assert_awaited_once()
+        self.assertTrue(ctx.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
         self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
 
     async def test_repeated_store_restores_existing_undo_without_running_helper(self) -> None:

@@ -28,6 +28,7 @@ htmlcov/
 .claude/
 .codex/
 .omo/
+.fast/
 .import_linter_cache
 /tools/
 

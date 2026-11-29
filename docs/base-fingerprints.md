@@ -180,7 +180,8 @@ Enrollment uses an ObjectId cutoff at the start of the run's UTC second and a sa
 cursor. Bases created in that second or later use automatic ingestion. A partial unique index
 prevents duplicate enrollment; another permits only one active run per deployment. Startup
 explicitly installs the new indexes despite the existing Beanie `skip_indexes=True` setting.
-Backups already enumerate all non-system collections, including the two new job collections.
+The rolling database copies include both fingerprint job collections. See
+[restore limits](architecture.md#database-copies-and-restore-limits).
 
 Recovery materializes pending base requests and reclaims expired leases (10 minutes, at most
 three processing attempts). A conditional base update checks revision, district, request,

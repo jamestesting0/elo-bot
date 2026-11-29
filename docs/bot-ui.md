@@ -171,7 +171,8 @@ in the queue. `/queue enable` lets matchmaking resume; matches already created a
 - `StringSelectMenu` placeholders start with an emoji and say what to choose: "🔍 Select a season",
   "📊 Select the leaderboard type", "🛡️ Set the host clan". Mark the current choice with `default=True`;
   a preset district shows `✅ {district} (Preset)`. Trim option labels to 100 characters.
-- Put leaderboard select menus above the row with the 🔄 refresh button. Keep the selected option when
+- Select menus go above button rows, never below them: the Final bracket's "🔍 View a match" select sits
+  above 🔮 Predict, and leaderboard selects sit above the 🔄 refresh row. Keep the selected option when
   the leaderboard refreshes.
 - Modal titles are short noun phrases ("Jump to page", "Bug Response Form"). Use `ShortText` for single
   values and `ParagraphText` for multi-line input, with a placeholder that shows the format

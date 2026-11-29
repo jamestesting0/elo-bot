@@ -7,6 +7,7 @@ from beanie.odm.fields import ExpressionField
 from elo_bot.extensions.base import BaseCommands
 from elo_bot.config.ids import BASE_RENEWAL_LOGS_CHANNEL
 from elo_bot.discord.embeds import embed_color
+from elo_bot.features.base_submission.parsing import parse_base_district
 from tests._patch_sites import patch_sites
 
 
@@ -82,6 +83,43 @@ class TestBaseRenewalCommands(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(renewal_embed["image"]["url"], "https://example.com/base.png")
         self.assertEqual(renewal_embed["color"], embed_color())
         self.assertEqual(ctx.message.embeds[0].fields[-1].value, f"[Base Link]({new_link})")
+
+    async def test_renewal_modal_rejects_invalid_links_before_accessing_the_base(self) -> None:
+        valid_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
+        prefix = valid_link.split("%")[0]
+        for old_link, new_link, expected in (
+            (valid_link, "", "does not look like"),
+            (valid_link, prefix, "does not look like"),
+            (valid_link, f"{prefix}%3ACC", "does not look like"),
+            (valid_link, f"{prefix}%3ACC%3A1", "does not look like"),
+            (valid_link, valid_link.replace(".com", ".com.example"), "does not look like"),
+            (valid_link, f"{prefix}%3ACC%3A99%3ABBBBB", "does not look like"),
+            (prefix, valid_link, "original base link is invalid"),
+        ):
+            with self.subTest(old_link=old_link, new_link=new_link):
+                ctx = MagicMock(spec=ipy.ModalContext)
+                ctx.defer = AsyncMock()
+                ctx.send = AsyncMock()
+                ctx.message.embeds = [ipy.Embed(fields=[ipy.EmbedField(name="Base Link", value=old_link)])]
+                with patch("elo_bot.extensions.base.manage.BaseLayout") as model:
+                    model.find_one = AsyncMock()
+                    callback = self.cog.base_renew_modal.callback
+                    await getattr(callback, "func", callback)(self.cog, ctx, renewed_link=new_link)
+                model.find_one.assert_not_awaited()
+                ctx.send.assert_awaited_once()
+                self.assertIn(expected, ctx.send.await_args.args[0])
+                self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
+
+    def test_district_parser_accepts_published_link_formats(self) -> None:
+        # Layout IDs are URL-safe base64, and the language path segment varies or is absent.
+        for link, district in (
+            ("https://link.clashofclans.com/en?action=OpenLayout&id=TH16%3ACC%3A0%3AAAAAPQAAAAI_2Lx4-VfZY",
+             "Capital Peak"),
+            ("https://link.clashofclans.com/de?action=OpenLayout&id=TH15%3ACC%3A8%3AAAAAHAAAAAIfpF", "Goblin Mines"),
+            ("https://link.clashofclans.com/?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA", "Barbarian Camp"),
+        ):
+            with self.subTest(link=link):
+                self.assertEqual(parse_base_district(link), district)
 
     async def test_renew_button_resolves_raw_and_hyperlinked_warning(self) -> None:
         old_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"

@@ -35,6 +35,7 @@ from elo_bot.db import BaseLayout
 from elo_bot.discord.checks import has_any, has_any_id
 from elo_bot.discord.members import member_guild
 from elo_bot.extensions.base.groups import BASE_QUALITY_CHOICES
+from elo_bot.features.base_submission.parsing import parse_base_district
 from elo_bot.features.bases.fingerprints.images import attachment_identity, download_base_screenshot
 from elo_bot.features.bases.fingerprints.ingestion import replace_source
 from elo_bot.db.fingerprint_types import PIPELINE_ID, ExtractionState
@@ -598,17 +599,18 @@ class BaseManagementCommands:
         await ctx.defer(ephemeral=True)
 
         old_link = extract_base_link(ctx.message.embeds[0].fields[0].value)
-        new_link = response["renewed_link"]
-
-        if (not new_link.startswith("https://link.clashofclans.com") or
-                "OpenLayout&id" not in new_link.split("=") or new_link.split("%")[1] != "3ACC"):
+        new_link = response.get("renewed_link", "").strip()
+        new_district = parse_base_district(new_link)
+        if new_district is None:
             await ctx.send(f"{ERROR_EMOJI} The link you have provided does not look like a Clash of "
                            f"Clans base link.", ephemeral=True)
-
             return
 
-        old_district = DISTRICT_CODES_REVERSED[old_link.split('%')[2]]
-        new_district = DISTRICT_CODES_REVERSED[new_link.split('%')[2]]
+        old_district = parse_base_district(old_link)
+        if old_district is None:
+            await ctx.send(f"{ERROR_EMOJI} The original base link is invalid. Reopen the base to renew it.",
+                           ephemeral=True)
+            return
         if old_district != new_district:
             await ctx.send(f"{ERROR_EMOJI} Your district of your renewed link is incorrect. The district of the link "
                            f"you provided is `{new_district}`, but the expected district is `{old_district}`.",

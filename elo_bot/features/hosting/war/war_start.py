@@ -67,8 +67,9 @@ class WarStartRefused(Exception):
 class WarAbort:
     match: Match
     player: int
-    message: ipy.Message
+    message: ipy.Message | None
     pause_scouting: bool = False
+    confirmed_missing_message_id: int | None = None
 
 
 @coordinated_match_message
@@ -267,7 +268,8 @@ async def _abort_war_start_locked(ctx: ipy.ComponentContext | ipy.SlashContext, 
     expected_old_message = match_doc.old_msgs[player]
     if expected_old_message is None:
         return False
-    if int(abort.message.id) != expected_old_message:
+    captured_message_id = (int(abort.message.id) if abort.message is not None else abort.confirmed_missing_message_id)
+    if captured_message_id != expected_old_message:
         return False
     old_clan = match_doc.host_clans[player]
     if not await match_doc.abort_started_war_side(
@@ -281,10 +283,11 @@ async def _abort_war_start_locked(ctx: ipy.ComponentContext | ipy.SlashContext, 
         return False
     publication_error: ipy.errors.HTTPException | None = None
     try:
-        embeds = deepcopy(abort.message.embeds) or [ipy.Embed()]
-        embeds[0].title = "**Match Aborted**"
-        embeds[0].description = None
-        await edit_channel_message(abort.message, embeds=match_message_embeds(embeds), components=[])
+        if abort.message is not None:
+            embeds = deepcopy(abort.message.embeds) or [ipy.Embed()]
+            embeds[0].title = "**Match Aborted**"
+            embeds[0].description = None
+            await edit_channel_message(abort.message, embeds=match_message_embeds(embeds), components=[])
     except ipy.errors.NotFound:
         publication_error = None
     except ipy.errors.HTTPException as error:

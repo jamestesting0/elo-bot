@@ -14,7 +14,10 @@ async def available_autostart_clans(bot: ipy.Client, *, live: bool, preferred: s
     available = {clan.tag for clan in clans if not is_resource_clan_locked(clan.tag)}
     if not available:
         return []
-    runs = await HelperSequentialRun.find({"host_clan_tag": {"$in": sorted(available)}, "open": True}).to_list()
+    runs = await HelperSequentialRun.find({
+        "host_clan_tag": {"$in": sorted(available)},
+        "$or": [{"open": True}, {"terminal_cleanup": {"$ne": None}}],
+    }).to_list()
     available.difference_update(run.host_clan_tag for run in runs)
     if not available:
         return []

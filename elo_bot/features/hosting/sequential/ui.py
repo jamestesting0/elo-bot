@@ -66,6 +66,8 @@ def run_status_line(run: HelperSequentialRun, result: HelperSequentialResult | N
             side = "" if run.side == LIVE_SIDE else f" for {side_label(run.side)}"
             return f"{LOADING_EMOJI} **{activity}**{side} · {checked}"
         case "TERMINAL":
+            if run.terminal_cleanup:
+                return f"{IMPORTANT_EMOJI} Helper stopped. Match cleanup is still pending."
             return f"{IMPORTANT_EMOJI} {run.close_reason}"
 
 

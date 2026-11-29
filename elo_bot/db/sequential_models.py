@@ -58,6 +58,8 @@ class HelperSequentialRun(Document):
     job_status: str | None = None
     error: str | None = None
     close_reason: str | None = None
+    cancel_requested_by: str | None = None
+    terminal_cleanup: Literal["finish", "rollback"] | None = None
     snapshot: dict | None = None
     progress_channel_id: int | None = None
     progress_message_id: int | None = None

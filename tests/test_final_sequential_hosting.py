@@ -289,8 +289,8 @@ class TestWatcher(unittest.IsolatedAsyncioTestCase):
         run_id = PydanticObjectId()
         bot = MagicMock()
         unavailable = ipy.errors.HTTPException(SimpleNamespace(status=503, reason="Unavailable"))
-        active = SimpleNamespace(open=True, state="ACTIVE", poll_failures=0)
-        closed = SimpleNamespace(open=False, state="ENDED")
+        active = SimpleNamespace(open=True, state="ACTIVE", poll_failures=0, terminal_cleanup=None)
+        closed = SimpleNamespace(open=False, state="ENDED", terminal_cleanup=None)
         errors = [AutoReconnect("offline")] * 6 + [unavailable]
         with (
             patch.object(service, "sync_run", new=AsyncMock(side_effect=[*errors, active, unavailable, closed])) as sync,
@@ -308,6 +308,21 @@ class TestWatcher(unittest.IsolatedAsyncioTestCase):
               for attempt in range(len(errors))],
             call(service.POLL_INTERVAL_SECONDS), call(service.POLL_INTERVAL_SECONDS),
         ])
+
+    async def test_restart_selects_active_jobs_and_terminal_cleanup(self) -> None:
+        bot = MagicMock()
+        active = as_run(run_document())
+        terminal = as_run(run_document(state="TERMINAL", open=False, terminal_cleanup="finish"))
+        query = MagicMock(to_list=AsyncMock(return_value=[active, terminal]))
+        with patch.object(HelperSequentialRun, "find", return_value=query) as find, patch.object(
+            service, "start_watcher",
+        ) as start:
+            await service.restart_watchers(bot)
+        find.assert_called_once_with({"$or": [
+            {"open": True, "state": "ACTIVE", "job_id": {"$type": "string"}},
+            {"open": False, "terminal_cleanup": {"$in": ["finish", "rollback"]}},
+        ]})
+        self.assertEqual(start.call_args_list, [call(bot, active.id), call(bot, terminal.id)])
 
     async def test_stale_reason_requests_only_final_state(self) -> None:
         final_id = PydanticObjectId()
@@ -643,7 +658,7 @@ class TestLifecycle(unittest.IsolatedAsyncioTestCase):
         continue_clicked = anyio.Event()
         allow_rollback = anyio.Event()
 
-        async def rollback(_ctx, _run):
+        async def rollback(_ctx, _run, *, retryable=False):
             rolling_back.set()
             await allow_rollback.wait()
             match.host_clans[0] = None
@@ -699,6 +714,79 @@ class TestLifecycle(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.document["open"])
         self.assertEqual(self.document["job_status"], "succeeded")
         self.assertIn("district_played", [event["kind"] for event in self.document["events"]])
+
+    async def test_terminal_cleanup_survives_database_outage_and_retries_with_fresh_state(self) -> None:
+        self.document.update(state="ACTIVE", job_id=JOB_ID)
+        job = HelperSequentialJob.model_validate({
+            "id": JOB_ID, "type": "host_sequential_live_match", "status": "succeeded", "created_at": 1,
+            "started_at": 2, "finished_at": 3, "error": None, "result": None,
+        })
+        bot = MagicMock()
+        with patch.object(service, "finish_stored_sides", new=AsyncMock(side_effect=[
+            AutoReconnect("outage"), None,
+        ])) as finish:
+            with self.assertRaises(AutoReconnect):
+                await service.apply_read(bot, as_run(self.document), MagicMock(), job, None)
+            self.assertEqual(self.document["state"], "TERMINAL")
+            self.assertEqual(self.document["terminal_cleanup"], "finish")
+            await service.sync_run(bot, self.document["_id"])
+            await service.sync_run(bot, self.document["_id"])
+        self.assertEqual(finish.await_count, 2)
+        self.assertIsNone(self.document["terminal_cleanup"])
+
+    async def test_delayed_cancel_restores_first_start_once_after_retry(self) -> None:
+        self.document.update(state="ACTIVE", job_id=JOB_ID, start_message_id=55)
+        running = HelperSequentialJob.model_validate({
+            "id": JOB_ID, "type": "host_sequential_live_match", "status": "running", "created_at": 1,
+            "started_at": 2, "finished_at": None, "error": None, "result": None,
+        })
+        cancelled = running.model_copy(update={"status": "cancelled", "finished_at": 3})
+        helper = MagicMock(read=AsyncMock(side_effect=[running, running, cancelled]), cancel=AsyncMock())
+        bot = MagicMock(cache=MagicMock(fetch_channel=AsyncMock(return_value=self.ctx.channel)))
+        with (
+            patch.object(service, "choose", new=AsyncMock(return_value="seq_cancel_confirm")),
+            patch.object(service, "helper_client", return_value=helper),
+            patch.object(service.Match, "get", new=AsyncMock(return_value=MagicMock())),
+            patch.object(service, "stale_reason", new=AsyncMock(return_value=None)),
+        ):
+            await service.cancel_run(bot, self.ctx, self.document["_id"])
+            self.assertTrue(self.document["open"])
+            self.assertEqual(self.document["cancel_requested_by"], "7")
+            self.assertIn("has not stopped", self.ctx.send.await_args.args[0])
+            self.rollback.assert_not_awaited()
+            await service.sync_run(bot, self.document["_id"])
+            await service.sync_run(bot, self.document["_id"])
+        self.rollback.assert_awaited_once()
+        self.assertIsNone(self.document["terminal_cleanup"])
+
+    async def test_unconfirmed_thread_or_rollback_error_keeps_effect_pending(self) -> None:
+        self.document.update(state="TERMINAL", open=False, terminal_cleanup="rollback", cancel_requested_by="7")
+        fetch = AsyncMock(side_effect=[None, self.ctx.channel, self.ctx.channel])
+        bot = MagicMock(cache=MagicMock(fetch_channel=fetch))
+        self.rollback.side_effect = [service.TerminalCleanupPending("CAS failed"), None]
+        for _ in range(2):
+            with self.assertRaises(service.TerminalCleanupPending):
+                await service.sync_run(bot, self.document["_id"])
+            self.assertEqual(self.document["terminal_cleanup"], "rollback")
+        await service.sync_run(bot, self.document["_id"])
+        self.assertIsNone(self.document["terminal_cleanup"])
+        self.assertEqual(self.rollback.await_count, 2)
+
+    async def test_cancel_after_a_posted_challenge_never_rolls_back(self) -> None:
+        self.document.update(state="ACTIVE", job_id=JOB_ID, start_message_id=55, cancel_requested_by="7")
+        cancelled = HelperSequentialJob.model_validate({
+            "id": JOB_ID, "type": "host_sequential_live_match", "status": "cancelled", "created_at": 1,
+            "started_at": 2, "finished_at": 3, "error": None, "result": helper_result({}, []),
+        })
+        with (
+            patch.object(service, "store_verified_scores", new=AsyncMock(return_value=[])),
+            patch.object(service, "finish_stored_sides", new=AsyncMock()) as finish,
+        ):
+            await service.apply_read(MagicMock(), as_run(self.document), MagicMock(), cancelled, None)
+        self.rollback.assert_not_awaited()
+        finish.assert_awaited_once()
+        self.assertEqual(self.document["job_status"], "cancelled")
+        self.assertIsNone(self.document["terminal_cleanup"])
 
     async def test_tracking_failure_keeps_the_run_open_and_counts_failures(self) -> None:
         await self.apply(HelperTrackingFailure(job_id=JOB_ID, reason="Helper could not be reached."))

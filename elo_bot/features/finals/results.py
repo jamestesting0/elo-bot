@@ -13,6 +13,7 @@ from elo_bot.features.finals.predictions import rescore_predictions
 from elo_bot.core.finals import FinalError, Outcome, ROUND_NODES
 from elo_bot.core.parsing import get_destruction, get_stars
 from elo_bot.db import EloFinal, Match, HelperHistory
+from elo_bot.db.sequential_models import HelperSequentialRun
 from elo_bot.db.final_models import FinalHelperCredit, FinalMatchResult, FinalResultOperation, FinalResultSnapshot
 from elo_bot.db.season_models import FinalResultProgress
 from elo_bot.features.finals.lifecycle import ongoing_final
@@ -104,6 +105,11 @@ async def submit_result(request: FinalResultSubmission, *, session: AsyncClientS
             require_current_match(final, source)
             if source.final_replay_run_id is not None:
                 raise FinalError("Wait for the district replay to finish before confirming the result.")
+            if await HelperSequentialRun.get_pymongo_collection().find_one(
+                {"match_id": source.id, "$or": [{"open": True}, {"terminal_cleanup": {"$ne": None}}]},
+                {"_id": 1}, session=session,
+            ):
+                raise FinalError("Wait for Helper hosting and cleanup to finish before confirming the result.")
             if request.replay_revision is not None and source.final_replay_revision != request.replay_revision:
                 raise FinalError("Replay changed the scores. Open **Submit Result** again.")
         if snapshot.outcome == "Played":

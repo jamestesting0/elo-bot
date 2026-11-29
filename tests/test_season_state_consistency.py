@@ -83,14 +83,19 @@ class TestSeasonStateConsistency(unittest.IsolatedAsyncioTestCase):
                 players = MagicMock(to_list=AsyncMock(return_value=[seed]))
                 seasons = MagicMock()
                 seasons.sort.return_value.first_or_none = AsyncMock(return_value=None)
-                ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
+                ctx = MagicMock(spec=ipy.SlashContext, id=123, defer=AsyncMock(), send=AsyncMock())
                 inserted = []
 
-                async def insert_season(document):
+                async def insert_season(document, **_kwargs):
                     inserted.append(document)
                     return document
 
+                async def transaction(action):
+                    return await action(object())
+
                 with (
+                    patch.object(commands, "transaction", new=transaction),
+                    patch.object(Season, "get", new=AsyncMock(return_value=None)),
                     patch.object(Player, "find_all", return_value=players),
                     patch.object(Player, "get_pymongo_collection", return_value=collection),
                     patch.object(Season, "find_all", return_value=seasons),

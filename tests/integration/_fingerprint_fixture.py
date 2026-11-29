@@ -1,9 +1,10 @@
 from datetime import timedelta
-import os
 from uuid import uuid4
 from beanie import init_beanie
 from bson import ObjectId
 from pymongo import AsyncMongoClient
+from tests.integration._mongo import disposable_mongo_uri
+
 from elo_bot.features.bases.fingerprints.jobs import claim_tasks, materialize_outbox
 from elo_bot.db.fingerprint_types import ExtractionState, utcnow
 from elo_bot.db import BaseExtractionRun, BaseFingerprintTask, BaseLayout
@@ -11,7 +12,7 @@ from elo_bot.db import BaseExtractionRun, BaseFingerprintTask, BaseLayout
 
 class FingerprintPersistenceStateMixin:
     async def asyncSetUp(self):
-        self.client = AsyncMongoClient(os.environ["INTEGRATION_MONGO_URI"], serverSelectionTimeoutMS=2000, tz_aware=True)
+        self.client = AsyncMongoClient(disposable_mongo_uri("INTEGRATION_MONGO_URI"), directConnection=True, serverSelectionTimeoutMS=2000, tz_aware=True)
         self.database = self.client[f"fingerprint_test_{uuid4().hex}"]
         await init_beanie(database=self.database, document_models=[BaseLayout, BaseFingerprintTask, BaseExtractionRun])
         self.base = BaseLayout(id=ObjectId.from_datetime(utcnow() - timedelta(days=1)), district="Barbarian Camp",

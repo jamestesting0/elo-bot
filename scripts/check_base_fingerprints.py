@@ -42,13 +42,17 @@ async def evaluate_pairs(worker, fixtures, extractions):
                 for offset in range(0, len(usable), 20):
                     batch = usable[offset:offset + 20]
                     started = time.perf_counter()
-                    response = await worker.request({"query": qfp.model_dump(mode="json"), "fuzzy": fuzzy,
-                        "candidates": [extractions[ci].fingerprint.model_dump(mode="json") for ci in batch]})
+                    payload = {"query": qfp.model_dump(mode="json"), "fuzzy": fuzzy,
+                               "candidates": [extractions[ci].fingerprint.model_dump(mode="json") for ci in batch]}
+                    verified = await worker.request(payload)
+                    live = await worker.request({**payload, "ranking": True})
                     timings.append({"query": query.image_id, "split": split, "fuzzy": fuzzy, "count": len(batch),
-                                    "seconds": time.perf_counter() - started})
-                    results = [LayoutMatch.model_validate(value) for value in response["scores"]]
-                    for ci, result in zip(batch, results, strict=True):
+                                    "seconds_both_modes": time.perf_counter() - started})
+                    results = [LayoutMatch.model_validate(value) for value in verified["scores"]]
+                    displayed = [LayoutMatch.model_validate(value) for value in live["scores"]]
+                    for ci, result, ranking_result in zip(batch, results, displayed, strict=True):
                         pairs.append(PairEvaluation(query=qi, candidate=ci, fuzzy=fuzzy, result=result,
+                            ranking_result=ranking_result,
                             legacy_similarity=legacy_score(qfp, extractions[ci].fingerprint, fuzzy)))
     return pairs, timings
 

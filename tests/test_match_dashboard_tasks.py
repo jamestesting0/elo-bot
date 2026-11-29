@@ -6,6 +6,7 @@ import anyio
 import interactions as ipy
 from elo_bot.config.ids import FINAL_CHANNEL, STAFF_ROLE
 from elo_bot.db import BaseStore, ServerState
+from elo_bot.extensions.match import dashboards
 from tests._patch_sites import patch_sites
 from tests._match_commands_case import MatchCommandsCase
 
@@ -35,6 +36,39 @@ class TestMatchCommands(MatchCommandsCase):
         message.edit.assert_awaited_once()
         self.assertEqual(message.edit.await_args.kwargs["embed"]["description"],
                          f"<#987> **[Player](<https://discordapp.com/users/111?tab=wishlist>)** {timestamp}\n")
+
+    async def test_busy_queue_shows_complete_highest_priority_rows_and_discloses_overflow(self):
+        message = MagicMock(embeds=[ipy.Embed(title="Hosting Queue")], edit=AsyncMock())
+        queue = MagicMock(fetch_message=AsyncMock(return_value=message))
+        queue.guild.fetch_member = AsyncMock(
+            side_effect=lambda user: SimpleNamespace(id=user, display_name=f"Player with a normal name {user}"),
+        )
+        self.bot.fetch_channel.side_effect = lambda channel_id: queue if channel_id == 123 else MagicMock()
+        state = SimpleNamespace(hosting_queue_embed=SimpleNamespace(channel=123, message=456))
+        tasks = [
+            SimpleNamespace(
+                thread=str(987_123_456_789_012_300 + i // 2),
+                player_id=str(111_123_456_789_012_300 + i), timestamp=1_800_000_000 + i,
+            )
+            for i in range(40)
+        ]
+        with (
+            patch.object(ServerState, "current", new=AsyncMock(return_value=state)),
+            patch.object(dashboards, "HelperTask") as stored_tasks,
+        ):
+            stored_tasks.find.return_value.sort.return_value.to_list = AsyncMock(return_value=tasks)
+            await self.cog.update_hosting_queue_embed.callback.func(self.cog)
+
+        description = message.edit.await_args.kwargs["embed"]["description"]
+        displayed, notice = description.splitlines()[:-1], description.splitlines()[-1]
+        self.assertLessEqual(len(description), ipy.EMBED_MAX_DESC_LENGTH)
+        self.assertGreater(len(displayed), 0)
+        self.assertLess(len(displayed), len(tasks))
+        self.assertEqual(notice, f"*{len(tasks) - len(displayed)} more entries not shown.*")
+        for line, task in zip(displayed, reversed(tasks)):
+            self.assertTrue(line.startswith(f"<#{task.thread}>"))
+            self.assertIn(f"/users/{task.player_id}?tab=wishlist>)**", line)
+            self.assertTrue(line.endswith(f"<t:{task.timestamp}:R>"))
 
     async def test_final_war_queue_keeps_confirmed_time_after_staff_ping(self):
         # First side is scheduled; the other side only asked for help.

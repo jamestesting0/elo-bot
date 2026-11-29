@@ -270,9 +270,10 @@ class QueueCommands:
     @ipy.Task.create(ipy.IntervalTrigger(hours=3))
     async def create_matches(self):
         async with QUEUE_OPERATION_LOCK:
+            if (await ServerState.current()).queue_disabled:
+                return
             await run_queue_matching_trigger(self.bot)
-
-        await ServerState.update_fields(last_matching=datetime.now().timestamp())
+            await ServerState.update_fields(last_matching=datetime.now().timestamp())
 
     @ipy.component_callback("match_queue")
     async def match_queue_button(self, ctx: ipy.ComponentContext):

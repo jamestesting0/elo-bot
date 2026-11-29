@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from elo_bot.db.fingerprint_types import BaseFingerprint
+from elo_bot.features.bases.fingerprints.ranking import displayed_similarity, ranking_key
 from elo_bot.features.bases.fingerprints.types import DISTRICTS, ExtractionResult, FingerprintError, LayoutMatch
 
 
@@ -40,6 +41,7 @@ class PairEvaluation(BaseModel):
     candidate: int = Field(ge=0)
     fuzzy: bool
     result: LayoutMatch | None
+    ranking_result: LayoutMatch | None = None
     legacy_similarity: float | None = None
 
 
@@ -108,6 +110,50 @@ def load_fixtures(directory: Path) -> tuple[list[Fixture], list[str]]:
         problems.append("missing_labels:every_image_requires_image_id_layout_id_split_expected_usable")
     return fixtures, problems
 
+
+
+def live_ranking_report(fixtures: list[Fixture], extractions: list[ExtractionResult],
+                        rows: list[PairEvaluation], split: str) -> dict:
+    outcomes = Counter()
+    candidates = defaultdict(list)
+    negatives = []
+    missing = []
+    for pair in rows:
+        query, candidate = fixtures[pair.query], fixtures[pair.candidate]
+        if pair.ranking_result is None and all(extractions[i].fingerprint is not None
+                                               for i in (pair.query, pair.candidate)):
+            missing.append([query.image_id, candidate.image_id])
+        visible = displayed_similarity(pair.ranking_result) if pair.ranking_result is not None else None
+        positive = query.layout_id == candidate.layout_id
+        if visible is None or visible < 80:
+            outcomes["not_displayed"] += 1
+            if positive:
+                outcomes["missed_positives"] += 1
+            continue
+        status = "verified" if pair.ranking_result.similarity is not None else "estimated"
+        outcomes[f"{status}_{'positives' if positive else 'negatives'}"] += 1
+        candidates[pair.query].append((ranking_key(visible, pair.ranking_result.matched, candidate.image_id),
+                                       candidate, status))
+        if not positive:
+            negatives.append({"query": query.image_id, "candidate": candidate.image_id, "status": status,
+                              "score": visible})
+    rankings = []
+    for index, fixture in enumerate(fixtures):
+        if fixture.split != split or not fixture.expected_usable:
+            continue
+        ranking = sorted(candidates[index], key=lambda row: row[0])
+        first = ranking[0] if ranking else None
+        rankings.append({"image_id": fixture.image_id, "rank1": first[1].image_id if first else None,
+                         "rank1_status": first[2] if first else None,
+                         "rank1_correct": bool(first and first[1].layout_id == fixture.layout_id)})
+    tp = outcomes["verified_positives"] + outcomes["estimated_positives"]
+    fp = len(negatives)
+    fn = outcomes["missed_positives"]
+    return {**{key: outcomes[key] for key in ("verified_positives", "verified_negatives", "estimated_positives",
+              "estimated_negatives", "not_displayed", "missed_positives")},
+            "precision": tp / (tp + fp) if tp + fp else None, "recall": tp / (tp + fn) if tp + fn else None,
+            "accepted_negatives": negatives, "missing_scores": missing, "rankings": rankings,
+            "passed": not missing and not negatives and bool(rankings) and all(row["rank1_correct"] for row in rankings)}
 
 def quality_report(fixtures: list[Fixture], extractions: list[ExtractionResult],
                    pairs: list[PairEvaluation], problems: list[str]) -> dict:
@@ -182,13 +228,16 @@ def quality_report(fixtures: list[Fixture], extractions: list[ExtractionResult],
                                  "candidate_count": len(candidates), "accepted_count": len(ranked),
                                  "legacy_rank1_correct": old_correct if old_ranked else None})
             tp, fp, fn = counts["accepted_positives"], counts["accepted_negatives"], counts["missed_positives"]
+            live = live_ranking_report(fixtures, extractions, rows, split)
             modes[f"{split}/{'fuzzy' if fuzzy else 'strict'}"] = {
                 **{key: counts[key] for key in ("positive_pairs", "negative_pairs", "accepted_positives",
                    "accepted_negatives", "missed_positives", "rejected_negatives", "abstentions")},
                 "precision": tp / (tp + fp) if tp + fp else None, "recall": tp / (tp + fn) if tp + fn else None,
                 "rankings": rankings, "by_hall": dict(hall_counts), "accepted_negative_ids": accepted_negatives,
                 "legacy_ranking_losses": legacy_losses,
-                "passed": complete and bool(rankings) and fp == 0 and all(row["correct_rank"] == 1 for row in rankings),
+                "live_ranking": live,
+                "passed": complete and bool(rankings) and fp == 0 and
+                          all(row["correct_rank"] == 1 for row in rankings) and live["passed"],
             }
     report["modes"] = modes
     coverage = []

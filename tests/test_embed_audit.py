@@ -15,6 +15,11 @@ import elo_bot.extensions.match.lifecycle as match_lifecycle_module
 import elo_bot.extensions.match.result_store as match_result_store_module
 
 
+
+def fields_by_name(embed: dict) -> dict[str, str]:
+    return {field["name"]: field["value"] for field in embed["fields"]}
+
+
 class EmbedAuditFixture(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         self.bot = MagicMock()
@@ -99,9 +104,11 @@ class EmbedAuditFixture(unittest.IsolatedAsyncioTestCase):
         self.assertIs(published.await_args_list[0].kwargs["existing_message"], old_message)
         self.assertEqual(thread_payload["title"], "**Match Started**")
         self.assertEqual(public_payload["title"], "**Match Started**")
-        self.assertIn("**[User 999](<https://discordapp.com/users/999?tab=wishlist>)**", public_payload["description"])
-        self.assertEqual(public_payload["fields"][2]["value"],
-                         "[New Clan](https://example.test/clan)")
+        self.assertNotIn("description", public_payload)
+        self.assertEqual([field["name"] for field in public_payload["fields"]],
+                         ["**Players**", "**Host**", "**Time**", "**Host Clan**"])
+        self.assertEqual(fields_by_name(public_payload)["**Host**"], "**[User 999](<https://discordapp.com/users/999?tab=wishlist>)**")
+        self.assertEqual(fields_by_name(public_payload)["**Host Clan**"], "[New Clan](https://example.test/clan)")
 
     async def test_set_clan_preserves_started_title_and_updates_public_clan(self) -> None:
         match = self.make_match(
@@ -146,7 +153,7 @@ class EmbedAuditFixture(unittest.IsolatedAsyncioTestCase):
         self.assertIs(published.await_args_list[0].kwargs["existing_message"], old_message)
         self.assertEqual(thread_payload["title"], "**Match Started**")
         self.assertEqual(public_payload["embeds"][0]["title"], "**Match Started**")
-        self.assertEqual(public_payload["embeds"][0]["fields"][2]["value"],
+        self.assertEqual(fields_by_name(public_payload["embeds"][0])["**Host Clan**"],
                          "[New Clan](https://example.test/clan)")
 
     async def test_war_schedule_retains_existing_host_clan_in_thread_embed(self) -> None:
@@ -174,8 +181,9 @@ class EmbedAuditFixture(unittest.IsolatedAsyncioTestCase):
         embed = published.await_args.kwargs["embed"]
         payload = embed.to_dict()
         self.assertEqual(payload["title"], "**Match Scheduled**")
-        self.assertEqual(payload["fields"][2]["value"],
-                         "[New Clan](https://example.test/clan)")
+        # A war schedule has no host yet, so the thread message shows only Time and Host Clan.
+        self.assertEqual([field["name"] for field in payload["fields"]], ["**Time**", "**Host Clan**"])
+        self.assertEqual(fields_by_name(payload)["**Host Clan**"], "[New Clan](https://example.test/clan)")
 
     async def test_live_schedule_rebuilds_existing_public_embed_with_title_host_and_clan(self) -> None:
         match = self.make_match(
@@ -218,9 +226,11 @@ class EmbedAuditFixture(unittest.IsolatedAsyncioTestCase):
         self.assertIs(published.await_args.kwargs["existing_message"], public)
         embed = published.await_args.kwargs["embed"].to_dict()
         self.assertEqual(embed["title"], "**Match Rescheduled**")
-        self.assertIn("**[User 999](<https://discordapp.com/users/999?tab=wishlist>)**", embed["description"])
-        self.assertEqual(embed["fields"][2]["value"],
-                         "[New Clan](https://example.test/clan)")
+        self.assertNotIn("description", embed)
+        self.assertEqual([field["name"] for field in embed["fields"]],
+                         ["**Players**", "**Host**", "**Time**", "**Host Clan**"])
+        self.assertEqual(fields_by_name(embed)["**Host**"], "**[User 999](<https://discordapp.com/users/999?tab=wishlist>)**")
+        self.assertEqual(fields_by_name(embed)["**Host Clan**"], "[New Clan](https://example.test/clan)")
 
     async def test_live_start_refreshes_existing_public_host_clan_field(self) -> None:
         from tests import _match_publication_fixture as publication_tests
@@ -261,8 +271,9 @@ class EmbedAuditFixture(unittest.IsolatedAsyncioTestCase):
         public_embed = payload.get("embed", payload.get("embeds", [{}])[0])
         if hasattr(public_embed, "to_dict"):
             public_embed = public_embed.to_dict()
-        self.assertEqual(public_embed["fields"][2]["value"],
-                         f"[A Clan]({request.start.clan.share_link})")
+        self.assertEqual([field["name"] for field in public_embed["fields"]],
+                         ["**Players**", "**Host**", "**Time**", "**Host Clan**"])
+        self.assertEqual(fields_by_name(public_embed)["**Host Clan**"], f"[A Clan]({request.start.clan.share_link})")
 
     async def test_existing_message_edit_failure_marks_incomplete_without_removing_controls(self) -> None:
         from tests import _match_publication_fixture as publication_tests

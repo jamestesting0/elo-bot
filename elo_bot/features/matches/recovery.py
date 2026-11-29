@@ -26,7 +26,8 @@ def _is_match_message(message: ipy.Message, bot: ipy.Client) -> bool:
         message.author.id == bot.user.id and message.embeds
         and match_title_parts(message.embeds[0].title)[1] in _MATCH_TITLES
         and (message.embeds[0].description in _PUBLICATION_PLACEHOLDERS
-             or any(field.name in ("**Host Clan**", "**Players**") for field in message.embeds[0].fields))
+             # Host and Host Clan are left out until set, so a fresh schedule may carry only Time.
+             or any(field.name in ("**Time**", "**Host Clan**", "**Players**") for field in message.embeds[0].fields))
     )
 
 
@@ -142,6 +143,7 @@ async def _repair_match(bot: ipy.Client, match: Match) -> None:
         if message is not None and (ended or match.public_message_publication or _is_match_message(message, bot)):
             await _attempt_repair_message(
                 message, bound=True, ended=ended, active=any(match.times), match=match,
+                clear_controls=ended and is_final_match(match),
             )
 
 

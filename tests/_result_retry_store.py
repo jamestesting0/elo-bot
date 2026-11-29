@@ -272,8 +272,8 @@ class RecordStateMixin:
             update_one=AsyncMock(side_effect=update_base))))
         self.enterContext(patch('elo_bot.extensions.match.results.record_match', new=AsyncMock(side_effect=replace_record)))
         self.enterContext(patch('elo_bot.extensions.match.results.record_base_stats', new=AsyncMock()))
-        self.enterContext(patch_sites(('elo_bot.extensions.match.lifecycle.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new=AsyncMock()))
-        self.enterContext(patch_sites(('elo_bot.extensions.match.lifecycle.free_match_clans', 'elo_bot.extensions.match.results.free_match_clans'), new=AsyncMock()))
+        self.enterContext(patch_sites(('elo_bot.features.matches.thread_cleanup.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new=AsyncMock()))
+        self.enterContext(patch_sites(('elo_bot.features.matches.thread_cleanup.free_clan', 'elo_bot.extensions.match.results.free_match_clans'), new=AsyncMock()))
         self.enterContext(patch_sites(('elo_bot.extensions.match.results.choose_tip', 'elo_bot.extensions.match.hosting.choose_tip', 'elo_bot.extensions.match.settings.choose_tip', 'elo_bot.features.matches.tips.choose_tip'), new=AsyncMock(return_value="Test tip")))
         channel = MagicMock(fetch_message=AsyncMock(return_value=MagicMock(edit=AsyncMock())),
                             send=AsyncMock(return_value=MagicMock(id=901, edit=AsyncMock())))

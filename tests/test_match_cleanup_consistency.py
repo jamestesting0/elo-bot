@@ -141,7 +141,7 @@ class TestMatchCleanupConsistency(MatchCleanupStateMixin, unittest.IsolatedAsync
         await self.thread_cog.thread_delete.callback.func(self.thread_cog, self.ctx)
         # Then: the database deletion and resource release follow Discord success.
         self.assertIsNone(self.persisted)
-        self.free.assert_awaited_once_with(self.match)
+        self.free.assert_awaited_once_with("#RECOVERY", expected_thread=str(self.match.thread))
 
     async def test_war_abort_retains_unmapped_store_and_reports_unavailable_message(self) -> None:
         # Given: an active match has a held reservation without a mapped message.

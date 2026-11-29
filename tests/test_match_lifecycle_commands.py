@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from tests._thread_cleanup_fakes import stub_thread_cleanup_journal
 from unittest.mock import MagicMock, AsyncMock, patch, PropertyMock, call
 import interactions as ipy
 from elo_bot.extensions.challenge import ChallengeCommands
@@ -544,10 +545,11 @@ class TestMatchCommands(MatchCommandsCase):
                 tasks["auto_match_confirm"].start.assert_called_once()
                 tasks["create_matches"].start.assert_called_once()
 
-    @patch_sites(('elo_bot.extensions.match.lifecycle.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new_callable=AsyncMock)
+    @patch_sites(('elo_bot.features.matches.thread_cleanup.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new_callable=AsyncMock)
     @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))
     async def test_match_data_clean_up_keeps_match_without_thread(
             self, mock_match, mock_clear_base_stores):
+        stub_thread_cleanup_journal(self)
         match = MagicMock(thread=None)
         match.delete = AsyncMock()
         mock_match.find.return_value.to_list = AsyncMock(return_value=[match])
@@ -562,11 +564,12 @@ class TestMatchCommands(MatchCommandsCase):
         mock_clear_base_stores.assert_not_awaited()
         match.delete.assert_not_awaited()
 
-    @patch_sites(('elo_bot.extensions.match.lifecycle.free_match_clans', 'elo_bot.extensions.match.results.free_match_clans'), new_callable=AsyncMock)
-    @patch_sites(('elo_bot.extensions.match.lifecycle.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new_callable=AsyncMock)
+    @patch_sites(('elo_bot.features.matches.thread_cleanup.free_clan', 'elo_bot.extensions.match.results.free_match_clans'), new_callable=AsyncMock)
+    @patch_sites(('elo_bot.features.matches.thread_cleanup.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new_callable=AsyncMock)
     @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))
     async def test_match_data_clean_up_requires_confirmed_deletion_before_release(
             self, mock_match, mock_clear_base_stores, mock_free_match_clans):
+        stub_thread_cleanup_journal(self)
         match = MagicMock()
         match.participants = [MagicMock(user_id="123"), MagicMock(user_id="456")]
         match.thread = "987"

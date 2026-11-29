@@ -119,3 +119,13 @@ transaction that accepts or closes the offer. Older stake records can omit the m
   `queue`); modules themselves are acyclic. Moving the shared modules would allow an `acyclic_siblings` contract.
 - The longest handlers (`challenge_send`, `_start_war`, `_publish_match_results_locked`, `_start_live`,
   `match_autowin`, `match_base_submit`) are candidates for extraction into feature services under the rules above.
+
+### Confirmed thread deletion
+
+A thread deletion event, successful deletion request, or authoritative Discord NotFound can release stored
+slots. The same recovery path keeps unfinished results on their Match and writes a small cleanup record
+before attempting any Match deletion. Clan and Helper-task cleanup only run after the guarded deletion;
+those effects retry even if the Match is gone. Helper cancellation is outside the shared reservation lock.
+If Helper's job ID was never confirmed, cleanup closes the run without contacting Helper, like **Discard** in
+`/match helper recover`, and records that Helper may still be hosting. Helper refuses a new job in a clan
+that still has an open one.

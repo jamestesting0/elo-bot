@@ -1,8 +1,11 @@
 from hashlib import sha256
 from io import BytesIO
+import logging
 
 import anyio
 import interactions as ipy
+from beanie import PydanticObjectId
+from pymongo.errors import PyMongoError
 import json
 
 from elo_bot.features.finals.rendering import render_bracket
@@ -12,16 +15,20 @@ from elo_bot.discord.message_edits import MessageEditUnconfirmed
 from elo_bot.db import EloFinal
 from elo_bot.features.finals.bracket_ui import bracket_controls, bracket_embed
 from elo_bot.features.finals.lifecycle import refresh_display_names, reload_final
-from elo_bot.features.finals.labels import final_player_link
+from elo_bot.features.finals.labels import PairingActivity, final_player_link, pairing_activity
 from elo_bot.features.finals.posts import PUBLICATION_LOCKS, PostContent, PostReference, publish_post
 from elo_bot.features.finals.predictions import submitted_predictions
 
 
-async def bracket_signature(final: EloFinal, submitted: int | None = None) -> str:
-    """Fingerprint everything the public bracket post shows, including its predictions line."""
+async def bracket_signature(final: EloFinal, submitted: int | None = None,
+                            activity: PairingActivity | None = None) -> str:
+    """Fingerprint everything the public bracket post shows, including its predictions line and live matches."""
     if submitted is None:
         submitted = await submitted_predictions(final)
-    content = {"presentation": 6, "season": final.season_number, "state": final.state, "champion": final.champion,
+    if activity is None:
+        activity = await pairing_activity(final)
+    content = {"presentation": 8, "season": final.season_number, "state": final.state, "champion": final.champion,
+               "live": sorted(activity.live), "war": sorted(activity.war),
                "names": final.player_nicknames, "nickname_overrides": sorted(final.nickname_overrides), "active": final.active,
                "predictions": [final.predictions_ever_opened, final.prediction_state, submitted],
                "nodes": {key: node.model_dump(mode="json") for key, node in final.nodes.items()}}
@@ -45,14 +52,15 @@ async def publish_bracket(bot: ipy.Client, final: EloFinal, *, allow_create: boo
             members = await fetch_members(guild, final.entrant_ids)
             final = await refresh_display_names(final, members)
             submitted = await submitted_predictions(final)
-            signature = await bracket_signature(final, submitted)
+            activity = await pairing_activity(final)
+            signature = await bracket_signature(final, submitted, activity)
             content_filter = {"_id": final.id, "state": final.state, "champion": final.champion,
                               "player_nicknames": final.player_nicknames, "active": final.active,
                               "nickname_overrides": final.nickname_overrides or {"$in": [[], None]},
                               "prediction_state": final.prediction_state,
                               "nodes": {key: node.model_dump() for key, node in final.nodes.items()}}
             names = {user: final_player_link(final, user, member) for user, member in members.items()}
-            embed = bracket_embed(final, names, submitted)
+            embed = bracket_embed(final, names, submitted, activity)
             render_error = None
             rendered = None
             if final.nodes:
@@ -72,7 +80,7 @@ async def publish_bracket(bot: ipy.Client, final: EloFinal, *, allow_create: boo
             reference = PostReference(nonce, bot.user.id, final.bracket_message_id, final.bracket_send_attempted)
             with BytesIO(rendered or b"") as image:
                 file = ipy.File(image, file_name="bracket.png") if rendered else None
-                message = await publish_post(channel, reference, PostContent(embed, await bracket_controls(final), file),
+                message = await publish_post(channel, reference, PostContent(embed, await bracket_controls(final, activity), file),
                                              allow_create=allow_create)
             await collection.update_one({"_id": final.id}, {"$set": {
                 "bracket_message_id": str(message.id) if message is not None else None,
@@ -96,3 +104,13 @@ async def publish_bracket(bot: ipy.Client, final: EloFinal, *, allow_create: boo
                 "publication_pending": True, "publication_error": str(error),
             }})
             raise FinalError("Bracket publication is incomplete. Use `/final recover`.") from error
+
+
+async def refresh_bracket(bot: ipy.Client, final_id: str) -> None:
+    """Show a committed match start or abort on the bracket now; Final recovery republishes it if this fails."""
+    try:
+        final = await EloFinal.get(PydanticObjectId(final_id))
+        if final is not None and final.bracket_message_id:
+            await publish_bracket(bot, final, allow_create=False)
+    except (FinalError, PyMongoError, ipy.errors.HTTPException, OSError):
+        logging.exception("Bracket refresh for Final %s is pending", final_id)

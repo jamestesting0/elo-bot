@@ -159,6 +159,46 @@ class TestBaseSubmissionResolution(unittest.IsolatedAsyncioTestCase):
         self.base_collection.insert_one.assert_not_awaited()
         self.submitter.send.assert_awaited_once()
 
+    async def test_duplicate_link_inserted_after_acceptance_claim_rejects_without_touching_other_base(self) -> None:
+        insert = self.base_collection.insert_one.side_effect
+        competing_id = PydanticObjectId()
+
+        async def insert_with_competing_base(row, **kwargs):
+            if not self.bases:
+                self.assertEqual(self.row["resolution"]["phase"], "accepting")
+                await insert(dict(row, _id=competing_id, quality="Good"), **kwargs)
+            return await insert(row, **kwargs)
+
+        self.base_collection.insert_one.side_effect = insert_with_competing_base
+
+        await self.accept(self.context())
+
+        self.assertEqual(set(self.bases), {competing_id})
+        self.assertEqual(self.bases[competing_id]["quality"], "Good")
+        self.assertEqual(self.row["resolution"]["phase"], "rejected")
+        self.assertIn("already exists", self.row["resolution"]["reason"])
+        self.assertTrue(self.review_status().startswith("Rejected"))
+        self.submitter.send.assert_awaited_once()
+        self.assertTrue(all(button.disabled for button in self.message.components.components))
+
+        # A retry observes the same durable rejection without another insert or notification.
+        ctx = self.context()
+        await self.accept(ctx, quality="Excellent")
+        self.assertIn("already rejected", ctx.send.await_args.args[0])
+        self.assertEqual(self.base_collection.insert_one.await_count, 1)
+        self.submitter.send.assert_awaited_once()
+
+    async def test_unidentified_unique_collision_does_not_claim_a_duplicate_link(self) -> None:
+        self.base_collection.insert_one.side_effect = DuplicateKeyError("synthetic unspecified constraint")
+        ctx = self.context()
+
+        await self.accept(ctx)
+
+        self.assertEqual(self.row["resolution"]["phase"], "accepting")
+        self.assertIn("Retry the same decision", ctx.send.await_args.args[0])
+        self.message.edit.assert_not_awaited()
+        self.submitter.send.assert_not_awaited()
+
     async def test_duplicate_rejection_save_failure_keeps_review_retryable(self) -> None:
         # Given a duplicate discovered after the Accept modal was opened, but saving fails.
         self.fail_phase = "rejected"

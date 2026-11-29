@@ -82,6 +82,8 @@ This is a deployment-specific bot, not a turnkey Discord application. Running it
 
    Production uses the `elo_bot` database and beta uses `elo_beta`. Both entry points connect to external services; they do not provide an offline mode.
 
+For database index preflight and maintenance, see [Database maintenance](docs/database-maintenance.md).
+
 For base-image search, `scripts/setup_base_finder.py` can download and verify the model specified in `elo_bot/features/bases/fingerprints/model_manifest.json`. Check the model's permission status before using or redistributing it.
 
 ## Tests
@@ -93,3 +95,25 @@ python -m unittest discover -v tests
 ```
 
 Tests mock external services where appropriate. Running the bot itself requires service credentials and deployment configuration.
+
+### MongoDB integration tests
+
+Use a new disposable loopback MongoDB replica set. The suite writes temporary databases,
+drops them on teardown, and enables MongoDB test commands. Never forward this port to a
+shared or production server. The example uses host port 27028 to avoid the usual 27017.
+
+```sh
+docker run --detach --rm --name elobot-test-mongo \
+  --publish 127.0.0.1:27028:27017 mongo:7.0 \
+  --replSet rs0 --bind_ip_all --setParameter enableTestCommands=1
+until docker exec elobot-test-mongo mongosh --quiet --eval 'db.adminCommand({ping: 1})' >/dev/null 2>&1; do sleep 1; done
+docker exec elobot-test-mongo mongosh --quiet --eval \
+  'rs.initiate({_id:"rs0",members:[{_id:0,host:"127.0.0.1:27017"}]}); while (!db.hello().isWritablePrimary) sleep(500)'
+FINAL_TEST_MONGO_URI='mongodb://127.0.0.1:27028/?replicaSet=rs0' \
+INTEGRATION_MONGO_URI='mongodb://127.0.0.1:27028/?replicaSet=rs0' \
+  python -m unittest discover -s tests/integration -v
+docker stop elobot-test-mongo
+```
+
+A loopback check does not prove that the database is disposable. Use the dedicated container
+above (or an equivalent isolated instance), not an existing local or tunneled server.

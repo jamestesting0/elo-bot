@@ -12,6 +12,7 @@ from pydantic import ConfigDict, ValidationError
 from pymongo.errors import PyMongoError
 
 from elo_bot.db.fingerprint_types import BaseFingerprint, HALL_TYPES, ImageAttachment, PIPELINE_IDENTITIES
+from elo_bot.features.bases.fingerprints.ranking import displayed_similarity, ranking_key
 from elo_bot.features.bases.fingerprints.types import DISTRICTS, FingerprintError, LayoutMatch, MatchScore
 from elo_bot.config.emojis import BASE_QUALITY_EMOJIS, ERROR_EMOJI, LOADING_EMOJI
 from elo_bot.core.links import format_base_link
@@ -71,10 +72,8 @@ async def find_matches(service, query, filters: dict, *, top: int, minimum: floa
             counts = [sum(b.type not in HALL_TYPES for b in item.buildings) for item in (query, base.fingerprint)]
             if score.total != max(counts) or score.matched > min(counts):
                 raise FingerprintError("worker_invalid_response")
-            if score.similarity is None and (score.verified == 0 or score.total == 0):
-                continue
-            similarity = score.similarity if score.similarity is not None else round(100 * score.matched / score.total, 1)
-            if similarity < minimum:
+            similarity = displayed_similarity(score)
+            if similarity is None or similarity < minimum:
                 continue
             fields = {"base_id": str(base.id), "source_revision": base.image_revision,
                       "similarity": similarity, "matched": score.matched, "total": score.total}
@@ -85,7 +84,7 @@ async def find_matches(service, query, filters: dict, *, top: int, minimum: floa
                     ranked.append(UnverifiedMatch(**fields, alignment_status=score.status))
                 case unreachable:
                     assert_never(unreachable)
-        ranked = sorted(ranked, key=lambda item: (-item.similarity, -item.matched, item.base_id))[:top]
+        ranked = sorted(ranked, key=lambda item: ranking_key(item.similarity, item.matched, item.base_id))[:top]
         batch.clear()
 
     async for raw in collection.find(filters).batch_size(50):

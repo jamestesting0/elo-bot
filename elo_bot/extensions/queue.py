@@ -8,6 +8,7 @@ from elo_bot.config.emojis import SUCCESS_EMOJI
 from elo_bot.discord.mentions import mention_user
 from elo_bot.discord.members import member_guild
 from elo_bot.db import Queue, ServerState
+from elo_bot.features.queue.policy import QUEUE_OPERATION_LOCK
 
 
 class QueueCommands(ipy.Extension):
@@ -48,14 +49,18 @@ class QueueCommands(ipy.Extension):
     @base.subcommand(sub_cmd_name="enable", sub_cmd_description="Enable match-making")
     @ipy.check(ipy.has_any_role(*LVL1_ROLES))
     async def queue_enable(self, ctx: ipy.SlashContext):
-        await ServerState.update_fields(queue_disabled=False)
+        await ctx.defer(ephemeral=True)
+        async with QUEUE_OPERATION_LOCK:
+            await ServerState.update_fields(queue_disabled=False)
 
         await ctx.send(f"{SUCCESS_EMOJI} Match-making is now **enabled**!", ephemeral=True)
 
     @base.subcommand(sub_cmd_name="disable", sub_cmd_description="Disable match-making")
     @ipy.check(ipy.has_any_role(*LVL1_ROLES))
     async def queue_disable(self, ctx: ipy.SlashContext):
-        await ServerState.update_fields(queue_disabled=True)
+        await ctx.defer(ephemeral=True)
+        async with QUEUE_OPERATION_LOCK:
+            await ServerState.update_fields(queue_disabled=True)
 
         await ctx.send(f"{SUCCESS_EMOJI} Match-making is now **disabled**!", ephemeral=True)
 

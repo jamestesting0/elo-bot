@@ -24,7 +24,7 @@ class TestFinalGateJourney(FinalUICase):
         dm = MagicMock(spec=ipy.DM, id=78, send=self.channel.send, fetch_message=self.channel.fetch_message,
                        fetch_messages=self.channel.fetch_messages)
         self.bot.cache.fetch_dm_channel = AsyncMock(return_value=dm)
-        self.bot.fetch_channel.side_effect = lambda channel_id: dm if channel_id == dm.id else self.channel
+        self.bot.fetch_channel.side_effect = lambda channel_id, **_: dm if channel_id == dm.id else self.channel
         for user in range(1, 9):
             await self.cog.final_player_add.callback.func(self.cog, self.context(),
                 player=MagicMock(id=user), nickname=f"Player {user}")

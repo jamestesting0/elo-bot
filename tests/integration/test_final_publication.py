@@ -181,6 +181,66 @@ class TestFinalPublication(FinalScenarioCase):
         message.pin.assert_awaited_once()
         self.assertIsNone((await final_for_view()).bracket_message_id)
 
+        # The saved post is gone, but a manager's recovery still posts the ongoing bracket again.
+        self.assertIn("Final updates are complete.", await self.manager_recover())
+        self.assertEqual(self.channel.send.await_count, 2)
+        restored = await final_for_view()
+        self.assertEqual(restored.bracket_message_id, "101")
+        self.messages["101"].pin.assert_awaited_once()
+        self.assertNotEqual(self.messages["101"].nonce, message.nonce)
+        self.assertFalse(restored.publication_pending)
+
+    def delete_posts(self, *message_ids):
+        deleted = {str(message_id) for message_id in message_ids}
+        for message_id in deleted:
+            del self.messages[message_id]
+
+        def fetch(message_id, **_):
+            if str(message_id) not in self.messages:
+                raise ipy.errors.NotFound(MagicMock(status=404, reason="Not Found"))
+            return self.messages[str(message_id)]
+
+        self.channel.fetch_message.side_effect = fetch
+
+    async def manager_recover(self) -> str:
+        self.bot.ext = {}
+        cog = FinalCommands(self.bot)
+        ctx = MagicMock(spec=ipy.SlashContext, bot=self.bot, guild_id=self.final.guild_id,
+                        defer=AsyncMock(), send=AsyncMock())
+        ctx.author.has_role.side_effect = lambda role: role in LVL1_ROLES
+        await cog.final_recover.callback.func(cog, ctx)
+        return ctx.send.await_args.args[0]
+
+    async def test_manager_recover_reposts_a_deleted_bracket_and_betting_board_once(self):
+        await publish_bracket(self.bot, self.final)
+        await open_market(self.final, "QF2")
+        await publish_betting_round(self.bot, self.final, "Quarterfinals")
+        current = await final_for_view()
+        board = current.betting_posts["Quarterfinals"].message_id
+        old_nonces = {self.messages["100"].nonce, self.messages[board].nonce}
+        self.delete_posts("100", board)
+        sends = self.channel.send.await_count
+
+        # The background recovery leaves deleted posts alone; only a manager's recovery restores them.
+        self.assertEqual(await recover_final(current, bot=self.bot), [])
+        self.assertEqual(self.channel.send.await_count, sends)
+        self.assertIn("Final updates are complete.", await self.manager_recover())
+
+        restored = await final_for_view()
+        self.assertEqual(self.channel.send.await_count, sends + 2)
+        ids = [restored.bracket_message_id, restored.betting_posts["Quarterfinals"].message_id]
+        self.assertTrue(all(post_id in self.messages for post_id in ids))
+        self.assertTrue(set(ids).isdisjoint({"100", board}))
+        self.messages[restored.bracket_message_id].pin.assert_awaited_once()
+        self.assertTrue({self.messages[post_id].nonce for post_id in ids}.isdisjoint(old_nonces))
+        self.assertFalse(restored.publication_pending)
+        self.assertIsNone(restored.betting_posts["Quarterfinals"].error)
+
+        # Posts that still exist are left as they are.
+        self.assertIn("Final updates are complete.", await self.manager_recover())
+        self.assertEqual(self.channel.send.await_count, sends + 2)
+        self.messages[restored.bracket_message_id].edit.assert_not_awaited()
+
     async def test_recover_refreshes_bound_legacy_headers_without_reposting(self):
         result = await self.save_result()
         await recover_final(self.final, bot=self.bot)

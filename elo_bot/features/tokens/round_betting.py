@@ -196,7 +196,9 @@ async def publish_betting_round(bot: ipy.Client, final: EloFinal, round_name: st
             channel = await bot.fetch_channel(post.channel_id or FINAL_CHANNEL)
             if channel is None:
                 raise FinalError("The Final channel is unavailable.")
-            nonce = sha256(f"final-round-betting:{final.id}:{round_name}".encode()).hexdigest()[:24]
+            # A replacement for a deleted board needs a new nonce: Discord may answer a repeated one with the old post.
+            replaced = f":{post.message_id}" if post.message_id else ""
+            nonce = sha256(f"final-round-betting:{final.id}:{round_name}{replaced}".encode()).hexdigest()[:24]
             prefix = _artwork_prefix(final, round_name)
             selector_id = f"betround|{final.id}|{round_name}"
 

@@ -297,6 +297,41 @@ class TestFinalOpponentPicks(FinalUICase):
                          "Lineup pending confirmation.")
         self.assertIsNone(pick_turn(changed))
 
+    async def test_manager_recover_reposts_a_deleted_lineup_once(self):
+        await self.fill_roster()
+        self.final = await confirm_lineup(self.final)
+        await sync_registration_posts(self.bot, self.final)
+        deleted = (await EloFinal.get(self.final.id)).lineup_message_id
+        old_nonce = self.posts[deleted].nonce
+        fetch_message, fetch_messages = self.channel.fetch_message.side_effect, self.channel.fetch_messages.side_effect
+
+        def fetch(message, **kwargs):
+            if str(message) == deleted:
+                raise ipy.errors.NotFound(MagicMock(status=404, reason="Not Found"))
+            return fetch_message(message, **kwargs)
+
+        self.channel.fetch_message.side_effect = fetch
+        self.channel.fetch_messages.side_effect = lambda **kwargs: [
+            post for post in fetch_messages(**kwargs) if str(post.id) != deleted]
+        sends = self.channel.send.await_count
+
+        # The background recovery leaves a deleted post alone; only a manager's recovery restores it.
+        await self.cog.recover_pending_finals.callback.func(self.cog)
+        self.assertEqual(self.channel.send.await_count, sends)
+        recover = self.context()
+        await self.cog.final_recover.callback.func(self.cog, recover)
+
+        self.assertIn("Final updates are complete.", recover.send.await_args.args[0])
+        self.assertEqual(self.channel.send.await_count, sends + 1)
+        restored = (await EloFinal.get(self.final.id)).lineup_message_id
+        self.assertNotEqual(restored, deleted)
+        self.assertEqual(self.posts[restored].payload["embed"].description,
+                         self.posts[deleted].payload["embed"].description)
+        self.assertNotEqual(self.posts[restored].nonce, old_nonce)
+        await self.cog.final_recover.callback.func(self.cog, self.context())
+        self.assertEqual(self.channel.send.await_count, sends + 1)
+        self.posts[restored].edit.assert_not_awaited()
+
     async def test_refilling_a_seat_preserves_cleanup_for_the_old_dm_and_updates_the_same_lineup(self):
         await self.fill_roster()
         self.final = await confirm_lineup(self.final)

@@ -23,7 +23,8 @@ class TestFinalRecoveryTasks(unittest.IsolatedAsyncioTestCase):
     async def test_overlapping_final_sweep_does_not_repeat_cleanup(self):
         callback = status.Status.recover_pending_finals.callback
         sweep = getattr(callback, "func", callback)
-        cog = SimpleNamespace(_retire_invitations=AsyncMock(), _delete_expired_threads=AsyncMock())
+        cog = SimpleNamespace(_retire_invitations=AsyncMock(), _delete_expired_threads=AsyncMock(),
+                              _retry_final_archives=AsyncMock())
         edition = SimpleNamespace(active=True, id="active")
 
         async def recover(_edition):
@@ -36,6 +37,7 @@ class TestFinalRecoveryTasks(unittest.IsolatedAsyncioTestCase):
             await sweep(cog)
 
         cog._recover.assert_awaited_once_with(edition)
+        cog._retry_final_archives.assert_awaited_once()
         cog._retire_invitations.assert_awaited_once()
         cog._delete_expired_threads.assert_awaited_once()
 

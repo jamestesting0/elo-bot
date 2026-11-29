@@ -18,6 +18,7 @@ from elo_bot.features.finals.lifecycle import reload_final
 from elo_bot.features.finals.recovery import recover_final
 from elo_bot.features.finals.registration_posts import registration_posts_pending
 from elo_bot.features.finals.scouting import prepare_open_scouting
+from elo_bot.features.finals.thread_archival import archive_final_threads, pending_archive_filter
 from elo_bot.features.matches.resources import free_match_clans, remove_helper_task
 from elo_bot.features.tokens.wallets import backfill_wallets
 
@@ -52,8 +53,17 @@ class Status:
                     logging.getLogger(__name__).exception("Could not delete Final thread %s", thread.id)
                     remaining += 1
             if not remaining:
-                await EloFinal.get_pymongo_collection().update_one({"_id": edition.id},
-                                                                   {"$set": {"thread_cleanup_at": None}})
+                await EloFinal.get_pymongo_collection().update_one(
+                    {"_id": edition.id, "thread_cleanup_at": edition.thread_cleanup_at},
+                    {"$set": {"thread_cleanup_at": None, "thread_archive_pending": False}},
+                )
+
+    async def _retry_final_archives(self):
+        for edition in await EloFinal.find(pending_archive_filter()).to_list():
+            try:
+                await archive_final_threads(self.bot, edition)
+            except (PyMongoError, ipy.errors.HTTPException, RuntimeError, LookupError):
+                logging.getLogger(__name__).exception("Final %s archive recovery failed", edition.id)
 
     @final.subcommand(sub_cmd_name="recover", sub_cmd_description="Resume unfinished Final updates")
     @ipy.check(ipy.has_any_role(*LVL1_ROLES))
@@ -99,6 +109,7 @@ class Status:
                             logging.getLogger(__name__).info("Final %s recovery: %s", edition.id, pending)
                     except (FinalError, PyMongoError, ipy.errors.HTTPException, RuntimeError, LookupError):
                         logging.getLogger(__name__).exception("Final %s recovery failed", edition.id)
+            await self._retry_final_archives()
             await self._retire_invitations()
             await self._delete_expired_threads()
 

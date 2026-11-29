@@ -2006,6 +2006,18 @@
       "$ref": "#/$defs/FinalState",
       "default": "REGISTRATION"
      },
+     "thread_archive_pending": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Thread Archive Pending"
+     },
      "thread_cleanup_at": {
       "anyOf": [
        {

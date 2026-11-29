@@ -148,6 +148,8 @@ class EloFinal(Document):
     completed_at: int | None = None
     # When the archived match threads are deleted; cleared once they are gone.
     thread_cleanup_at: int | None = None
+    # None marks a legacy closure without an archive receipt.
+    thread_archive_pending: bool | None = None
     quarter_finals: List[EloFinalMatch] = Field(default_factory=list)
     semi_finals: List[EloFinalMatch] = Field(default_factory=list)
     final: List[EloFinalMatch] = Field(default_factory=list)

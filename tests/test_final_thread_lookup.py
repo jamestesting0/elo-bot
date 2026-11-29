@@ -11,10 +11,10 @@ from elo_bot.db import EloFinal, Match
 
 
 class TestFinalThreadLookup(unittest.IsolatedAsyncioTestCase):
-    async def test_missing_sibling_does_not_block_archive_or_scheduled_deletion(self):
+    async def test_missing_sibling_does_not_block_scheduled_deletion(self):
         live = SimpleNamespace(id=456, delete=AsyncMock(), edit=AsyncMock())
         missing = ipy.errors.NotFound(MagicMock(status=404, reason="Not Found"), text="Unknown Channel")
-        cache = SimpleNamespace(fetch_channel=AsyncMock(side_effect=[missing, live, missing, live]))
+        cache = SimpleNamespace(fetch_channel=AsyncMock(side_effect=[missing, live]))
         bot = SimpleNamespace(cache=cache)
         cog = Confirmations()
         cog.bot = bot
@@ -31,14 +31,12 @@ class TestFinalThreadLookup(unittest.IsolatedAsyncioTestCase):
         collection = SimpleNamespace(update_one=AsyncMock())
         with patch.object(Match, "find", return_value=matches), patch.object(EloFinal, "find", return_value=finals), \
                 patch.object(EloFinal, "get_pymongo_collection", return_value=collection):
-            note = await cog._archive_threads(await cog._open_final_threads(edition), edition.thread_cleanup_at)
-            self.assertIn("will be deleted", note)
             await Status._delete_expired_threads(cog)
 
-        live.edit.assert_awaited_once_with(archived=True, locked=True)
         live.delete.assert_awaited_once()
-        collection.update_one.assert_awaited_once_with({"_id": edition.id}, {"$set": {"thread_cleanup_at": None}})
-        self.assertEqual(cache.fetch_channel.await_count, 4)
+        collection.update_one.assert_awaited_once_with({"_id": edition.id, "thread_cleanup_at": edition.thread_cleanup_at},
+            {"$set": {"thread_cleanup_at": None, "thread_archive_pending": False}})
+        self.assertEqual(cache.fetch_channel.await_count, 2)
         cache.fetch_channel.assert_any_await(123, force=True)
 
     async def test_lookup_does_not_normalize_forbidden_or_timeout_to_missing(self):

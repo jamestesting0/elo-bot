@@ -119,11 +119,7 @@ python beta.py
 python watchdog.py
 ```
 
-Maintenance scripts require real service credentials and live data:
-
-```bash
-python download_bases.py
-```
+For offline base-finder setup and diagnostics, see [docs/base-fingerprints.md](docs/base-fingerprints.md).
 
 ## Helper API
 For how to use helper API, the doc can be found in the following link:

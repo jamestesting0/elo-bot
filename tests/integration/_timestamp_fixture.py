@@ -1,14 +1,14 @@
-import os
 import unittest
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from urllib.parse import urlsplit
 from uuid import uuid4
 from unittest.mock import AsyncMock, MagicMock
 
 import interactions as ipy
 from beanie import init_beanie
 from pymongo import AsyncMongoClient
+
+from tests.integration._mongo import disposable_mongo_uri
 
 from elo_bot.db.timestamp_models import (
     TIMESTAMP_DRAFT_INDEXES, TIMESTAMP_POST_INDEXES, TimestampDraft, TimestampPost, TimestampPreference,
@@ -26,10 +26,8 @@ def timestamp(day: int, hour: int, minute: int = 0) -> str:
 
 class TimestampMongoCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        uri = os.environ["INTEGRATION_MONGO_URI"]
-        self.assertIn(urlsplit(uri).hostname, {"localhost", "127.0.0.1", "::1"},
-                      "Timestamp integration tests require disposable loopback MongoDB.")
-        self.mongo = AsyncMongoClient(uri, serverSelectionTimeoutMS=3000)
+        uri = disposable_mongo_uri("INTEGRATION_MONGO_URI")
+        self.mongo = AsyncMongoClient(uri, directConnection=True, serverSelectionTimeoutMS=3000)
         self.database = self.mongo[f"elo_timestamp_it_{uuid4().hex}"]
         self.addAsyncCleanup(self.mongo.close)
         self.addAsyncCleanup(self.mongo.drop_database, self.database.name)
@@ -76,7 +74,8 @@ class TimestampMongoCase(unittest.IsolatedAsyncioTestCase):
         client.cache.get_member.return_value = author
         client.cache.get_channel.return_value = self.channel
         client.cache.place_message_data.return_value = MagicMock(id=9001, flags=ipy.MessageFlags.EPHEMERAL)
-        kind = {ipy.SlashContext: 2, ipy.ComponentContext: 3, ipy.AutocompleteContext: 4, ipy.ModalContext: 5}
+        kind = {ipy.SlashContext: 2, ipy.ContextMenuContext: 2, ipy.ComponentContext: 3, ipy.AutocompleteContext: 4,
+                ipy.ModalContext: 5}
         payload = {"id": str(self.sequence), "application_id": "42", "type": kind[context_type],
                    "token": "offline", "locale": "en-US", "guild_id": "11", "channel_id": "77", "data": data,
                    "app_permissions": str(int(self.app_permissions)),
@@ -86,11 +85,34 @@ class TimestampMongoCase(unittest.IsolatedAsyncioTestCase):
             payload["message"] = {"id": "9001"}
         return context_type.from_dict(client, payload)
 
-    async def slash(self, when, country=None):
-        ctx = self.context(ipy.SlashContext, {"id": "42", "name": "timestamp"})
-        await self.cog.timestamp.callback.func(self.cog, ctx, when, country)
+    async def slash(self, when, timezone=None):
+        options = [{"name": "when", "type": 3, "value": when}]
+        if timezone is not None:
+            options.append({"name": "timezone", "type": 3, "value": timezone})
+        ctx = self.context(ipy.SlashContext, {"id": "42", "name": "timestamp", "options": options})
+        await self.cog.timestamp.callback.func(self.cog, ctx, **ctx.kwargs)
         return ctx
 
     def choose(self, menu, index, *, user=9):
         return self.context(ipy.ComponentContext, {"custom_id": menu["custom_id"], "component_type": 3,
                                                   "values": [menu["options"][index]["value"]]}, user=user)
+
+    @staticmethod
+    def chat_message(content, *, author=21, sent=NOW):
+        return SimpleNamespace(id=ipy.Snowflake.from_datetime(sent), content=content, author=SimpleNamespace(id=author))
+
+    async def convert(self, message, *, user=9):
+        """Run Convert Times on `message` and return the private reply."""
+        self.channel.fetch_message.return_value = message
+        ctx = self.context(ipy.ContextMenuContext, {"id": "43", "name": "Convert Times", "type": 3,
+                                                    "target_id": str(message.id)}, user=user)
+        ctx.resolved.messages[ipy.Snowflake(message.id)] = message
+        await self.cog.convert_times_menu.callback.func(self.cog, ctx)
+        return self.http.edit_interaction_message.await_args.args[0]
+
+    def press(self, reply, label, *, user=9):
+        buttons = [button for row in reply["components"] for button in row["components"]]
+        button = next(button for button in buttons if button["label"] == label)
+        ctx = self.context(ipy.ComponentContext, {"custom_id": button["custom_id"], "component_type": 2}, user=user)
+        ctx.client.cache.get_message.return_value = SimpleNamespace(content=reply["content"])
+        return ctx

@@ -1,5 +1,4 @@
 import io
-import os
 import tempfile
 import unittest
 from datetime import timedelta
@@ -12,6 +11,8 @@ from beanie import init_beanie
 from bson import ObjectId
 from PIL import Image
 from pymongo import AsyncMongoClient
+
+from tests.integration._mongo import disposable_mongo_uri
 
 from elo_bot.features.bases.fingerprints import images, service
 from elo_bot.features.bases.fingerprints.ingestion import replace_source
@@ -27,7 +28,7 @@ from tests._base_image_fixture import FRESH_URL, OLD_URL, image_response
 
 class TestFingerprintDownloadPersistence(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.client = AsyncMongoClient(os.environ["INTEGRATION_MONGO_URI"], serverSelectionTimeoutMS=2000, tz_aware=True)
+        self.client = AsyncMongoClient(disposable_mongo_uri("INTEGRATION_MONGO_URI"), directConnection=True, serverSelectionTimeoutMS=2000, tz_aware=True)
         self.database = self.client[f"fingerprint_test_{uuid4().hex}"]
         await init_beanie(database=self.database, document_models=[BaseLayout, BaseFingerprintTask, BaseExtractionRun])
         self.directory = Path(self.enterContext(tempfile.TemporaryDirectory()))

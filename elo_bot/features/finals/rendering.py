@@ -14,14 +14,18 @@ TEMPLATE = Path("assets/finals/elo_final_bracket.png")
 SCOREBOARD_TEMPLATE = Path("assets/finals/elo_final_scoreboard.png")
 ELO_KINGS_TEMPLATE = Path("assets/finals/elo_kings_leaderboard.png")
 CAPITAL_TROPHY = Path("assets/finals/capital_trophy.png")
-TEMPLATE_SIZE = (1672, 941)
-BRACKET_CROP = (180, 0, 1492, 941)
+TEMPLATE_SIZE = (1672, 1033)
 SCOREBOARD_TEMPLATE_SIZE = (1672, 1033)
-ENTRANT_CENTERS = ((224, 520), (224, 569), (224, 619), (224, 668),
-                   (224, 719), (224, 770), (224, 818), (224, 867))
-SEMIFINAL_CENTERS = ((511, 555), (511, 652), (511, 744), (511, 839))
-FINAL_CENTERS = ((794, 613), (794, 785))
-CHAMPION_CENTER = (1078, 666)
+ENTRANT_CENTERS = ((298, 576), (298, 622), (298, 676), (298, 722),
+                   (298, 776), (298, 822), (298, 876), (298, 922))
+SEMIFINAL_CENTERS = ((663, 599), (663, 699), (663, 799), (663, 900))
+FINAL_CENTERS = ((1028, 650), (1028, 849))
+CHAMPION_CENTER = (1393, 749)
+LABEL_WIDTH = 220
+CHAMPION_LABEL_WIDTH = 236
+# Prediction badges straddle the right edge of each semifinal, final and champion plate.
+BADGE_OFFSETS = {"F1": 150, "SF1": 143, "SF2": 143}
+SEMIFINAL_BADGE_OFFSET = 146
 SCOREBOARD_NAMES = ((453, 336, 739, 386), (933, 336, 1219, 386))
 SCOREBOARD_AVATARS = ((359, 325, 431, 397), (1241, 325, 1313, 397))
 SCOREBOARD_ROWS = (473, 535, 597, 659, 721, 783, 845)
@@ -84,7 +88,7 @@ def render_bracket(final: EloFinal, picks: dict[str, str] | None = None,
         with Image.open(TEMPLATE) as source:
             if source.size != TEMPLATE_SIZE:
                 raise FinalError("The bracket template dimensions changed. The text bracket is still available.")
-            image = source.crop(BRACKET_CROP).convert("RGB")
+            image = source.convert("RGB")
     except (FileNotFoundError, OSError) as error:
         raise FinalError("The bracket image is unavailable. The text bracket is still available.") from error
     draw = ImageDraw.Draw(image)
@@ -98,7 +102,7 @@ def render_bracket(final: EloFinal, picks: dict[str, str] | None = None,
     for label, center, (user, node_id) in zip(bracket_labels(final, picks), centers, plates, strict=True):
         if user is None and not label:
             continue
-        text, font = fitted_label(label, width=188 if center == CHAMPION_CENTER else 168,
+        text, font = fitted_label(label, width=CHAMPION_LABEL_WIDTH if center == CHAMPION_CENTER else LABEL_WIDTH,
                                   username=usernames.get(user) if user else None, default=user or label,
                                   prefer_plain_name=True)
         left, top, right, bottom = draw.textbbox((0, 0), text, font=font, stroke_width=1)
@@ -116,7 +120,7 @@ def render_bracket(final: EloFinal, picks: dict[str, str] | None = None,
             status = statuses.get(node_id)
             if node_id not in picks or status not in ("correct", "incorrect", "excluded"):
                 continue
-            x, y = center[0] + (115 if node_id == "F1" else 102), center[1]
+            x, y = center[0] + BADGE_OFFSETS.get(node_id, SEMIFINAL_BADGE_OFFSET), center[1]
             with status_badge(status) as badge:
                 image.paste(badge, (x - badge.width // 2, y - badge.height // 2), badge)
     with BytesIO() as output:

@@ -68,7 +68,7 @@ class TestGiveawayCreate(unittest.IsolatedAsyncioTestCase):
         self.mock_datetime.now.return_value = NOW
         self.mock_datetime.fromtimestamp.side_effect = datetime.fromtimestamp
         self.trigger_datetime = self.enterContext(patch("interactions.models.internal.tasks.triggers.datetime"))
-        self.trigger_datetime.now.return_value = NOW.replace(tzinfo=None)
+        self.trigger_datetime.now.return_value = NOW.astimezone().replace(tzinfo=None)
         self.insert = self.enterContext(
             patch("elo_bot.extensions.giveaway.Giveaway.insert", new_callable=AsyncMock)
         )
@@ -293,7 +293,7 @@ class TestGiveawayRuntime(unittest.IsolatedAsyncioTestCase):
         with (patch("elo_bot.extensions.giveaway.datetime") as clock,
               patch.object(giveaway_module.Giveaway, "end_timestamp", QueryField(), create=True),
               patch("elo_bot.extensions.giveaway.Giveaway.find", return_value=query) as find):
-            clock.now.return_value = NOW.replace(tzinfo=None)
+            clock.now.return_value = NOW.astimezone().replace(tzinfo=None)
             await self.cog.finished_giveaway_delete.callback()
         find.assert_called_once()
         for row in rows:
@@ -306,11 +306,11 @@ class TestGiveawayRuntime(unittest.IsolatedAsyncioTestCase):
               patch.object(giveaway_module.Giveaway, "end_timestamp", QueryField(), create=True),
               patch("elo_bot.extensions.giveaway.Giveaway.find", return_value=query) as find,
               patch.object(GiveawayCommands, "end_giveaway", new_callable=AsyncMock) as end):
-            clock.now.return_value = NOW.replace(tzinfo=None)
+            clock.now.return_value = NOW.astimezone().replace(tzinfo=None)
             await self.cog.giveaways_end.callback()
         self.assertEqual(
             find.call_args.args[0],
-            ("lte", NOW.replace(tzinfo=None).timestamp()),
+            ("lte", NOW.astimezone().replace(tzinfo=None).timestamp()),
         )
         self.assertEqual(find.call_args.args[1], {"ended": False})
         self.assertEqual([call.args for call in end.await_args_list], [("300",), ("300",)])

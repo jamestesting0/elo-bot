@@ -15716,11 +15716,43 @@
   },
   {
    "_application_id": null,
+   "auto_defer": "Missing",
+   "callback": {
+    "name": "convert_times_menu"
+   },
+   "checks": [],
+   "cmd_id": {},
+   "contexts": [
+    "ContextType.GUILD"
+   ],
+   "cooldown": "Missing",
+   "default_member_permissions": null,
+   "dm_permission": true,
+   "enabled": true,
+   "error_callback": null,
+   "extension": "TimestampCommands",
+   "integration_types": [
+    "IntegrationType.GUILD_INSTALL"
+   ],
+   "max_concurrency": "Missing",
+   "name": "<LocalisedField: default_locale=english_us, value='Convert Times'>",
+   "nsfw": false,
+   "post_run_callback": null,
+   "pre_run_callback": null,
+   "resolved": "Convert Times",
+   "scope": "0",
+   "scopes": [
+    0
+   ],
+   "type": "CommandType.MESSAGE"
+  },
+  {
+   "_application_id": null,
    "_uses_arg": false,
    "auto_defer": "Missing",
    "autocomplete_callbacks": {
-    "country": {
-     "name": "country_autocomplete"
+    "timezone": {
+     "name": "timezone_autocomplete"
     },
     "when": {
      "name": "when_autocomplete"
@@ -15756,7 +15788,7 @@
     "SlashCommandOption()"
    ],
    "parameters": {
-    "country": "SlashCommandParameter(name='country', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "timezone": "SlashCommandParameter(name='timezone', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
     "when": "SlashCommandParameter(name='when', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
    },
    "post_run_callback": null,
@@ -17889,6 +17921,41 @@
     "auto_defer": "Missing",
     "callback": {
      "closure": [
+      "final_match_select"
+     ],
+     "name": "final_match_select"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "FinalCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^final(?:match|result)\\\\|.+$')]",
+    "nsfw": false,
+    "pattern": "^final(?:match|result)\\|.+$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "closure": [
       "final_opponent_pick"
      ],
      "name": "final_opponent_pick"
@@ -18205,41 +18272,6 @@
     "name": "ComponentCallback::[re.compile('^finaledit\\\\|[a-f0-9]{24}$')]",
     "nsfw": false,
     "pattern": "^finaledit\\|[a-f0-9]{24}$",
-    "post_run_callback": null,
-    "pre_run_callback": null,
-    "scopes": [
-     0
-    ],
-    "type": "ComponentCommand"
-   },
-   {
-    "_application_id": null,
-    "auto_defer": "Missing",
-    "callback": {
-     "closure": [
-      "final_result_select"
-     ],
-     "name": "final_result_select"
-    },
-    "checks": [],
-    "cmd_id": {},
-    "contexts": [
-     "ContextType.GUILD",
-     "ContextType.BOT_DM",
-     "ContextType.PRIVATE_CHANNEL"
-    ],
-    "cooldown": "Missing",
-    "default_member_permissions": null,
-    "dm_permission": true,
-    "enabled": true,
-    "error_callback": null,
-    "extension": "FinalCommands",
-    "flags": 32,
-    "integration_types": [],
-    "max_concurrency": "Missing",
-    "name": "ComponentCallback::[re.compile('^finalresult\\\\|.+$')]",
-    "nsfw": false,
-    "pattern": "^finalresult\\|.+$",
     "post_run_callback": null,
     "pre_run_callback": null,
     "scopes": [
@@ -19714,6 +19746,102 @@
     "name": "ComponentCallback::[re.compile('^timestamp_choose\\\\|[0-9]{1,20}\\\\|[0-9]{1,20}$')]",
     "nsfw": false,
     "pattern": "^timestamp_choose\\|[0-9]{1,20}\\|[0-9]{1,20}$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "name": "pick_conversion_zone"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "TimestampCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^convert_times_pick\\\\|[0-9]{1,20}\\\\|[0-9]{1,20}$')]",
+    "nsfw": false,
+    "pattern": "^convert_times_pick\\|[0-9]{1,20}\\|[0-9]{1,20}$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "name": "post_conversion"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "TimestampCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^convert_times_post\\\\|[0-9]{1,20}\\\\|[0-9]{1,20}\\\\|[^|]{0,40}$')]",
+    "nsfw": false,
+    "pattern": "^convert_times_post\\|[0-9]{1,20}\\|[0-9]{1,20}\\|[^|]{0,40}$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "name": "use_conversion_zone"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "TimestampCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^convert_times_zone\\\\|[0-9]{1,20}\\\\|[0-9]{1,20}\\\\|[^|]{1,40}$')]",
+    "nsfw": false,
+    "pattern": "^convert_times_zone\\|[0-9]{1,20}\\|[0-9]{1,20}\\|[^|]{1,40}$",
     "post_run_callback": null,
     "pre_run_callback": null,
     "scopes": [
@@ -21531,6 +21659,39 @@
     "name": "ModalCallback::[re.compile('^timestamp_time\\\\|[0-9]{1,20}\\\\|[0-9]{1,20}\\\\|[0-9]{1,2}$')]",
     "nsfw": false,
     "pattern": "^timestamp_time\\|[0-9]{1,20}\\|[0-9]{1,20}\\|[0-9]{1,2}$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ModalCommand"
+   },
+   {
+    "_application_id": null,
+    "_just_ctx": false,
+    "auto_defer": "Missing",
+    "callback": {
+     "name": "enter_conversion_zone"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "TimestampCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ModalCallback::[re.compile('^convert_times_modal\\\\|[0-9]{1,20}\\\\|[0-9]{1,20}$')]",
+    "nsfw": false,
+    "pattern": "^convert_times_modal\\|[0-9]{1,20}\\|[0-9]{1,20}$",
     "post_run_callback": null,
     "pre_run_callback": null,
     "scopes": [
@@ -24591,6 +24752,19 @@
    },
    {
     "contexts": [
+     0
+    ],
+    "default_member_permissions": null,
+    "integration_types": [
+     0
+    ],
+    "name": "Convert Times",
+    "name_localizations": null,
+    "nsfw": false,
+    "type": 3
+   },
+   {
+    "contexts": [
      0,
      1,
      2
@@ -24624,13 +24798,13 @@
       "autocomplete": true,
       "channel_types": null,
       "choices": [],
-      "description": "Choose your country or time zone the first time",
+      "description": "Time zone, country, city, or UTC offset",
       "description_localizations": null,
       "max_length": 100,
       "max_value": null,
       "min_length": null,
       "min_value": null,
-      "name": "country",
+      "name": "timezone",
       "name_localizations": null,
       "required": false,
       "type": 3

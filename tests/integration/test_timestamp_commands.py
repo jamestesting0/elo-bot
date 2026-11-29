@@ -18,14 +18,14 @@ class TestTimestampCommands(TimestampMongoCase):
                          ipy.MessageFlags.EPHEMERAL)
         error = self.http.edit_interaction_message.await_args.args[0]["content"]
         self.assertTrue(error.startswith(str(ERROR_EMOJI)))
-        self.assertIn("`country`", error)
+        self.assertIn("`timezone`", error)
         self.http.execute_webhook.assert_not_awaited()
         self.assertIsNone(await TimestampPreference.get(9))
 
         autocomplete = self.context(ipy.AutocompleteContext, {"id": "42", "name": "timestamp", "options": [
-            {"name": "country", "type": 3, "value": "Germany", "focused": True},
+            {"name": "timezone", "type": 3, "value": "Germany", "focused": True},
         ]})
-        await self.cog.timestamp.autocomplete_callbacks["country"].func(self.cog, autocomplete)
+        await self.cog.timestamp.autocomplete_callbacks["timezone"].func(self.cog, autocomplete)
         choices = self.http.post_initial_response.await_args.args[0]["data"]["choices"]
         berlin = next(choice for choice in choices if "Berlin" in choice["name"])
 
@@ -46,31 +46,89 @@ class TestTimestampCommands(TimestampMongoCase):
         await self.slash("tomorrow at 19")
         self.assert_public_timestamp(timestamp(18, 3))
 
-    async def test_seven_upcoming_options_match_private_picker_and_only_post_once(self):
+    async def test_timezone_change_after_suggestion_posts_the_same_local_clock_time_in_the_new_offset(self):
+        await TimestampPreference(id=9, zone="Europe/Berlin").insert()
+        ctx = self.context(ipy.AutocompleteContext, {"id": "42", "name": "timestamp", "options": [
+            {"name": "when", "type": 3, "value": "Friday 11", "focused": True},
+        ]})
+        await self.cog.timestamp.autocomplete_callbacks["when"].func(self.cog, ctx)
+        choices = self.http.post_initial_response.await_args.args[0]["data"]["choices"]
+        self.assertEqual(choices[0]["name"], "Friday, 20 Nov 2026 · 11:00")
+
+        ctx = self.context(ipy.AutocompleteContext, {"id": "42", "name": "timestamp", "options": [
+            {"name": "when", "type": 3, "value": choices[0]["value"]},
+            {"name": "timezone", "type": 3, "value": "UTC+5:30", "focused": True},
+        ]})
+        await self.cog.timestamp.autocomplete_callbacks["timezone"].func(self.cog, ctx)
+        timezone, = self.http.post_initial_response.await_args.args[0]["data"]["choices"]
+        self.assertEqual(timezone["name"], "UTC+05:30")
+        await self.slash(choices[0]["value"], timezone["value"])
+
+        self.assert_public_timestamp(timestamp(20, 5, 30))
+        self.assertEqual((await TimestampPreference.get(9)).zone, "UTC+05:30")
+        self.http.execute_webhook.reset_mock()
+        await self.slash("this Friday at 11:00")
+        self.assert_public_timestamp(timestamp(20, 5, 30))
+
+    async def test_switch_to_repeated_clock_time_asks_which_offset_before_posting(self):
+        ctx = self.context(ipy.AutocompleteContext, {"id": "42", "name": "timestamp", "options": [
+            {"name": "when", "type": 3, "value": "2026-10-25 at 02:30", "focused": True},
+            {"name": "timezone", "type": 3, "value": "UTC"},
+        ]})
+        await self.cog.timestamp.autocomplete_callbacks["when"].func(self.cog, ctx)
+        choice, = self.http.post_initial_response.await_args.args[0]["data"]["choices"]
+        await self.slash(choice["value"], "Europe/Berlin")
+
+        menu = self.http.edit_interaction_message.await_args.args[0]["components"][0]["components"][0]
+        self.assertEqual([option["label"].split("(")[-1] for option in menu["options"]], ["UTC+02:00)", "UTC+01:00)"])
+        self.http.execute_webhook.assert_not_awaited()
+        await self.cog.choose_timestamp.callback.func(self.cog, self.choose(menu, 1))
+        expected = int(datetime(2026, 10, 25, 1, 30, tzinfo=UTC).timestamp())
+        self.assert_public_timestamp(f"<t:{expected}:F>")
+
+    async def test_bare_clock_offers_seven_dates_and_can_post_a_later_one(self):
         await TimestampPreference(id=9, zone="Europe/Berlin").insert()
         ctx = self.context(ipy.AutocompleteContext, {"id": "42", "name": "timestamp", "options": [
             {"name": "when", "type": 3, "value": "19", "focused": True},
         ]})
         await self.cog.timestamp.autocomplete_callbacks["when"].func(self.cog, ctx)
         choices = self.http.post_initial_response.await_args.args[0]["data"]["choices"]
-        self.assertEqual([option["value"].split("|")[1] for option in choices],
-                         [str(int(datetime(2026, 11, day, 18, tzinfo=UTC).timestamp())) for day in range(17, 24)])
+        self.assertEqual([option["name"] for option in choices], [
+            f"{weekday}, {day} Nov 2026 · 19:00"
+            for day, weekday in enumerate(("Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Monday"), 17)
+        ])
+        ctx = await self.slash(choices[-1]["value"])
+        self.assert_public_timestamp(timestamp(23, 18))
+        self.assertIsNone(await TimestampDraft.get(int(ctx.id)))
 
-        first = await self.slash("19")
+    async def test_unambiguous_clock_posts_without_a_second_picker(self):
+        await TimestampPreference(id=9, zone="Europe/Berlin").insert()
+        for phrase, zone, expected in (("19", None, timestamp(17, 18)),
+                                       ("Friday 11", "UTC", timestamp(20, 11))):
+            with self.subTest(phrase=phrase, timezone=zone):
+                self.http.execute_webhook.reset_mock()
+                ctx = await self.slash(phrase, zone)
+                self.assert_public_timestamp(expected)
+                self.assertIsNone(await TimestampDraft.get(int(ctx.id)))
+
+    async def test_ambiguous_period_can_still_be_chosen_after_restart_and_only_posts_once(self):
+        await TimestampPreference(id=9, zone="Europe/Berlin").insert()
+        first = await self.slash("next week at 19")
         menu = self.http.edit_interaction_message.await_args.args[0]["components"][0]["components"][0]
-        self.assertEqual([option["label"] for option in menu["options"]], [choice["name"] for choice in choices])
+        self.assertEqual(len(menu["options"]), 7)
+        self.assertIn("Sunday, 29 Nov 2026 · 19:00", menu["options"][6]["label"])
         self.http.execute_webhook.assert_not_awaited()
         restarted = TimestampCommands(ipy.Client())
         await restarted.choose_timestamp.callback.func(restarted, self.choose(menu, 6, user=10))
         self.http.execute_webhook.assert_not_awaited()
         await restarted.choose_timestamp.callback.func(restarted, self.choose(menu, 6))
-        self.assert_public_timestamp(timestamp(23, 18))
+        self.assert_public_timestamp(timestamp(29, 18))
         success = self.http.edit_interaction_message.await_args.args[0]
         self.assertTrue(success["content"].startswith(str(SUCCESS_EMOJI)))
         self.assertEqual(success["components"], [])
         self.assertIsNone(await TimestampDraft.get(int(first.id)))
         await restarted.choose_timestamp.callback.func(restarted, self.choose(menu, 6))
-        self.assert_public_timestamp(timestamp(23, 18))
+        self.assert_public_timestamp(timestamp(29, 18))
         self.assertEqual(await TimestampPost.owner_for_message(self.post_id), 9)
 
     async def test_discord_permission_failure_keeps_saved_zone_and_reports_failure_privately(self):
@@ -139,15 +197,15 @@ class TestTimestampCommands(TimestampMongoCase):
                 self.assertEqual(await TimestampPost.count(), 0)
                 self.http.delete_interaction_message.assert_not_awaited()
 
-    async def test_first_use_autocomplete_shows_setup_then_resolves_same_input_with_country(self):
+    async def test_first_use_autocomplete_shows_setup_then_resolves_same_input_with_timezone(self):
         when = {"name": "when", "type": 3, "value": "day 1", "focused": True}
-        for country in ([], [{"name": "country", "type": 3, "value": "Europe/Berlin"}]):
-            ctx = self.context(ipy.AutocompleteContext, {"id": "42", "name": "timestamp", "options": [when, *country]})
+        for timezone in ([], [{"name": "timezone", "type": 3, "value": "Europe/Berlin"}]):
+            ctx = self.context(ipy.AutocompleteContext, {"id": "42", "name": "timestamp", "options": [when, *timezone]})
             await self.cog.timestamp.autocomplete_callbacks["when"].func(self.cog, ctx)
             choices = self.http.post_initial_response.await_args.args[0]["data"]["choices"]
             self.assertEqual(len(choices), 1)
-            if not country:
-                self.assertIn("country", choices[0]["name"])
+            if not timezone:
+                self.assertIn("time zone", choices[0]["name"])
                 self.assertEqual(choices[0]["value"], "in 1 day")
             else:
                 self.assertIn("17 Nov", choices[0]["name"])
@@ -160,16 +218,16 @@ class TestTimestampCommands(TimestampMongoCase):
         error = self.http.edit_interaction_message.await_args.args[0]["content"]
         self.assertIn("`tomorrow at 19`", error)
 
-    async def test_clock_autocomplete_works_with_and_without_country_selected(self):
+    async def test_clock_autocomplete_works_with_and_without_timezone_selected(self):
         when = {"name": "when", "type": 3, "value": "18:00", "focused": True}
         ctx = self.context(ipy.AutocompleteContext, {"id": "42", "name": "timestamp", "options": [when]})
         await self.cog.timestamp.autocomplete_callbacks["when"].func(self.cog, ctx)
         choices = self.http.post_initial_response.await_args.args[0]["data"]["choices"]
-        self.assertIn("country", choices[0]["name"])
+        self.assertIn("time zone", choices[0]["name"])
         self.assertEqual(choices[0]["value"], "18:00")
 
-        country = {"name": "country", "type": 3, "value": "Europe/Berlin"}
-        ctx = self.context(ipy.AutocompleteContext, {"id": "42", "name": "timestamp", "options": [when, country]})
+        timezone = {"name": "timezone", "type": 3, "value": "Europe/Berlin"}
+        ctx = self.context(ipy.AutocompleteContext, {"id": "42", "name": "timestamp", "options": [when, timezone]})
         await self.cog.timestamp.autocomplete_callbacks["when"].func(self.cog, ctx)
         choices = self.http.post_initial_response.await_args.args[0]["data"]["choices"]
         self.assertEqual([item["value"].split("|")[1] for item in choices],
@@ -186,7 +244,7 @@ class TestTimestampCommands(TimestampMongoCase):
               patch("elo_bot.extensions.timestamp._AUTOCOMPLETE_LOOKUP_SECONDS", 0.001), fail_after(1)):
             await self.cog.timestamp.autocomplete_callbacks["when"].func(self.cog, ctx)
         choices = self.http.post_initial_response.await_args.args[0]["data"]["choices"]
-        self.assertIn("country", choices[0]["name"])
+        self.assertIn("time zone", choices[0]["name"])
         self.assertEqual(choices[0]["value"], "18:00")
 
     async def test_calendar_period_autocomplete_sends_the_exact_days_to_discord(self):
@@ -195,7 +253,7 @@ class TestTimestampCommands(TimestampMongoCase):
             with self.subTest(phrase=phrase):
                 ctx = self.context(ipy.AutocompleteContext, {"id": "42", "name": "timestamp", "options": [
                     {"name": "when", "type": 3, "value": phrase, "focused": True},
-                    {"name": "country", "type": 3, "value": "Europe/Berlin"},
+                    {"name": "timezone", "type": 3, "value": "Europe/Berlin"},
                 ]})
                 await self.cog.timestamp.autocomplete_callbacks["when"].func(self.cog, ctx)
                 choices = self.http.post_initial_response.await_args.args[0]["data"]["choices"]

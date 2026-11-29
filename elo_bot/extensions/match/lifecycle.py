@@ -33,9 +33,9 @@ from elo_bot.discord.embeds import embed_color, footer_image
 from elo_bot.db import Match, Participant, Player
 from elo_bot.discord.members import member_guild
 from elo_bot.discord.mentions import mention_user
-from elo_bot.features.base_store.match_adapters import clear_match_base_stores
 from elo_bot.extensions.match.groups import base
 from elo_bot.features.base_store.preparation import BASE_STORE_RESERVATION_LOCK
+from elo_bot.features.base_store.storage import BaseStoreReleaseConflict, BaseStoreReleaseDenied
 from elo_bot.core.finals import is_final_match
 from elo_bot.features.matches.cleanup import (
     delete_unreserved_match,
@@ -55,7 +55,10 @@ from elo_bot.features.matches.messages import (
     match_message_embeds,
 )
 from elo_bot.features.matches.recovery import repair_match_messages
-from elo_bot.features.matches.resources import append_helper_task, free_match_clans, remove_helper_task
+from elo_bot.features.matches.resources import append_helper_task
+from elo_bot.features.matches.thread_cleanup import (
+    finish_deleted_thread, prepare_deleted_thread_locked, reconcile_deleted_thread, resume_deleted_thread_effects,
+)
 from elo_bot.features.matches.thread_messages import (
     ThreadMessageBindingError,
 )
@@ -341,13 +344,8 @@ class MatchLifecycleCommands:
                         )
                         return
                     await ctx.channel.delete(reason=f"Deleted by: {ctx.author} ({ctx.author.id})")
-                    if match and not await delete_unreserved_match(match):
-                        logging.warning("Match %s changed before deleted-thread cleanup could finish", match.token)
-                        return
-                if match:
-                    await free_match_clans(match)
-                    for participant in match.participants:
-                        await remove_helper_task(match.thread, participant.user_id)
+                    effects = await prepare_deleted_thread_locked(self.bot, str(match.thread)) if match else None
+                await finish_deleted_thread(effects)
 
         if res.custom_id == "cancel":
             await res.edit_origin(components=ipy.utils.misc_utils.disable_components(button_actionrow))
@@ -614,15 +612,8 @@ class MatchLifecycleCommands:
                             if match and (has_pending_match_operation(match) or has_reserved_match_slots(match)):
                                 continue
                             await thread.delete()
-                            if match and not await delete_unreserved_match(match):
-                                logging.warning(
-                                    "Match %s changed before expired-thread cleanup could finish", match.token
-                                )
-                                continue
-                        if match:
-                            await free_match_clans(match)
-                            for participant in match.participants:
-                                await remove_helper_task(match.thread, participant.user_id)
+                            effects = await prepare_deleted_thread_locked(self.bot, str(match.thread)) if match else None
+                        await finish_deleted_thread(effects)
             except ipy.errors.HTTPException:
                 logging.exception("Unable to delete inactive thread %s", thread.id)
 
@@ -749,9 +740,11 @@ class MatchLifecycleCommands:
                 except (ipy.errors.HTTPException, PyMongoError, ResultOperationConflict):
                     logging.exception("Unable to retry result publication for match %s", match.token)
             await repair_match_messages(self.bot)
+            await resume_deleted_thread_effects()
 
     @ipy.Task.create(ipy.IntervalTrigger(hours=6))
     async def match_data_clean_up(self):
+        await resume_deleted_thread_effects()
         matches = await Match.find().to_list()
 
         for match in matches:
@@ -767,15 +760,10 @@ class MatchLifecycleCommands:
                 continue
             else:
                 continue
-            async with BASE_STORE_RESERVATION_LOCK:
-                match = await Match.find_one({"_id": match.id, "thread": match.thread})
-                if not match:
-                    continue
-                await clear_match_base_stores(match, reset_stored_flags=True, bot=self.bot, reason="thread_deleted")
-                if not await delete_unreserved_match(match):
-                    logging.warning("Match %s changed before missing-thread cleanup could finish", match.token)
-                    continue
-                await free_match_clans(match)
+            try:
+                await reconcile_deleted_thread(self.bot, str(match.thread))
+            except (BaseStoreReleaseConflict, BaseStoreReleaseDenied):
+                logging.exception("Deleted match %s's base slot release remains pending", match.token)
 
     @ipy.listen(ipy.events.MessageCreate)
     async def on_message_create(self, event: ipy.events.MessageCreate):

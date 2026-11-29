@@ -312,7 +312,7 @@ class TestFinalPublication(FinalScenarioCase):
         self.channel.id = FINAL_CHANNEL
         thread = MagicMock(spec=ipy.ThreadChannel, id=777, edit=AsyncMock())
         thread.name = "🔵 QF1 · discord1 vs. discord8"
-        self.bot.fetch_channel.side_effect = lambda channel_id: thread if channel_id == 777 else self.channel
+        self.bot.fetch_channel.side_effect = lambda channel_id, **_: thread if channel_id == 777 else self.channel
         self.bot.fetch_user = AsyncMock(side_effect=lambda user: ipy.User(
             id=user, client=self.bot, username=f"discord{user}", avatar=None))
         self.bot.ext = {}

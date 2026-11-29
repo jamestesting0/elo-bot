@@ -122,7 +122,7 @@ class LiveBaseFixture:
         self.writes.append((deepcopy(query), deepcopy(operation)))
         if not self.matches(query):
             return SimpleNamespace(matched_count=0)
-        for key, value in operation["$set"].items():
+        for key, value in operation.get("$set", {}).items():
             parent = self.document
             parts = key.split(".")
             for part in parts[:-1]:
@@ -131,6 +131,12 @@ class LiveBaseFixture:
                 parent[int(parts[-1])] = deepcopy(value)
             else:
                 parent[parts[-1]] = deepcopy(value)
+        for key in operation.get("$unset", {}):
+            *path, field = key.split(".")
+            parent = self.document
+            for part in path:
+                parent = parent[part]
+            parent.pop(field, None)
         return SimpleNamespace(matched_count=1)
 
     async def slots(self, clan_tag=None, **kwargs):

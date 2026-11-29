@@ -2,10 +2,14 @@ import unittest
 from copy import deepcopy
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from pymongo.errors import AutoReconnect
+
 import interactions as ipy
 
 from elo_bot.features.base_store import storage
 from elo_bot.features.base_store import repository
+from elo_bot.features.matches import thread_cleanup
+from elo_bot.extensions.match import lifecycle
 from elo_bot.db import BaseStore
 from elo_bot.db.result_models import MatchResultOperation
 from tests import _match_cleanup_fixture as fixtures
@@ -88,6 +92,40 @@ class TestDeletedThreadRelease(unittest.IsolatedAsyncioTestCase):
         self.case.bot.http.get_channel.assert_awaited_once_with(42)
         self.assert_released()
         self.assertIsNone(self.case.persisted)
+
+    async def test_remote_ledger_failure_never_blocks_confirmed_slot_release(self) -> None:
+        async def fail_outside_lock(_thread_id):
+            self.assertFalse(thread_cleanup.BASE_STORE_RESERVATION_LOCK.locked())
+            raise AutoReconnect("ledger unavailable")
+
+        with (
+            patch.object(thread_cleanup, "is_final_match", return_value=True),
+            patch.object(thread_cleanup, "close_runs_for_thread",
+                         new=AsyncMock(side_effect=fail_outside_lock)) as close,
+            self.assertLogs(level="ERROR"),
+        ):
+            await self.event()
+
+        self.assert_released()
+        self.assertIsNone(self.case.persisted)
+        self.assertIn(self.case.match.id, self.case.journal)
+        close.assert_awaited_once_with("42")
+        self.case.free.assert_not_awaited()
+
+    async def test_slot_conflict_only_delays_the_affected_thread_in_sweep(self) -> None:
+        failed = MagicMock(thread="42", token="FIRST")
+        recovered = MagicMock(thread="43", token="SECOND")
+        with (
+            patch.object(lifecycle.Match, "find", return_value=MagicMock(
+                to_list=AsyncMock(return_value=[failed, recovered]),
+            )),
+            patch.object(lifecycle, "reconcile_deleted_thread", new=AsyncMock(side_effect=[
+                storage.BaseStoreReleaseConflict("FIRST", 0), None,
+            ])) as reconcile,
+            self.assertLogs(level="ERROR"),
+        ):
+            await self.case.match_cog.match_data_clean_up.callback.func(self.case.match_cog)
+        self.assertEqual([call.args[1] for call in reconcile.await_args_list], ["42", "43"])
 
     async def test_cache_miss_does_not_release_an_existing_thread(self) -> None:
         self.case.bot.http.get_channel.side_effect = None

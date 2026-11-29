@@ -18,7 +18,7 @@ class TestResultReservationRelease(unittest.IsolatedAsyncioTestCase):
         self.runtime.match["participants"][0].update(base_store=deepcopy(self.store), opponent_bases_stored=True)
         self.release_fails = False
         self.release_proofs = []
-        self.release = self.enterContext(patch_sites(('elo_bot.extensions.match.lifecycle.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new=AsyncMock(
+        self.release = self.enterContext(patch_sites(('elo_bot.features.matches.thread_cleanup.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new=AsyncMock(
             side_effect=self.release_store)))
         self.ctx = MagicMock(custom_id="resubmit_modal|TOKEN", defer=AsyncMock(), send=AsyncMock(), message=None,
                              guild=self.runtime.state.bot.fetch_guild.return_value)

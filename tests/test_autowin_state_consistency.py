@@ -136,7 +136,7 @@ class TestAutowinStateConsistency(AutowinStateMixin, unittest.IsolatedAsyncioTes
         self.rows[Match][0]["participants"][0].update(base_store=store.model_dump(), opponent_bases_stored=True)
         ctx = self.context()
         # When
-        with patch_sites(('elo_bot.extensions.match.lifecycle.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new=AsyncMock()) as clear_stores, \
+        with patch_sites(('elo_bot.features.matches.thread_cleanup.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new=AsyncMock()) as clear_stores, \
                 patch.object(match_base_store_module.base_store_publication, "mark_store_reserved", new=AsyncMock(return_value=True)):
             await self.invoke(ctx)
         # Then: ratings complete while the slot stays reserved and the public response explains why.
@@ -155,7 +155,7 @@ class TestAutowinStateConsistency(AutowinStateMixin, unittest.IsolatedAsyncioTes
         self.rows[Match][0]["participants"][0]["opponent_bases_stored"] = True
         ctx = self.context()
         # When
-        with patch_sites(('elo_bot.extensions.match.lifecycle.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new=AsyncMock()) as clear_stores:
+        with patch_sites(('elo_bot.features.matches.thread_cleanup.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new=AsyncMock()) as clear_stores:
             await self.invoke(ctx)
         # Then
         clear_stores.assert_not_awaited()

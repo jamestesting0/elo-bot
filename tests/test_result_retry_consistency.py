@@ -251,7 +251,7 @@ class TestResultRetryConsistency(ResultRetryStateMixin, unittest.IsolatedAsyncio
         # Given: starting the match consumed the store and retained its stored flag.
         self.match["participants"][0]["opponent_bases_stored"] = True
         # When
-        with patch_sites(('elo_bot.extensions.match.lifecycle.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new=storage.clear_match_base_stores), \
+        with patch_sites(('elo_bot.features.matches.thread_cleanup.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new=storage.clear_match_base_stores), \
                 patch.object(storage, "sync_base_store_slots", new=AsyncMock()):
             await self.cog._finalize_match_results_locked("TOKEN", RESULTS)
         # Then: durable result completion permits releasing the consumed marker.

@@ -13,11 +13,13 @@ from elo_bot.extensions.thread import ThreadCommands
 from elo_bot.config.ids import FINAL_CHANNEL, LVL1_ROLES, MATCH_CHANNEL, STAFF_ROLE
 from elo_bot.db import BaseStore, Participant
 from tests._patch_sites import patch_sites
+from tests._thread_cleanup_fakes import stub_thread_cleanup_journal
 import elo_bot.features.matches.lifecycle as lifecycle_module
 
 
 class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        stub_thread_cleanup_journal(self)
         self.bot = MagicMock()
         self.bot.ext = {}
         self.cog = ThreadCommands(self.bot)
@@ -211,10 +213,10 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
                 await self.cog.thread_delete.callback.func(self.cog, ctx)
                 self.assertEqual(self.bot.wait_for_component.await_count, int(offered))
 
-    @patch("elo_bot.extensions.thread.remove_helper_task", new_callable=AsyncMock)
-    @patch("elo_bot.features.base_store.storage.clear_match_base_stores", new_callable=AsyncMock)
-    @patch("elo_bot.extensions.thread.free_match_clans", new_callable=AsyncMock)
-    @patch("elo_bot.extensions.thread.Match")
+    @patch("elo_bot.features.matches.thread_cleanup.remove_helper_task", new_callable=AsyncMock)
+    @patch("elo_bot.features.matches.thread_cleanup.clear_match_base_stores", new_callable=AsyncMock)
+    @patch("elo_bot.features.matches.thread_cleanup.free_clan", new_callable=AsyncMock)
+    @patch_sites(("elo_bot.extensions.thread.Match", "elo_bot.features.matches.thread_cleanup.Match"))
     async def test_thread_delete_cleans_up_an_unreserved_match_without_releasing_slots(
             self, mock_match, mock_free_match_clans, mock_clear_base_stores, mock_remove_helper_task):
         ctx = MagicMock(spec=ipy.SlashContext)
@@ -234,6 +236,8 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
 
         match = MagicMock(token_districts={}, token_protections={}, token_challenge_use=None, token="TOKEN", thread="987", result_operation=None, autowin_winner_id=None,
                           participants=[Participant(user_id="123"), Participant(user_id="456")])
+        match.host_clans = ["#CLAN", None]
+        match.final_result_operation = match.result_operation = match.autowin_winner_id = None
         match.delete = AsyncMock()
         collection = match.get_pymongo_collection.return_value
         collection.delete_one = AsyncMock(return_value=MagicMock(deleted_count=1))
@@ -246,16 +250,16 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
         ctx.edit.assert_awaited_once()
         self.assertIs(ctx.edit.await_args.args[0], prompt)
         res.defer.assert_awaited_once_with(ephemeral=True)
-        mock_free_match_clans.assert_awaited_once_with(match)
+        mock_free_match_clans.assert_awaited_once_with("#CLAN", expected_thread="987")
         match.delete.assert_not_awaited()
         collection.delete_one.assert_awaited_once()
         ctx.channel.delete.assert_awaited_once()
         self.assertEqual(mock_remove_helper_task.await_count, 2)
 
-    @patch("elo_bot.extensions.thread.remove_helper_task", new_callable=AsyncMock)
-    @patch("elo_bot.extensions.thread.free_match_clans", new_callable=AsyncMock)
-    @patch("elo_bot.extensions.thread.clear_match_base_stores", new_callable=AsyncMock)
-    @patch("elo_bot.extensions.thread.Match")
+    @patch("elo_bot.features.matches.thread_cleanup.remove_helper_task", new_callable=AsyncMock)
+    @patch("elo_bot.features.matches.thread_cleanup.free_clan", new_callable=AsyncMock)
+    @patch("elo_bot.features.matches.thread_cleanup.clear_match_base_stores", new_callable=AsyncMock)
+    @patch("elo_bot.features.matches.thread_cleanup.Match")
     async def test_on_thread_delete_releases_reservations_before_cleanup(
             self, mock_match, mock_clear_base_stores, mock_free_match_clans, _mock_remove_helper_task):
         thread = MagicMock()
@@ -270,6 +274,8 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
         store = BaseStore(clan_tag="#CLAN", slot="Slot 1", reservation_id="held")
         match.participants = [Participant(user_id="123", base_store=store, opponent_bases_stored=True),
                               Participant(user_id="456")]
+        match.host_clans = ["#CLAN", None]
+        match.final_result_operation = match.result_operation = match.autowin_winner_id = None
         match.delete = AsyncMock()
         collection = match.get_pymongo_collection.return_value
         collection.delete_one = AsyncMock(return_value=MagicMock(deleted_count=1))
@@ -286,17 +292,17 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
         mock_clear_base_stores.assert_awaited_once_with(
             match, reset_stored_flags=True, bot=self.bot, reason="thread_deleted",
         )
-        mock_free_match_clans.assert_awaited_once_with(match)
+        mock_free_match_clans.assert_awaited_once_with("#CLAN", expected_thread="987")
         match.delete.assert_not_awaited()
         collection.delete_one.assert_awaited_once()
         self.assertEqual(_mock_remove_helper_task.await_count, 2)
         self.assertIsNone(match.participants[0].base_store)
         self.assertFalse(match.participants[0].opponent_bases_stored)
 
-    @patch("elo_bot.extensions.thread.remove_helper_task", new_callable=AsyncMock)
-    @patch("elo_bot.extensions.thread.free_match_clans", new_callable=AsyncMock)
-    @patch("elo_bot.extensions.thread.clear_match_base_stores", new_callable=AsyncMock)
-    @patch("elo_bot.extensions.thread.Match")
+    @patch("elo_bot.features.matches.thread_cleanup.remove_helper_task", new_callable=AsyncMock)
+    @patch("elo_bot.features.matches.thread_cleanup.free_clan", new_callable=AsyncMock)
+    @patch("elo_bot.features.matches.thread_cleanup.clear_match_base_stores", new_callable=AsyncMock)
+    @patch("elo_bot.features.matches.thread_cleanup.Match")
     async def test_on_thread_delete_accepts_uncached_thread_id(
             self, mock_match, mock_clear_base_stores, mock_free_match_clans, _mock_remove_helper_task):
         event = MagicMock(thread="987")
@@ -305,6 +311,8 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
             thread="987",
             participants=[Participant(user_id="123"), Participant(user_id="456")],
         )
+        match.host_clans = ["#CLAN", None]
+        match.final_result_operation = match.result_operation = match.autowin_winner_id = None
         match.delete = AsyncMock()
         collection = match.get_pymongo_collection.return_value
         collection.delete_one = AsyncMock(return_value=MagicMock(deleted_count=1))
@@ -313,10 +321,8 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
         await self.cog.on_thread_delete.callback(self.cog, event)
 
         mock_match.find_one.assert_awaited_once()
-        mock_clear_base_stores.assert_awaited_once_with(
-            match, reset_stored_flags=True, bot=self.bot, reason="thread_deleted",
-        )
-        mock_free_match_clans.assert_awaited_once_with(match)
+        mock_clear_base_stores.assert_not_awaited()
+        mock_free_match_clans.assert_awaited_once_with("#CLAN", expected_thread="987")
         collection.delete_one.assert_awaited_once()
         self.assertEqual(_mock_remove_helper_task.await_count, 2)
 

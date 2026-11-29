@@ -1,4 +1,3 @@
-import logging
 import re
 
 import interactions as ipy
@@ -8,6 +7,7 @@ from pymongo.errors import PyMongoError
 from elo_bot.config.emojis import CROSS_EMOJI, IMPORTANT_EMOJI, SUCCESS_EMOJI, TICK_EMOJI
 from elo_bot.config.ids import LVL1_ROLES
 from elo_bot.config.presentation import FOOTER_TEXT
+from elo_bot.discord.channels import fetch_existing_channel
 from elo_bot.discord.embeds import footer_image
 from elo_bot.core.finals import FinalError
 from elo_bot.db import EloFinal, Match
@@ -18,6 +18,7 @@ from elo_bot.extensions.final.checks import final_action
 from elo_bot.features.finals import lifecycle
 from elo_bot.features.finals.dashboard import FINAL_CHANGED, available_actions
 from elo_bot.features.finals.embeds import final_embed
+from elo_bot.features.finals.thread_archival import archive_final_threads
 from elo_bot.features.tokens.awards import recover_awards
 
 
@@ -28,27 +29,8 @@ class Confirmations:
         for source in sources:
             if source.thread in threads:
                 continue
-            try:
-                threads[source.thread] = await self.bot.fetch_channel(int(source.thread))
-            except ipy.errors.NotFound:
-                continue
-        return list(threads.values())
-
-    async def _archive_threads(self, threads, cleanup_at: int) -> str:
-        """Archive and lock the threads; returns the note for the end or cancel reply."""
-        failed = 0
-        for thread in threads:
-            try:
-                await thread.edit(archived=True, locked=True)
-            except ipy.errors.HTTPException:
-                logging.exception("Could not archive Final thread %s", thread.id)
-                failed += 1
-        if not threads:
-            return ""
-        note = f" Match threads are archived and will be deleted <t:{cleanup_at}:R>."
-        if failed:
-            note += f" {IMPORTANT_EMOJI} {failed} could not be archived."
-        return note
+            threads[source.thread] = await fetch_existing_channel(self.bot, int(source.thread))
+        return [thread for thread in threads.values() if thread is not None]
 
     async def _confirm_final_action(self, ctx, edition, action, *, reason="", edit=False):
         owner = str(ctx.author.id)
@@ -110,16 +92,23 @@ class Confirmations:
         except (FinalError, PyMongoError) as error:
             pending = [str(error)]
         current = await lifecycle.reload_final(edition)
-        threads = await self._open_final_threads(current)
-        archive_note = await self._archive_threads(threads, current.thread_cleanup_at)
+        archival = await archive_final_threads(self.bot, current, report_existing=True)
+        archive_note = ""
+        if archival.pending:
+            noun = "thread" if archival.pending == 1 else "threads"
+            archive_note = (f" {IMPORTANT_EMOJI} Archiving {archival.pending} match {noun} is pending and retries automatically. "
+                            f"Match threads are due for deletion <t:{current.thread_cleanup_at}:R>.")
+        elif archival.threads:
+            archive_note = f" Match threads are archived and will be deleted <t:{current.thread_cleanup_at}:R>."
         controls = []
         if action == "cancel":
             count = await FinalBettingMarket.find({"final_id": final_id, "state": "REFUNDED"}).count()
             content = (f"{IMPORTANT_EMOJI} Cancellation saved. Refunds are still being paid and retry automatically."
                        if current.state != "CANCELLED" else
                        f"{SUCCESS_EMOJI} Final cancelled. {count} {'market' if count == 1 else 'markets'} refunded.")
-            if threads:
-                controls = [ipy.Button(label=f"Delete {len(threads)} Match {'Thread' if len(threads) == 1 else 'Threads'}", emoji=CROSS_EMOJI,
+            if archival.threads:
+                noun = "Thread" if archival.threads == 1 else "Threads"
+                controls = [ipy.Button(label=f"Delete {archival.threads} Match {noun}", emoji=CROSS_EMOJI,
                     style=ipy.ButtonStyle.DANGER, custom_id=f"finalthreads|{final_id}|{owner}")]
         content += archive_note
         if pending and (action == "end" or current.state == "CANCELLED"):

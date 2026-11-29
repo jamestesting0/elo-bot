@@ -260,6 +260,9 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
   ownership and the current match before saving. A played preview also has an Edit a score select (one option
   per player and district) that opens a one-score modal and redraws the preview; only its owner can edit.
   The result form prefills saved scores and shows editable `0.00` values for missing scores.
+- The base submission outcome sent to the submitter (DM, or the command channel when DMs are closed) ends with a
+  **Review ID** field holding the review message ID in inline code. Delivery retries use it to find a notice whose
+  send was unconfirmed instead of sending a second one. Retries stop 24 hours after the decision.
 
 Check layouts at desktop and narrow widths: wrapping, readable numbers, action labels and disabled states.
 Preserve the bot's existing styling rather than adding decorative headings, icons or controls to fill space.
@@ -352,8 +355,9 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   by their current Elo. A pairing whose round started keeps its thread: it is renamed, its opening message mentions
   the replacement, they join it (pinged once) and the leaving player is removed. Bets on the old pairing are refunded
   and a new market opens. Stored bases must be undone first. Started matches use `/final match forfeit`.
-- Ending or cancelling a Final archives and locks its match threads; the reply states when they are deleted,
-  7 days later, by the recovery task. `/thread delete` removes one sooner once the Final is no longer running.
+- Ending or cancelling a Final archives and locks its match threads. If Discord cannot confirm the archive,
+  the reply reports it as pending and the recovery task retries it. Threads are due for deletion 7 days after
+  closing the Final. `/thread delete` removes one sooner once the Final is no longer running.
 - Bets show `**Won:** `x/y` → `%`` and `**Profit:** +1,250 🪙 · `+41.67%``, counting settled bets only: per Final
   on the Final profile, overall on `/tokens balance` (Available, Debt when owed, Bets, Open Bets while in play) and
   on the Betting leaderboard (ranked by profit). `/tokens history` labels are inline code (`` `Bet switched` ``).

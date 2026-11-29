@@ -29,10 +29,17 @@ class TestFinalConfirmations(FinalUICase):
         await source.set({"thread": "777", "participants.0.base_store": store.model_dump(),
                           "participants.0.opponent_bases_stored": True})
         await bind_thread(self.final, source, "777")
-        thread = MagicMock(id=777, delete=AsyncMock(), edit=AsyncMock())
+        thread = MagicMock(spec=ipy.GuildPrivateThread, id=777, owner_id=self.bot.user.id,
+                           parent_id=self.final.channel_id, archived=False, locked=False, delete=AsyncMock())
+
+        async def lock_thread(*, archived, locked):
+            thread.archived, thread.locked = archived, locked
+            return thread
+
+        thread.edit = AsyncMock(side_effect=lock_thread)
         fetch_public = self.bot.fetch_channel.side_effect
 
-        async def channel(channel_id):
+        async def channel(channel_id, *, force=False):
             return thread if channel_id == 777 else self.channel
 
         self.bot.fetch_channel.side_effect = channel
@@ -78,10 +85,10 @@ class TestFinalConfirmations(FinalUICase):
             await Match.get_pymongo_collection().update_one({"_id": match.id}, {"$set": {
                 "participants.0.base_store": None, "participants.0.opponent_bases_stored": False}})
 
-        with patch("elo_bot.extensions.thread.clear_match_base_stores", new=AsyncMock(side_effect=release)), patch(
-                "elo_bot.extensions.thread.close_runs_for_thread", new=AsyncMock()), patch(
-                "elo_bot.extensions.thread.free_match_clans", new=AsyncMock()), patch(
-                "elo_bot.extensions.thread.remove_helper_task", new=AsyncMock()):
+        with patch("elo_bot.features.matches.thread_cleanup.clear_match_base_stores", new=AsyncMock(side_effect=release)), patch(
+                "elo_bot.features.matches.thread_cleanup.close_runs_for_thread", new=AsyncMock(return_value=True)), patch(
+                "elo_bot.features.matches.thread_cleanup.free_clan", new=AsyncMock()), patch(
+                "elo_bot.features.matches.thread_cleanup.remove_helper_task", new=AsyncMock()):
             await listener.on_thread_delete.callback(listener, ipy.events.ThreadDelete(thread=thread))
         self.assertIsNone(await Match.get(source.id))
         self.bot.fetch_channel.side_effect = fetch_public

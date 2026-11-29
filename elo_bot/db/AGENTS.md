@@ -16,3 +16,9 @@ persisted API: `tests/snapshots/persistence_contract.json` pins them, and changi
 - This package imports only `elo_bot.core` and `elo_bot.config`. Types embedded in documents live here
   (`fingerprint_types.py`), not in a feature package.
 - No import-time network or database calls; never bypass a model with an ad-hoc collection name or unindexed query.
+
+Base-submission review delivery uses optional `resolution_delivery` milestones on the pending row.
+New decisions record them before Discord writes. Older terminal rows without milestones are not
+automatically resent; old unresolved acceptance claims start tracking on completion. The change is
+additive and requires no backfill. Keep the original outcome separate from the notice and edit receipts.
+`retry_until` ends background delivery retries 24 hours after the decision; the decision itself is kept.

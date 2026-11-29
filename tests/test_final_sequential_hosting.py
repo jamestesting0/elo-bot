@@ -842,6 +842,42 @@ class TestLifecycle(unittest.IsolatedAsyncioTestCase):
         store.assert_not_awaited()
         finish.assert_not_awaited()
 
+    async def test_thread_deletion_discards_lost_create_ack_without_contacting_helper(self) -> None:
+        # Nobody can adopt the job once its thread is gone; leaving the run open would block its clan forever.
+        self.document.update(state="UNCERTAIN", job_id=None)
+        query = MagicMock(to_list=AsyncMock(return_value=[as_run(self.document)]))
+        with (
+            patch.object(HelperSequentialRun, "find", return_value=query),
+            patch.object(service, "helper_client") as client,
+            self.assertLogs(level="WARNING"),
+        ):
+            self.assertTrue(await service.close_runs_for_thread("55"))
+        self.assertFalse(self.document["open"])
+        self.assertIn("Helper may still be hosting", self.document["close_reason"])
+        client.assert_not_called()
+
+    async def test_thread_deletion_retries_remote_job_and_respects_close_cas(self) -> None:
+        self.document.update(state="ACTIVE", job_id=JOB_ID)
+        query = MagicMock(to_list=AsyncMock(return_value=[as_run(self.document)]))
+        running = HelperSequentialJob.model_validate({
+            "id": JOB_ID, "type": "host_sequential_live_match", "status": "running", "created_at": 1,
+            "started_at": 2, "finished_at": None, "error": None, "result": None,
+        })
+        cancelled = running.model_copy(update={"status": "cancelled", "finished_at": 3})
+        helper = MagicMock(cancel=AsyncMock(), read=AsyncMock(side_effect=[running, running, cancelled, cancelled]))
+        with (
+            patch.object(HelperSequentialRun, "find", return_value=query),
+            patch.object(service, "helper_client", return_value=helper),
+        ):
+            self.assertFalse(await service.close_runs_for_thread("55"))
+            self.assertTrue(self.document["open"])
+            with patch.object(service, "close_run", new=AsyncMock(return_value=False)):
+                self.assertFalse(await service.close_runs_for_thread("55"))
+            self.assertTrue(self.document["open"])
+            self.assertTrue(await service.close_runs_for_thread("55"))
+        self.assertFalse(self.document["open"])
+        helper.cancel.assert_awaited_once()
+
     async def test_stale_run_stays_open_while_helper_is_still_hosting(self) -> None:
         running = HelperSequentialJob.model_validate({
             "id": JOB_ID, "type": "host_sequential_live_match", "status": "running", "created_at": 1,

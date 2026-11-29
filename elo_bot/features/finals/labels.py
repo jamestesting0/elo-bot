@@ -1,14 +1,49 @@
 from collections.abc import Iterable, Sequence
-from typing import assert_never
+from dataclasses import dataclass
+from typing import Literal, assert_never
 
 import interactions as ipy
 from beanie import PydanticObjectId
 
-from elo_bot.config.emojis import LOSS_EMOJI, WIN_EMOJI
+from elo_bot.config.emojis import LIVE_EMOJI, LOSS_EMOJI, WIN_EMOJI
 from elo_bot.core.finals import ROUND_NODES, PredictionState, is_final_match
 from elo_bot.db import EloFinal, EloFinalMatch, Match
 from elo_bot.db.token_models import FinalBettingMarket
 from elo_bot.discord.mentions import fetch_members, mention_user
+from elo_bot.features.matches.timing import final_hosting_format_is_set, hosting_started
+
+
+@dataclass(frozen=True, slots=True)
+class PairingActivity:
+    """Undecided pairings whose current match is live now or was set up as war-style."""
+    live: frozenset[str] = frozenset()
+    war: frozenset[str] = frozenset()
+
+
+NO_ACTIVITY = PairingActivity()
+
+
+def match_mode(match: Match) -> Literal["live", "war"] | None:
+    """A war-style match, a live match being played now, or neither; an aborted live match is no longer live."""
+    if match.final_superseded or match.final_result_id:
+        return None
+    if match.is_war and final_hosting_format_is_set(match):
+        return "war"
+    if not match.is_war and match.final_started_times[0] is not None and hosting_started(match):
+        return "live"
+    return None
+
+
+async def pairing_activity(final: EloFinal) -> PairingActivity:
+    # A war schedule is kept on the pairing, so it still reads War-style once its match is replaced or cancelled.
+    modes = {"live": set(), "war": {node.id for node in final.nodes.values() if node.scheduled_is_war and not node.result_id}}
+    nodes = {node.match_id: node.id for node in final.nodes.values() if node.match_id and not node.result_id}
+    if not nodes:
+        return PairingActivity(war=frozenset(modes["war"]))
+    for match in await Match.find({"_id": {"$in": list(nodes)}}).to_list():
+        if mode := match_mode(match):
+            modes[mode].add(nodes[match.id])
+    return PairingActivity(frozenset(modes["live"]), frozenset(modes["war"]))
 
 
 def final_nickname(final: EloFinal, user_id: str) -> str | None:
@@ -65,18 +100,22 @@ def prediction_label(state: PredictionState) -> str:
             assert_never(unreachable)
 
 
-def match_status(node: EloFinalMatch) -> str:
+def match_status(node: EloFinalMatch, activity: PairingActivity = NO_ACTIVITY) -> str:
+    if node.id in activity.war:
+        return "War-style"
     match node.state:
-        case "WAITING" | "DECIDED" | "BYE":
+        case "WAITING" | "BYE":
             return ""
-        case "READY":
+        case "DECIDED":
+            return "Ended"
+        case "READY" | "PLAYING":
+            if node.id in activity.live:
+                return f"{LIVE_EMOJI} Live"
             times = [time for time in node.scheduled_times if time is not None]
             if times:
                 return " / ".join(ipy.Timestamp.fromtimestamp(time).format(ipy.TimestampStyles.LongDateTime)
                                   for time in dict.fromkeys(times))
             return "Not scheduled" if node.thread_id else "Not started"
-        case "PLAYING":
-            return "Live"
         case "NEEDS_MANAGER":
             return "Awaiting a manager decision"
         case unreachable:
@@ -104,12 +143,14 @@ def matchup(contestants: Sequence[str | None], winner: str | None,
     return " vs. ".join(players)
 
 
-def match_line(node: EloFinalMatch, names: dict[str, str]) -> str:
+def match_line(node: EloFinalMatch, names: dict[str, str], activity: PairingActivity = NO_ACTIVITY, *,
+               cancelled: bool = False) -> str:
+    """A cancelled Final shows only decided results; its unplayed pairings have no time or live status."""
     if node.bye:
         user = next(user for user in node.contestants if user is not None)
         return f"`{node.id}` {names.get(user, mention_user(None, user))} · bye"
     players = "TBD" if not any(node.contestants) else matchup(node.contestants, node.winner, names)
-    status = match_status(node)
+    status = "" if cancelled and not node.winner else match_status(node, activity)
     if node.outcome == "Forfeit":
         status = "Forfeit"
     return f"`{node.id}` {players}" + (f" · {status}" if status else "")

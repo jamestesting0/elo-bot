@@ -9,11 +9,11 @@ from PIL import Image
 from tests.integration._final_fixture import FinalScenarioCase
 from elo_bot.features.finals.head_to_head import render_head_to_head
 from elo_bot.features.finals.lifecycle import confirm_bracket, final_for_view, reset_bracket, set_nickname
-from elo_bot.features.finals.matches import bind_thread
+from elo_bot.features.finals.matches import bind_thread, end_match_announcement
 from elo_bot.features.finals.publication import bracket_signature, publish_bracket
 from elo_bot.core.finals import FinalError
 from elo_bot.config.ids import FINAL_CHANNEL, FINAL_NOTIFICATION_ROLE, LVL1_ROLES
-from elo_bot.config.presentation import GREEN_COLOR
+from elo_bot.config.presentation import GREEN_COLOR, RED_COLOR
 from elo_bot.discord.embeds import embed_color, v2_footer_text
 from elo_bot.db import EloFinal, Match
 from elo_bot.extensions.final import FinalCommands
@@ -22,6 +22,7 @@ from elo_bot.features.tokens.round_betting import publish_betting_round
 from elo_bot.features.finals.recovery import recover_final
 from elo_bot.features.finals.replacement import replace_entrant
 from elo_bot.features.finals.result_publication import publish_result
+from elo_bot.features.hosting.start_ui import spectate_button
 from elo_bot.features.matches.publication_state import restore_match_publication
 from elo_bot.features.finals.predictions import PredictionAction, begin_prediction, change_prediction_state, apply_prediction_action
 from elo_bot.db.final_models import FinalPrediction
@@ -64,9 +65,9 @@ class TestFinalPublication(FinalScenarioCase):
         self.bot.user.id = 42
         self.message.author.id = 42
 
-    async def save_result(self):
+    async def save_result(self, announcement: str | None = None):
         source = await self.scheduled_pairing(self.final, "QF1")
-        await source.set({"thread": "777"})
+        await source.set({"thread": "777", "msg": announcement})
         await bind_thread(self.final, source, "777")
         self.final = await final_for_view()
         node = self.final.nodes["QF1"]
@@ -93,6 +94,26 @@ class TestFinalPublication(FinalScenarioCase):
         self.message.edit.assert_awaited_once()
         await recover_final(current, bot=self.bot)
         self.message.edit.assert_awaited_once()
+
+    async def test_result_ends_the_start_announcement_and_removes_spectate_once(self):
+        announcement = MagicMock(id=300, edit=AsyncMock())
+        announcement.author.id = 42
+        announcement.embeds = [ipy.Embed(title="**QF1 · Match Started**", description="Spectate in the host clan.")]
+        announcement.components = [ipy.ActionRow(spectate_button("live_spectate|TOKEN|100"))]
+        self.messages["300"] = announcement
+        result = await self.save_result(announcement="300")
+        # Recovery runs for every result under other threads' locks, so it never takes a match lock itself.
+        self.assertEqual(await recover_final(self.final, bot=self.bot), [])
+        announcement.edit.assert_not_awaited()
+        self.assertTrue(await end_match_announcement(self.bot, result.source_match_id))
+        announcement.edit.assert_awaited_once()
+        edit = announcement.edit.await_args.kwargs
+        self.assertEqual(edit["components"], [])
+        self.assertEqual(edit["embeds"][0].title, "**QF1 · Match Ended**")
+        self.assertEqual(edit["embeds"][0].color, RED_COLOR)
+        announcement.embeds, announcement.components = edit["embeds"], []
+        self.assertTrue(await end_match_announcement(self.bot, result.source_match_id))
+        announcement.edit.assert_awaited_once()
 
     async def test_legacy_pending_post_edit_failure_retains_result_and_retry_clears_copy(self):
         result = await self.save_result()

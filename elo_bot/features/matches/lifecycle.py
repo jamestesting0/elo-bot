@@ -19,7 +19,7 @@ from elo_bot.db import BaseLink, Match, Participant, Player, EloFinal
 from elo_bot.db.player_models import QueueDistrictSelection
 from elo_bot.discord.mentions import mention_user
 from elo_bot.discord.modals import ModalSelectLabel
-from elo_bot.core.finals import FINAL_SCOUT_WINDOW, is_final_match
+from elo_bot.core.finals import FINAL_SCOUT_WINDOW, FinalError, is_final_match
 from elo_bot.features.hosting.self_hosted.invitations import schedule_pairing_grants
 from elo_bot.features.matches.base_selection import get_base_quality
 from elo_bot.features.matches.cleanup import delete_unreserved_match
@@ -302,6 +302,58 @@ class MatchChannelUnavailable(RuntimeError):
     """A channel lookup returned no channel without confirming its deletion."""
 
 
+def _final_thread_marker(match: Match) -> str:
+    # The physical Match ID never repeats across Final attempts.
+    return f"🟡 Final setup · {match.id}"
+
+
+async def _marked_final_threads(bot: ipy.Client, channel: ipy.GuildText,
+                                match: Match) -> list[ipy.GuildPrivateThread]:
+    marker = _final_thread_marker(match)
+    threads = (await channel.fetch_active_threads()).threads
+    return [thread for thread in threads if thread.type == ipy.ChannelType.GUILD_PRIVATE_THREAD
+            and thread.parent_id == channel.id and thread.owner_id == bot.user.id and thread.name == marker]
+
+
+async def _create_or_recover_final_thread(bot: ipy.Client, channel: ipy.GuildText,
+                                          match: Match) -> ipy.GuildPrivateThread:
+    claim = {"_id": match.id, "thread": None, "final_superseded": False,
+             "final_thread_creation_claimed": True}
+    collection = match.get_pymongo_collection()
+
+    async def recover() -> ipy.GuildPrivateThread | None:
+        existing = await _marked_final_threads(bot, channel, match)
+        if len(existing) > 1:
+            raise FinalError("More than one matching setup thread exists. A manager must resolve this pairing.")
+        return existing[0] if existing else None
+
+    if match.final_thread_creation_claimed:
+        thread = await recover()
+        if thread is None:
+            raise FinalError("Thread creation is unconfirmed. Verify its outcome before another attempt.")
+        return thread
+
+    claimed = await collection.update_one({**claim, "final_thread_creation_claimed": False},
+                                          {"$set": {"final_thread_creation_claimed": True}})
+    if not claimed.matched_count:
+        raise ThreadMessageBindingError(match.token)
+    try:
+        thread = await channel.create_private_thread(
+            name=_final_thread_marker(match), invitable=False,
+            auto_archive_duration=ipy.AutoArchiveDuration.ONE_WEEK,
+        )
+    except (ipy.errors.Forbidden, ipy.errors.NotFound):
+        # A refused POST is retryable. Check for a committed thread first: the SDK can
+        # have retried an earlier transport/server error before returning this refusal.
+        thread = await recover()
+        if thread is None:
+            await collection.update_one(claim, {"$set": {"final_thread_creation_claimed": False}})
+            raise
+    if thread is None:
+        raise FinalError("Discord did not confirm thread creation. Retry to look for the existing thread.")
+    return thread
+
+
 async def confirm_match(bot: ipy.Client, token: str) -> str:
     async with _confirm_match_locks.setdefault(token, asyncio.Lock()):
         match = await Match.find_one(Match.token == token)
@@ -341,22 +393,14 @@ async def confirm_match(bot: ipy.Client, token: str) -> str:
             final_title = (thread_label(final, match.final_node_id, (player1, player2)),
                            f"**Season {final.season_number} Final · {match.final_node_id}**")
 
+        thread_name = ("🟡 " + final_title[0] if final_title else f"🟡 {player1} vs. {player2}").replace("@", "")[:100]
         if not match.thread:
-            if is_final_match(match):
-                claimed = await match.get_pymongo_collection().update_one(
-                    {"_id": match.id, "thread": None, "final_thread_creation_claimed": False},
-                    {"$set": {"final_thread_creation_claimed": True}},
+            if final_title:
+                thread = await _create_or_recover_final_thread(bot, channel, match)
+            else:
+                thread = await channel.create_private_thread(
+                    name=thread_name, invitable=False, auto_archive_duration=ipy.AutoArchiveDuration.ONE_WEEK,
                 )
-                if not claimed.matched_count:
-                    raise ThreadMessageBindingError(token)
-                match.final_thread_creation_claimed = True
-            # create private thread
-            thread_name = ("🟡 " + final_title[0] if final_title else f"🟡 {player1} vs. {player2}").replace("@", "")[:100]
-            thread = await channel.create_private_thread(
-                name=thread_name,
-                invitable=False,
-                auto_archive_duration=ipy.AutoArchiveDuration.ONE_WEEK,
-            )
 
             # randomly assign districts from participants
             seed = random.choice([
@@ -402,8 +446,25 @@ async def confirm_match(bot: ipy.Client, token: str) -> str:
 
                     participant.bases = new_bases
 
-            # save updated match
-            await match.save_changes()
+            if final_title:
+                collection = match.get_pymongo_collection()
+                expected = {"_id": match.id, "thread": None, "final_superseded": False,
+                            "final_thread_creation_claimed": True}
+                updates = {"thread": match.thread, **{
+                    f"participants.{side}.bases": [base.model_dump() if base is not None else None for base in participant.bases]
+                    for side, participant in enumerate(match.participants) if match.base_submission
+                }}
+                bound = await collection.update_one(expected, {"$set": updates})
+                if not bound.matched_count:
+                    current = await Match.get(match.id)
+                    if current is None or current.final_superseded or current.thread != match.thread:
+                        raise ThreadMessageBindingError(token)
+                    match = current
+            else:
+                await match.save_changes()
+        if final_title and thread.name == _final_thread_marker(match):
+            # The durable ID is recorded, so any failure below resumes the same thread.
+            await thread.edit(name=thread_name)
         await finish_district_items(match, consume=True)
 
         commands = bot.interactions_by_scope.get(ipy.GLOBAL_SCOPE, {})

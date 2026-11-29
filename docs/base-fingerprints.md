@@ -43,7 +43,9 @@ The score is `100 * matched detected defenses / max(detected defenses in either 
 to one decimal. It is not a probability that the bases are identical. Missing/extra defenses
 reduce the score; hall-only changes do not. A score requires at least 20 matches across four
 classes, sufficient spatial coverage in both images, two-dimensional support, low residuals
-and an unambiguous alignment. Lowering the search threshold cannot bypass those checks.
+and an unambiguous alignment. Lowering the threshold cannot turn an unverified fit into a
+verified score. Ranked search can show an explicitly labeled estimate from an ambiguous or
+insufficient fit. Estimates share the ranked list but do not certify an alignment.
 No reliable match is distinct from failed extraction. Undetected details cannot be compared.
 
 The defaults in the verified manifest are **proposed, uncalibrated settings**: tolerance 0.35
@@ -162,12 +164,14 @@ an `unsupported_pipeline` error. They keep their IDs and membership.
 After deployment is separately authorized:
 
 1. Install the compatible reader/runtime and run the model check. Confirm the quality gate below.
-2. Existing valid fingerprints remain searchable; forced backfill is unnecessary. For explicit
-   regeneration, use `/base extract` or `/base extract_all batch_size:1`. Use a larger requested batch only after CUDA
-   validation. The command uses `/base add` staff checks and preflights before creating work.
-3. Repeat the command while active to retrieve status. It resumes the existing run. After a
-   completed run, another invocation creates fresh regeneration work and reports the previous
-   run's final counts. Private and expired bases are included in regeneration.
+2. Existing valid fingerprints remain searchable. Use `/base extract` to refresh an individual
+   base, including a private base you are allowed to manage. Use `/base extract_all batch_size:1`
+   to backfill non-private bases that have no saved fingerprint. Existing fingerprints and private
+   bases are skipped even if the base is expired; expiration itself does not exclude a base. Use a
+   larger batch only after CUDA validation. The command uses `/base add` staff checks and
+   preflights before creating work.
+3. Repeat the command while active to retrieve the existing run. After completion, another
+   invocation reports the previous run's final counts and starts a fresh backfill of eligible bases.
 4. Inspect succeeded, failed, superseded and deleted counts. Replace unavailable screenshots,
    correct setup failures, then run regeneration again. An error is not a successful extraction.
 
@@ -178,9 +182,11 @@ status. `/base info` includes the latest pending/running/ready/failed state.
 
 Enrollment uses an ObjectId cutoff at the start of the run's UTC second and a saved keyset
 cursor. Bases created in that second or later use automatic ingestion. A partial unique index
-prevents duplicate enrollment; another permits only one active run per deployment. Startup
+prevents duplicate enrollment; another permits only one active run per database. Main and beta
+use separate databases. Startup
 explicitly installs the new indexes despite the existing Beanie `skip_indexes=True` setting.
-Backups already enumerate all non-system collections, including the two new job collections.
+The rolling database copies include both fingerprint job collections. See
+[restore limits](architecture.md#database-copies-and-restore-limits).
 
 Recovery materializes pending base requests and reclaims expired leases (10 minutes, at most
 three processing attempts). A conditional base update checks revision, district, request,
@@ -211,11 +217,9 @@ Routine offline tests:
 cmp main.py beta.py
 ```
 
-The separately invoked integration suite uses **only** an isolated MongoDB at
-`mongodb://127.0.0.1:27028` and random `fingerprint_test_*` databases, dropped on teardown.
-Do not map this port to a real database. Start a disposable Mongo container, run
-`.venv/bin/python -m unittest discover -s tests/integration -v`, then remove that container.
-The worker tests also exercise actual subprocess shutdown and GPU lock contention.
+Run the separate [MongoDB integration suite](../README.md#mongodb-integration-tests) against
+a disposable local replica set. The worker tests also exercise actual subprocess shutdown and
+GPU lock contention.
 
 For smoke checks, prepare a directory with `fixtures.json`:
 
@@ -257,7 +261,9 @@ Controlled removal supplements those natural cases. The checker reports each mis
 Settings are frozen by verified manifest digest before either split runs. Tune only using
 calibration data, then freeze a new matcher revision before inspecting held-out results.
 Every designated usable query must rank a correct candidate first at 80%, and no negative pair
-may pass 80%. Reports separate strict/fuzzy precision and recall, abstentions, missed positives,
+may pass 80%, in both the verified matcher and live ranking modes. The latter includes estimates
+as Discord does, counts them separately, and uses fixture IDs as the deterministic tie-breaker
+in place of database IDs. Reports separate strict/fuzzy precision and recall, abstentions, missed positives,
 accepted negatives, rankings, hall availability, counts, residuals, proposal truncation and batch
 timings. An offline comparison uses the old scorer on the same hall-present detections and reports
 ranking losses; it does not recreate the old extraction pipeline. This is a regression gate,

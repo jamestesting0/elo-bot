@@ -3,13 +3,12 @@ from typing import Final, assert_never
 
 from elo_bot.config.presentation import FOOTER_TEXT
 from elo_bot.discord.embeds import footer_image
-from elo_bot.config.emojis import CROSS_EMOJI, STAR_EMOJI, TICK_EMOJI, WIN_EMOJI
+from elo_bot.config.emojis import CROSS_EMOJI, STAR_EMOJI, TICK_EMOJI
 from elo_bot.config.ids import ELO_BLACKLIST_ROLE, LVL1_ROLES, LVL2_ROLES
 from elo_bot.core.finals import FinalError
 from elo_bot.db import Match
 from elo_bot.core.finals import FINAL_DISTRICTS, Outcome
 from elo_bot.core.parsing import get_destruction, get_stars
-from elo_bot.discord.mentions import mention_user
 from elo_bot.db import EloFinal, EloFinalMatch
 from elo_bot.db.final_draft_models import FinalResultDraft
 from elo_bot.db.final_models import FinalMatchResult, FinalResultSnapshot
@@ -101,8 +100,7 @@ def score_embed(final: EloFinal, node_id: str, snapshot: FinalResultSnapshot,
                         description=matchup(snapshot.contestants, snapshot.winner, names))
     match snapshot.outcome:
         case "Forfeit":
-            embed.description = " vs. ".join(names.get(user, mention_user(None, user))
-                + (f" {WIN_EMOJI}" if user == snapshot.winner else "") for user in snapshot.contestants) + " · Forfeit"
+            embed.description += " · Forfeit"
         case "Played":
             if not scoreboard:
                 embed.description += "\n\n" + "\n".join(lines)

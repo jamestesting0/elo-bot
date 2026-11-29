@@ -20,9 +20,9 @@ class TestMatchControlGeneration(unittest.IsolatedAsyncioTestCase):
         self.match.times = [500, None]
         self.ctx.message.id = 100
         self.ctx.message.embeds = [ipy.Embed(title="**Match Scheduled**", fields=[
-            ipy.EmbedField(name="Time", value="Old time"),
-            ipy.EmbedField(name="Host", value="Old host"),
-            ipy.EmbedField(name="Clan", value="Old clan"),
+            ipy.EmbedField(name="**Time**", value="Old time"),
+            ipy.EmbedField(name="**Host**", value="Old host"),
+            ipy.EmbedField(name="**Host Clan**", value="Old clan"),
         ])]
         self.ctx.author = MagicMock(id=999, mention="<@999>", display_name="Host", roles=[MagicMock(id=STAFF_ROLE)])
         self.ctx.values = ["#CLAN"]

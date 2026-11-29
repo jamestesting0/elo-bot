@@ -40,6 +40,7 @@ Embeds are for displays: profiles, leaderboards, match announcements, bases, sta
 | `TICK_EMOJI`, `CROSS_EMOJI` | Icons on Confirm/Accept and Cancel/Reject/Delete Thread buttons |
 | `TOKEN_EMOJI` | After every token amount and on the betting button |
 | `STAR_EMOJI`, `WIN_EMOJI`, `LOSS_EMOJI` | Scores and Elo gains and losses |
+| `LIVE_EMOJI` | Animated; a Final match being played now on the bracket and dashboard (`Live`) |
 | `RANK_EMOJIS`, `RANK_REVERSED_EMOJIS` | Top three rows of a leaderboard (reversed set for Elo Reversed) |
 | `DISTRICT_EMOJI`, `CLAN_EMOJI`, `STAFF_EMOJI`, `GIVEAWAY_EMOJI`, `CLASHING_SWORD_EMOJI` | District lists, clan links, staff actions, giveaways, play actions |
 | `BASE_QUALITY_EMOJIS`, `TOWNHALL_EMOJIS`, `LEAGUE_EMOJIS` | Beside the quality, town hall or league they name |
@@ -162,6 +163,9 @@ control only when it gives the user an action they need: Matches opens useful de
 on profiles was removed because it added nothing (leaderboards keep theirs). Retire controls with
 `components=[]` after completion, cancellation or expiry, and disable betting controls once betting closes.
 
+**Queue pause.** `/queue disable` stops new joins and scheduled ranked pairing. Players already waiting stay
+in the queue. `/queue enable` lets matchmaking resume; matches already created are not cancelled.
+
 ### Selects and modals
 
 - `StringSelectMenu` placeholders start with an emoji and say what to choose: "🔍 Select a season",
@@ -210,6 +214,9 @@ Test the first, middle and last pages, invalid jumps and another user's click.
   🟢 hosts set or the match is live, 🔴 result submitted.
 - Owner notifications and image uploads to the owner DM use `silent=True`.
 
+Cached leaderboard results are labelled when a player-history refresh fails. The bot retries on its own.
+The refresh button does not report that cached results are up to date.
+
 ## Errors and recovery
 
 `elo_bot/app/errors.py` answers permission check failures, cooldowns (with a relative time), Clash of Clans
@@ -224,6 +231,13 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
 
 ## Screen-specific choices
 
+- Public match announcements (Match Scheduled, Rescheduled and Started; ranked in the match channel and Final in the
+  Final channel) have no description and the fields **Players**, **Host**, **Time** and **Host Clan**, in that order;
+  match thread messages use **Time**, **Host** and **Host Clan**. Host and Host Clan appear only once they are set;
+  never show a `Not assigned` placeholder. Host uses `mention_user(member, id, mention_type="Helper")`. Build and edit
+  these embeds with `features/matches/announcements.py` (`announcement_embed`, `match_embed`, `set_fields`,
+  `update_announcement`), which set fields by name in the canonical order and bring older posts (host in a description
+  sentence, no Host field, `Not assigned` values) to the current layout. Never edit these fields by position.
 - `/player profile`, `/player hitrates`, `/player matches view`, and `/player matches search` default to the caller.
   Select `user` to view another player. Match ID suggestions follow the selected player.
 - The `/player profile` description lists `**Elo:**`, `**Highest Elo:**`, `**League:**`, `**Rank:**` and
@@ -269,13 +283,30 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   Seeds 1 and 4 are in the upper half, and seeds 2 and 3 are in the lower half. The default pairings from top to
   bottom are 1v8, 4v5, 2v7 and 3v6. Opponent picks keep the top four seeds in those slots.
   Bracket images leave unresolved slots blank and label actual byes **BYE**.
+- Bracket rows end with the match status: the scheduled time, `Not scheduled`, `Not started`,
+  `LIVE_EMOJI` `Live` while a live match is played, `War-style` for war-style matches (no time), `Ended` with the
+  win and loss emojis, or `Forfeit`. An aborted live match shows its schedule again. A pairing scheduled war-style for
+  either side reads `War-style` from then on, even after its match is replaced. A cancelled Final keeps `Ended` and
+  `Forfeit` but shows no status for unplayed pairings. Scheduling, starting and aborting refresh the bracket at once.
+  The bracket post's **🔍 View a match** select lists each pairing once its round has started (it has a match thread)
+  or it has a result, in bracket order and without option emojis; a cancelled Final lists only its results. Option
+  labels are `QF1 · A vs. B`, with ` (Winner)` after the winner once decided; descriptions read `Not scheduled`,
+  `Scheduled`, `Live now`, `War-style`, `Awaiting a manager decision`, `Ended · 21⭐ 700% — 14⭐ 560%` or `Forfeit`.
+  Choosing one opens a private card: a decided match shows the **QF1 · Result** scoreboard image (a forfeit reads
+  `A ⬇ vs. B ⬆ · Forfeit` with the win and loss emojis); a live match shows **QF1 · Match Started** in green with the
+  announcement fields and the 👀 Spectate button; a scheduled match shows **QF1 · Match Scheduled** with Players and
+  Time; others show **QF1 · Match** with a one-line status. Until either side starts, the card shows the betting
+  board's matchup artwork (`final_matchup_attachment`) as its image, and is sent without one if rendering fails.
+  War-style matches are never announced and cannot be spectated.
 - `/embed Elo Information` has a 📖 README button opening a private guide with a section select.
   Sections live in `assets/embeds/readme/`; navigation edits the same private message.
   Rewards and Base Building keep their own buttons.
 - `/embed Elo Final` posts a short description with a 📅 Details button opening the guide's Elo Final page.
   The 🔔 Get Notified button adds or removes the Elo Final notification role for the member who clicks it.
-  The bot confirms the setting privately. A new public live match announcement in `#elo-final` mentions
-  the role, whether the match is scheduled or starts immediately. Later updates reuse that post.
+  The bot confirms the setting privately. A Final match is announced in `#elo-final` only when a live match
+  starts: a **QF1 · Match Started** reply to the bracket post that mentions the role and has the 👀 Spectate
+  button. Scheduling and hosting post nothing; later updates (abort, restart, end) reuse that post, and ending
+  or aborting it removes the button.
   The public Final match announcement leaves out tips and Elo facts.
   Only Seasons shows dates computed on click (Elo Final selection, queue close, season end, each as
   `<t:…:D> · <t:…:R>`). The Elo Final page mentions the Final channel. The ongoing season ends on the first Monday of Feb,

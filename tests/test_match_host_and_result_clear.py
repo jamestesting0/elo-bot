@@ -22,7 +22,12 @@ class TestMatchHostAndResultClear(unittest.IsolatedAsyncioTestCase):
         self.message = MagicMock(id=90, _channel_id=321, channel=self.ctx.channel, components=[],
                                  embeds=[ipy.Embed()], edit=AsyncMock())
         self.ctx.channel.fetch_message.return_value = self.message
-        self.public = MagicMock(id=42, _channel_id=MATCH_CHANNEL, components=[], embeds=[ipy.Embed()], edit=AsyncMock())
+        # An announcement posted before the Host field: the host sat in the description and the unset clan
+        # showed a placeholder, which the edit removes.
+        legacy = ipy.Embed(title="**Match Scheduled**", description="Spectate in the host clan with a TH5 or lower account.",
+                           fields=[ipy.EmbedField("**Players**", "A vs. B"), ipy.EmbedField("**Time**", "<t:100:F>"),
+                                   ipy.EmbedField("**Host Clan**", "Not assigned")])
+        self.public = MagicMock(id=42, _channel_id=MATCH_CHANNEL, components=[], embeds=[legacy], edit=AsyncMock())
         self.runtime.state.bot.fetch_channel = AsyncMock(return_value=MagicMock(
             id=MATCH_CHANNEL, fetch_message=AsyncMock(return_value=self.public)))
 
@@ -49,7 +54,12 @@ class TestMatchHostAndResultClear(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.match["hosts"], ["888", "888"])
         self.assertEqual(self.message.edit.await_args.kwargs["embed"]["fields"][1]["value"],
                          "**[Host](<https://discordapp.com/users/888?tab=wishlist>)**")
-        self.assertIn("**[Host](<https://discordapp.com/users/888?tab=wishlist>)**", self.public.embeds[0].description)
+        public = self.public.edit.await_args.kwargs["embed"]
+        self.assertEqual([(field["name"], field["value"]) for field in public["fields"]], [
+            ("**Players**", "A vs. B"), ("**Host**", "**[Host](<https://discordapp.com/users/888?tab=wishlist>)**"),
+            ("**Time**", "<t:100:F>"),
+        ])
+        self.assertEqual(public["description"], "")
         self.assertTrue(self.ctx.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
 
     async def test_host_write_failure_never_publishes_success(self) -> None:

@@ -5802,6 +5802,76 @@
       "title": "SubmissionAcceptance",
       "type": "object"
      },
+     "SubmissionDelivery": {
+      "properties": {
+       "notification_attempted_at": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Notification Attempted At"
+       },
+       "notification_claim": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Notification Claim"
+       },
+       "notification_claim_expires": {
+        "default": 0,
+        "title": "Notification Claim Expires",
+        "type": "number"
+       },
+       "notification_fallback": {
+        "default": false,
+        "title": "Notification Fallback",
+        "type": "boolean"
+       },
+       "notification_message_id": {
+        "anyOf": [
+         {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Notification Message Id"
+       },
+       "retry_until": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Retry Until"
+       },
+       "review_published": {
+        "default": false,
+        "title": "Review Published",
+        "type": "boolean"
+       }
+      },
+      "title": "SubmissionDelivery",
+      "type": "object"
+     },
      "SubmissionRejection": {
       "properties": {
        "phase": {
@@ -5912,6 +5982,17 @@
       "anyOf": [
        {
         "$ref": "#/$defs/SubmissionResolution"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "resolution_delivery": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/SubmissionDelivery"
        },
        {
         "type": "null"

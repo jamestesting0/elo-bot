@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from io import BytesIO
+from types import SimpleNamespace
 from typing import assert_never
 from weakref import WeakValueDictionary
 
@@ -42,6 +43,7 @@ from elo_bot.features.hosting.sequential.policy import (
     MAX_POLL_BACKOFF_SECONDS,
     POLL_INTERVAL_SECONDS,
     PROMPT_TIMEOUT_SECONDS,
+    TERMINAL_CLEANUP_RETRY_SECONDS,
 )
 from elo_bot.features.hosting.sequential.runs import (
     close_run,
@@ -88,6 +90,13 @@ _WATCHERS: dict[PydanticObjectId, asyncio.Task[None]] = {}
 _RUN_LOCKS: WeakValueDictionary[PydanticObjectId, anyio.Lock] = WeakValueDictionary()
 
 
+class TerminalCleanupPending(RuntimeError):
+    """A confirmed remote end whose local idempotent effects have not completed."""
+
+
+CLEANUP_ABANDONED_REASON = "Helper stopped, but match cleanup could not finish. Ask a manager to check this match."
+
+
 class _FinalStateProjection(BaseModel):
     state: FinalState = "REGISTRATION"
 
@@ -122,7 +131,9 @@ def match_side(match: Match, player: int | None) -> int | None:
 
 
 async def clan_refusal(clan_tag: str) -> str | None:
-    if await HelperSequentialRun.find_one({"host_clan_tag": clan_tag, "open": True}) is None:
+    if await HelperSequentialRun.find_one({
+        "host_clan_tag": clan_tag, "$or": [{"open": True}, {"terminal_cleanup": {"$ne": None}}],
+    }) is None:
         return None
     return (f"{ERROR_EMOJI} Helper is already hosting a sequential match in this clan. "
             "Choose another clan or wait for that run to finish.")
@@ -378,22 +389,50 @@ async def apply_create_outcome(
             assert_never(unreachable)
 
 
-async def rollback_first_run(ctx: ipy.BaseContext, run: HelperSequentialRun) -> str:
+async def rollback_first_run(
+        ctx: ipy.BaseContext, run: HelperSequentialRun, *, retryable: bool = False,
+) -> str:
     if run.previous_run_id is not None:
         return ""
     match = await Match.get(run.match_id)
     if match is None:
         return "\n\nThe match no longer exists."
-    message = await ctx.channel.fetch_message(run.start_message_id) if run.start_message_id else None
+    side = _start_side(run)
+    latest = await latest_run(run.match_id, run.side)
+    if (latest is None or latest.id != run.id or not run.start_message_id or str(match.thread) != run.thread_id
+            or match.host_clans[side] not in (None, run.host_clan_tag)
+            or match.old_msgs[side] != run.start_message_id
+            or retryable and await stale_reason(run, match) is not None):
+        return "\n\nThe start changed; no rollback was applied."
+    missing_message_id = None
+    if retryable:
+        try:
+            message = await ctx.bot.cache.fetch_message(ctx.channel.id, run.start_message_id, force=True)
+        except ipy.errors.NotFound:
+            message = None
+            missing_message_id = run.start_message_id
+        else:
+            if message is None:
+                raise TerminalCleanupPending("Unable to confirm the original match-start message.")
+    else:
+        message = await ctx.channel.fetch_message(run.start_message_id)
     try:
         if run.side == LIVE_SIDE:
             aborted = await live_start.abort_live_start(ctx, live_start.LiveAbort(match=match, message=message))
         else:
-            aborted = message is not None and await war_start.abort_war_start(
-                ctx, war_start.WarAbort(match=match, player=run.side, message=message),
+            aborted = (message is not None or missing_message_id is not None) and await war_start.abort_war_start(
+                ctx, war_start.WarAbort(match=match, player=run.side, message=message,
+                                       confirmed_missing_message_id=missing_message_id),
             )
     except BaseStoreMessageConflict as error:
+        if retryable:
+            raise TerminalCleanupPending(str(error)) from error
         return f"\n\nMatch aborted. {error}"
+    if not aborted and retryable:
+        raise TerminalCleanupPending("The match start could not be rolled back safely.")
+    if aborted and run.host_clan_tag not in match.host_clans:
+        # A previous attempt may have cleared the match binding before failing to release the clan.
+        await resources.free_clan(run.host_clan_tag, expected_thread=run.thread_id)
     await record_event(run, "start_rolled_back" if aborted else "rollback_failed", actor_id=str(ctx.author.id))
     return ("\n\nMatch aborted." if aborted
             else "\n\nMatch could not be aborted safely, please contact a helper.")
@@ -409,12 +448,13 @@ def _start_side(run: HelperSequentialRun) -> int:
 
 def progress_components(run: HelperSequentialRun, match: Match | None) -> list[ipy.ActionRow]:
     replay_active = match is not None and isinstance(match.final_replay_run_id, PydanticObjectId)
-    eligible = (not run.open and (run.job_id is not None or run.replay_baseline is not None) and match is not None
+    eligible = (not run.open and not run.terminal_cleanup
+                and (run.job_id is not None or run.replay_baseline is not None) and match is not None
                 and match.host_clans[_start_side(run)] == run.host_clan_tag and not replay_active)
     can_continue = eligible and not is_match_finished(match) and not sides_stored(match, run.side)
     can_replay = eligible and not isinstance(match.final_result_id, str) and match.final_superseded is not True
     buttons = ui.progress_components(
-        run, can_continue=can_continue, can_submit=match is not None and not replay_active
+        run, can_continue=can_continue, can_submit=match is not None and not replay_active and not run.terminal_cleanup
         and complete_stored_results(match), match_token=run.match_token, can_replay=can_replay,
     )
     return [ipy.ActionRow(*buttons)] if buttons else []
@@ -471,28 +511,38 @@ def completed_codes(snapshot: dict | None) -> set[str]:
 async def sync_run(bot: ipy.Client, run_id: PydanticObjectId) -> HelperSequentialRun | None:
     async with _RUN_LOCKS.setdefault(run_id, anyio.Lock()):
         run = await HelperSequentialRun.get(run_id)
-        if run is None or not run.open or run.state != "ACTIVE":
+        if run is None:
+            return None
+        if run.terminal_cleanup:
+            await reconcile_terminal_run(bot, run)
+            run = await HelperSequentialRun.get(run_id)
+        elif run.open and run.state == "ACTIVE":
+            run = await _poll_active_run(bot, run)
+        else:
             return run
-        run = await _poll_active_run(bot, run)
         if run is not None:
             await refresh_progress(bot, run)
         return run
 
 
-async def _poll_active_run(bot: ipy.Client, run: HelperSequentialRun) -> HelperSequentialRun | None:
+async def _poll_active_run(
+        bot: ipy.Client, run: HelperSequentialRun, *, cancel_ctx: ipy.ComponentContext | None = None,
+) -> HelperSequentialRun | None:
     match = await Match.get(run.match_id)
     stale = await stale_reason(run, match)
     client = helper_client()
     async with helper_session() as session:
         outcome = await client.read(session, run.job_id)
-        if stale and isinstance(outcome, HelperSequentialJob) and outcome.status not in TERMINAL_JOB_STATUSES:
+        if (stale or run.cancel_requested_by) and isinstance(outcome, HelperSequentialJob) and (
+            outcome.status not in TERMINAL_JOB_STATUSES
+        ):
             try:
                 await client.cancel(session, run.job_id)
             except (aiohttp.ClientError, TimeoutError) as error:
                 await record_event(run, "cancel_failed", str(error))
             else:
                 outcome = await client.read(session, run.job_id)
-    await apply_read(bot, run, match, outcome, stale)
+    await apply_read(bot, run, match, outcome, stale, cancel_ctx=cancel_ctx)
     return await HelperSequentialRun.get(run.id)
 
 
@@ -502,6 +552,8 @@ async def apply_read(
         match: Match | None,
         outcome: HelperSequentialJob | HelperJobNotFound | HelperTrackingFailure,
         stale: str | None,
+        *,
+        cancel_ctx: ipy.ComponentContext | None = None,
 ) -> None:
     collection = HelperSequentialRun.get_pymongo_collection()
     now = time.time()
@@ -539,17 +591,77 @@ async def apply_read(
                         await record_event(run, "score_stored", stored)
             if job.status in TERMINAL_JOB_STATUSES:
                 detail = f": {job.error}" if job.error else ""
-                if await close_run(run, stale or f"Helper job {job.status}{detail}.") and stale is None:
-                    await finish_stored_sides(bot, run)
+                result = job.result or run_result(run)
+                any_posted = result is not None and any(
+                    player.posted for record in result.completion.rounds for player in record.players.values()
+                )
+                cleanup = None
+                if stale is None:
+                    rollback = (job.status == "cancelled" and run.cancel_requested_by and not any_posted
+                                and run.previous_run_id is None)
+                    cleanup = "rollback" if rollback else "finish"
+                cleanup_until = time.time() + TERMINAL_CLEANUP_RETRY_SECONDS if cleanup else None
+                if await close_run(
+                    run, stale or f"Helper job {job.status}{detail}.",
+                    updates={"terminal_cleanup": cleanup, "terminal_cleanup_until": cleanup_until},
+                ) and cleanup:
+                    await reconcile_terminal_run(
+                        bot, run.model_copy(update={"terminal_cleanup": cleanup,
+                                                    "terminal_cleanup_until": cleanup_until}),
+                        cancel_ctx=cancel_ctx,
+                    )
         case unreachable:
             assert_never(unreachable)
 
 
+async def reconcile_terminal_run(
+        bot: ipy.Client, run: HelperSequentialRun, *, cancel_ctx: ipy.ComponentContext | None = None,
+) -> None:
+    mode = run.terminal_cleanup
+    if mode not in ("finish", "rollback"):
+        return
+    try:
+        if mode == "finish":
+            await finish_stored_sides(bot, run)
+        else:
+            try:
+                channel = (cancel_ctx.channel if cancel_ctx is not None
+                           else await bot.cache.fetch_channel(int(run.thread_id), force=True))
+            except ipy.errors.NotFound:
+                # The confirmed deleted-thread path owns all remaining effects.
+                pass
+            else:
+                if channel is None:
+                    raise TerminalCleanupPending("Unable to confirm the original match thread.")
+                ctx = cancel_ctx or SimpleNamespace(
+                    bot=bot, channel=channel, author=SimpleNamespace(id=run.cancel_requested_by),
+                )
+                await rollback_first_run(ctx, run, retryable=True)
+    except (TerminalCleanupPending, ipy.errors.HTTPException) as error:
+        if run.terminal_cleanup_until is None or time.time() < run.terminal_cleanup_until:
+            raise
+        # Retrying forever would keep the clan, new runs and Final result entry blocked; report it instead.
+        logging.error("Helper run %s gave up its %s cleanup: %s", run.id, mode, error)
+        await HelperSequentialRun.get_pymongo_collection().update_one(
+            {"_id": run.id, "open": False, "terminal_cleanup": mode},
+            {"$set": {"terminal_cleanup": None, "close_reason": CLEANUP_ABANDONED_REASON},
+             **event_push("cleanup_abandoned", str(error))},
+        )
+        return
+    await HelperSequentialRun.get_pymongo_collection().update_one(
+        {"_id": run.id, "open": False, "terminal_cleanup": mode}, {"$set": {"terminal_cleanup": None}},
+    )
+
+
 async def finish_stored_sides(bot: ipy.Client, run: HelperSequentialRun) -> None:
     match = await Match.get(run.match_id)
-    match_commands = bot.get_ext("MatchCommands")
-    if match is None or match_commands is None:
+    side = _start_side(run)
+    if (match is None or str(match.thread) != run.thread_id or match.final_superseded
+            or (match.final_id, match.final_node_id, match.final_contestant_revision, match.final_attempt)
+            != (run.final_id, run.final_node_id, run.final_contestant_revision, run.final_attempt)
+            or match.host_clans[side] != run.host_clan_tag or match.old_msgs[side] != run.start_message_id):
         return
+    match_commands = None
     preserve_live_clan = run.replay_baseline is not None and run.side == LIVE_SIDE and not sides_stored(match, LIVE_SIDE)
     for side in result_sides(run.side):
         if run.replay_baseline is not None:
@@ -557,6 +669,10 @@ async def finish_stored_sides(bot: ipy.Client, run: HelperSequentialRun) -> None
             if all(scores[index] for scores in run.replay_baseline.values()):
                 continue
         if all(match.participants[side].result):
+            if match_commands is None:
+                match_commands = bot.get_ext("MatchCommands")
+                if match_commands is None:
+                    raise TerminalCleanupPending("The match extension is not ready for Helper cleanup.")
             await match_commands._finish_stored_result_side(
                 match, side, **({"release_clan": False} if preserve_live_clan else {}),
             )
@@ -565,6 +681,15 @@ async def finish_stored_sides(bot: ipy.Client, run: HelperSequentialRun) -> None
 def is_watching(run_id: PydanticObjectId) -> bool:
     task = _WATCHERS.get(run_id)
     return task is not None and not task.done()
+
+
+async def restart_watchers(bot: ipy.Client) -> None:
+    candidates = await HelperSequentialRun.find({"$or": [
+        {"open": True, "state": "ACTIVE", "job_id": {"$type": "string"}},
+        {"open": False, "terminal_cleanup": {"$in": ["finish", "rollback"]}},
+    ]}).to_list()
+    for run in candidates:
+        start_watcher(bot, run.id)
 
 
 def start_watcher(bot: ipy.Client, run_id: PydanticObjectId) -> None:
@@ -591,10 +716,10 @@ async def watch_run(bot: ipy.Client, run_id: PydanticObjectId) -> None:
             if error.status not in {408, 429} and not 500 <= error.status < 600:
                 raise
             logging.exception("Unable to sync Helper sequential run %s; retrying in %ss", run_id, delay)
-        except PyMongoError:
+        except (PyMongoError, TerminalCleanupPending):
             logging.exception("Unable to sync Helper sequential run %s; retrying in %ss", run_id, delay)
         else:
-            if run is None or not run.open or run.state != "ACTIVE":
+            if run is None or (not run.terminal_cleanup and (not run.open or run.state != "ACTIVE")):
                 return
             delay = POLL_INTERVAL_SECONDS
             await anyio.sleep(min(POLL_INTERVAL_SECONDS * 2 ** run.poll_failures, MAX_POLL_BACKOFF_SECONDS))
@@ -646,29 +771,33 @@ async def cancel_run(bot: ipy.Client, ctx: ipy.ComponentContext, run_id: Pydanti
         if run is None or not run.open:
             await ctx.send(f"{ERROR_EMOJI} This Helper run has already ended.", ephemeral=True)
             return
-        try:
-            async with helper_session() as session:
-                await helper_client().cancel(session, run.job_id)
-        except (aiohttp.ClientError, TimeoutError):
-            await ctx.send(f"{ERROR_EMOJI} Helper could not cancel the job. Please try again.", ephemeral=True)
+        if not await transition(run, {"cancel_requested_by": str(ctx.author.id)}, "cancel_requested",
+                                actor_id=str(ctx.author.id)):
+            await ctx.send(f"{ERROR_EMOJI} The Helper run changed. Use `/match helper status`.", ephemeral=True)
             return
-        await record_event(run, "cancel_requested", actor_id=str(ctx.author.id))
-        run = await _poll_active_run(bot, run)
+        run = run.model_copy(update={"cancel_requested_by": str(ctx.author.id)})
+        start_watcher(bot, run.id)
+        try:
+            run = await _poll_active_run(bot, run, cancel_ctx=ctx)
+        except (PyMongoError, ipy.errors.HTTPException, TerminalCleanupPending):
+            logging.exception("Helper cancellation for run %s remains pending", run_id)
+            await ctx.send(f"{IMPORTANT_EMOJI} The cancellation request was saved. Local cleanup will retry. "
+                           "Use `/match helper status` to check it.", ephemeral=True)
+            return
         if run is None or run.open:
             if run is not None:
                 await refresh_progress(bot, run)
-            await ctx.send(f"{IMPORTANT_EMOJI} Helper accepted the cancellation, but the run is still closing. "
+            await ctx.send(f"{IMPORTANT_EMOJI} The cancellation request is saved, but Helper has not stopped. "
                            "Check it with `/match helper status`.", ephemeral=True)
             return
-        result = run_result(run)
-        nothing_posted = result is None or not any(
-            player.posted for record in result.completion.rounds for player in record.players.values()
-        )
-        try:
-            notice = await rollback_first_run(ctx, run) if nothing_posted else ""
-        finally:
-            await refresh_progress(bot, run)
-    await ctx.send(f"{SUCCESS_EMOJI} The Helper run was cancelled.{notice}", ephemeral=True)
+        await refresh_progress(bot, run)
+    if run.terminal_cleanup:
+        await ctx.send(f"{IMPORTANT_EMOJI} Helper stopped, but local cleanup is still pending. "
+                       "Use `/match helper recover` to check it.", ephemeral=True)
+    elif run.job_status == "cancelled":
+        await ctx.send(f"{SUCCESS_EMOJI} The Helper run was cancelled.", ephemeral=True)
+    else:
+        await ctx.send(f"{IMPORTANT_EMOJI} The Helper run ended before cancellation was confirmed.", ephemeral=True)
 
 
 def _saved_create_request(run: HelperSequentialRun) -> HelperSequentialJobCreateRequest:
@@ -700,6 +829,9 @@ async def _continuation_options(
     if latest is None or run.id != latest.id:
         await ctx.send(f"{ERROR_EMOJI} A newer Helper run exists for this match. "
                        "Use `/match helper recover`.", ephemeral=True)
+        return None
+    if latest.terminal_cleanup:
+        await ctx.send(f"{IMPORTANT_EMOJI} Helper cleanup is pending. Use `/match helper recover`.", ephemeral=True)
         return None
     match = await Match.get(run.match_id)
     if stale := await stale_reason(run, match):
@@ -840,7 +972,7 @@ async def replay_from_button(bot: ipy.Client, ctx: ipy.ComponentContext, run_id:
         await ctx.send(f"{ERROR_EMOJI} Only managers can replay districts.", ephemeral=True)
         return
     run = await HelperSequentialRun.get(run_id)
-    if (run is None or run.open or ctx.channel_id != int(run.thread_id)
+    if (run is None or run.open or run.terminal_cleanup or ctx.channel_id != int(run.thread_id)
             or ctx.message_id != run.progress_message_id):
         await ctx.send(f"{ERROR_EMOJI} Use **Replay** on the current Helper progress message.", ephemeral=True)
         return
@@ -976,14 +1108,24 @@ async def recover(bot: ipy.Client, ctx: ipy.SlashContext, match: Match, side: in
     if run.open and run.state in ("CREATING", "UNCERTAIN"):
         await adopt_uncertain(bot, ctx, run)
         return
-    if run.open:
+    if run.open or run.terminal_cleanup:
         if not is_watching(run.id):
-            run = await sync_run(bot, run.id)
-            if run.open:
+            try:
+                run = await sync_run(bot, run.id)
+            except (PyMongoError, ipy.errors.HTTPException, TerminalCleanupPending):
+                start_watcher(bot, run.id)
+                logging.exception("Recovered Helper run %s still needs reconciliation", run.id)
+                await ctx.send(f"{IMPORTANT_EMOJI} Helper recovery is scheduled to retry.", ephemeral=True)
+                return
+            if run is None:
+                await ctx.send(f"{ERROR_EMOJI} The Helper run no longer exists.", ephemeral=True)
+                return
+            if run.open or run.terminal_cleanup:
                 start_watcher(bot, run.id)
         if await progress_message(bot, run) is None:
             await publish_progress(bot, run, ctx.channel)
-        state = "is being tracked" if run.open else f"has ended: {run.close_reason}"
+        state = ("is finishing local cleanup" if run.terminal_cleanup else
+                 "is being tracked" if run.open else f"has ended: {run.close_reason}")
         await ctx.send(f"{SUCCESS_EMOJI} The Helper run {state}", ephemeral=True)
         return
     if sides_stored(match, side):

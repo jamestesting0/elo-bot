@@ -1,10 +1,10 @@
 import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from beanie import PydanticObjectId
+from beanie import PydanticObjectId, init_beanie
 
 from elo_bot.core.finals import FINAL_DISTRICTS, FinalError
-from elo_bot.db import BaseStore, Clan, Match, Participant
+from elo_bot.db import BaseStore, Clan, HelperTask, Match, Participant
 from elo_bot.db.sequential_models import LIVE_SIDE, HelperSequentialRun
 from elo_bot.extensions.match import MatchCommands
 from elo_bot.features.base_store.repository import sync_base_store_slots
@@ -128,6 +128,7 @@ class TestFinalReplay(FinalScenarioCase):
         self.assertIsNone(saved.final_replay_run_id)
         closed = await HelperSequentialRun.get(run.id)
         self.assertFalse(closed.open)
+        self.assertIsNone(closed.terminal_cleanup)
         self.assertEqual(closed.replay_replacements, {"Barbarian Camp": ["3.100", "2.85"]})
         self.assertEqual((await Clan.find_one({"tag": "#CLAN"})).availability_str, "Available")
         with self.assertRaisesRegex(FinalError, "Replay changed the scores"):
@@ -255,6 +256,32 @@ class TestFinalReplay(FinalScenarioCase):
         self.assertTrue(all(saved.participants[0].result))
         self.assertIsNone(saved.participants[1].result[1])
         self.assertEqual((await Clan.find_one({"tag": "#CLAN"})).availability_str, old)
+
+    async def test_required_cleanup_waits_for_match_extension_and_resumes_once(self):
+        await self.setup_replay(0)
+        await init_beanie(database=self.database, document_models=[HelperTask], skip_indexes=True)
+        await self.source.set({"participants.0.result.0": None})
+        player = self.source.participants[0]
+        task = await HelperTask(thread="777", player_id=player.user_id, timestamp=1).insert()
+        run, _, _ = await self.press_replay(["Barbarian Camp"])
+
+        with self.assertRaisesRegex(service.TerminalCleanupPending, "match extension is not ready"):
+            await self.poll(run, [verified("BC", "player_1", 3, 100)], "succeeded")
+
+        pending = await HelperSequentialRun.get(run.id)
+        self.assertFalse(pending.open)
+        self.assertEqual(pending.terminal_cleanup, "finish")
+        self.assertEqual((await Match.get(self.source.id)).participants[0].result[0], "3.100")
+        self.assertIsNotNone(await HelperTask.get(task.id))
+
+        bot = MagicMock(ext={})
+        cog = MatchCommands(bot)
+        bot.get_ext.side_effect = lambda name: cog if name == "MatchCommands" else None
+        settled = await service.sync_run(bot, run.id)
+        self.assertIsNone(settled.terminal_cleanup)
+        self.assertIsNone(await HelperTask.get(task.id))
+        await service.sync_run(bot, run.id)
+        bot.get_ext.assert_called_once_with("MatchCommands")
 
     async def test_replay_uses_the_original_held_stores_after_hosting(self):
         await self.setup_replay(LIVE_SIDE)

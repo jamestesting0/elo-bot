@@ -4,6 +4,8 @@ from elo_bot.features.finals.results import FinalResultSubmission, submit_result
 from elo_bot.core.finals import FinalError
 from elo_bot.db import Match, Player, RecordedMatch
 from elo_bot.db.final_models import FinalMatchResult, FinalPlayerProfile
+from elo_bot.db.sequential_models import HelperSequentialRun
+from tests.test_final_sequential_hosting import run_document
 
 
 class TestFinalResults(FinalScenarioCase):
@@ -20,6 +22,23 @@ class TestFinalResults(FinalScenarioCase):
                                      attempt=node.attempt, scores=scores or {contestants[0]: ["3.100"] * 7,
                                                                            contestants[1]: ["2.80"] * 7},
                                      winner=winner, outcome=outcome, reason=reason)
+
+    async def test_direct_result_waits_for_open_helper_and_terminal_cleanup(self):
+        final, source = await self.pairing()
+        request = self.request(final, source)
+        ledger = HelperSequentialRun.get_pymongo_collection()
+        row = run_document(match_id=source.id)
+        await ledger.insert_one(row)
+        with self.assertRaisesRegex(FinalError, "Helper hosting and cleanup"):
+            await submit_result(request)
+        await ledger.update_one({"_id": row["_id"]}, {"$set": {
+            "state": "TERMINAL", "open": False, "terminal_cleanup": "finish",
+        }})
+        with self.assertRaisesRegex(FinalError, "Helper hosting and cleanup"):
+            await submit_result(request)
+        self.assertEqual(await FinalMatchResult.count(), 0)
+        await ledger.update_one({"_id": row["_id"]}, {"$set": {"terminal_cleanup": None}})
+        self.assertEqual((await submit_result(request)).source_match_id, str(source.id))
 
     async def test_submission_is_official_and_profiles_are_separate_from_ranked_state(self):
         final, source = await self.pairing()

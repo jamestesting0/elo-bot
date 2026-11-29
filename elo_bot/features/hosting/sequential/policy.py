@@ -7,6 +7,8 @@ EVENT_LOG_LIMIT: Final = 200
 STATUS_EVENT_COUNT: Final = 10
 LIST_PAGE_SIZE: Final = 10
 PROMPT_TIMEOUT_SECONDS: Final = 120
+# Unfinished cleanup after a Helper job ends blocks its clan and match; give up and report it after this.
+TERMINAL_CLEANUP_RETRY_SECONDS: Final = 60 * 60
 
 HELPER_DISTRICT_NAMES: Final = {
     "CP": "Capital Peak",

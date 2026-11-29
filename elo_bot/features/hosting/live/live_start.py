@@ -406,7 +406,9 @@ async def _abort_live_start_locked(
             message = supplied
             if message is None:
                 channel = await ctx.bot.fetch_channel(channel_id)
-                message = await channel.fetch_message(message_id)
+                message = await channel.fetch_message(message_id) if channel else None
+                if message is None:
+                    continue
             embeds = deepcopy(message.embeds) or [ipy.Embed()]
             code, _ = match_title_parts(embeds[0].title)
             embeds[0].title = match_title("**Match Aborted**", code)

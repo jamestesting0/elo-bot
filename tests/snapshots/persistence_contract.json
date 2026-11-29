@@ -3624,6 +3624,18 @@
       "default": null,
       "description": "MongoDB document ObjectID"
      },
+     "cancel_requested_by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Cancel Requested By"
+     },
      "close_reason": {
       "anyOf": [
        {
@@ -3921,6 +3933,34 @@
      },
      "state": {
       "$ref": "#/$defs/SequentialRunState"
+     },
+     "terminal_cleanup": {
+      "anyOf": [
+       {
+        "enum": [
+         "finish",
+         "rollback"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Terminal Cleanup"
+     },
+     "terminal_cleanup_until": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Terminal Cleanup Until"
      },
      "thread_id": {
       "title": "Thread Id",

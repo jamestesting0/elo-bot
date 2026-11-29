@@ -49,7 +49,7 @@ async def open_regular_run(run: HelperSequentialRun) -> None:
         if run.previous_run_id is not None:
             latest = await runs.find_one({"match_id": run.match_id, "side": run.side},
                                          sort=[("created_at", -1)], session=session)
-            if latest is None or latest["_id"] != run.previous_run_id or latest["open"]:
+            if latest is None or latest["_id"] != run.previous_run_id or latest["open"] or latest.get("terminal_cleanup"):
                 raise FinalError("A newer Helper run exists. Use its progress message.")
         await runs.insert_one(run.model_dump(by_alias=True), session=session)
 
@@ -95,7 +95,9 @@ def side_filter(side: int | None) -> dict:
 
 
 async def open_runs(match_token: str, side: int | None = None) -> list[HelperSequentialRun]:
-    return await HelperSequentialRun.find({"match_token": match_token, "open": True, **side_filter(side)}).to_list()
+    return await HelperSequentialRun.find({"match_token": match_token,
+                                           "$or": [{"open": True}, {"terminal_cleanup": {"$ne": None}}],
+                                           **side_filter(side)}).to_list()
 
 
 async def open_run_refusal(match: Match, side: int | None = None) -> str | None:

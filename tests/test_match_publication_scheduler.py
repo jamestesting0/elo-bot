@@ -21,11 +21,13 @@ class TestMatchPublicationScheduler(unittest.IsolatedAsyncioTestCase):
             "elo_bot.extensions.match.lifecycle.resume_deleted_thread_effects", new_callable=AsyncMock,
         ))
         with patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'), model), \
-                patch('elo_bot.extensions.match.lifecycle.repair_match_messages', new_callable=AsyncMock) as repair:
+                patch('elo_bot.extensions.match.lifecycle.repair_match_messages', new_callable=AsyncMock) as repair, \
+                patch('elo_bot.extensions.match.lifecycle.restart_watchers', new_callable=AsyncMock) as restart:
             await cog.repair_match_publications.callback.func(cog)
 
         self.assertEqual([call.args[0] for call in cog._finalize_match_results.await_args_list],
                          ["FIRST", "SECOND"])
+        restart.assert_awaited_once_with(bot)
         repair.assert_awaited_once_with(bot)
         resume_deleted.assert_awaited_once_with()
         model.find.assert_called_once_with({

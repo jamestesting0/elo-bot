@@ -9,6 +9,7 @@ from interactions import utils
 from pymongo.errors import PyMongoError
 
 import elo_bot.features.hosting.war.result_store as result_store
+from elo_bot.features.hosting.sequential.service import restart_watchers
 from elo_bot.discord.decorators import acknowledge_privately
 from elo_bot.discord.message_edits import edit_channel_message
 from elo_bot.config.emojis import (
@@ -731,6 +732,10 @@ class MatchLifecycleCommands:
     @ipy.Task.create(ipy.IntervalTrigger(minutes=5))
     async def repair_match_publications(self) -> None:
         async with self._match_publication_repair_lock:
+            try:
+                await restart_watchers(self.bot)
+            except PyMongoError:
+                logging.exception("Unable to resume Helper sequential watchers")
             matches = await Match.find({
                 "result_operation.completed": True,
                 "result_operation.published": False,

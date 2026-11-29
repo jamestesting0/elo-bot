@@ -4078,6 +4078,31 @@
       "title": "BaseStore",
       "type": "object"
      },
+     "BaseStoreRetirement": {
+      "properties": {
+       "message_id": {
+        "title": "Message Id",
+        "type": "integer"
+       },
+       "reservation_id": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Reservation Id"
+       }
+      },
+      "required": [
+       "message_id"
+      ],
+      "title": "BaseStoreRetirement",
+      "type": "object"
+     },
      "FinalResultOperation": {
       "properties": {
        "after": {
@@ -4836,6 +4861,13 @@
       ],
       "default": null,
       "title": "Autowin Winner Id"
+     },
+     "base_store_retirements": {
+      "additionalProperties": {
+       "$ref": "#/$defs/BaseStoreRetirement"
+      },
+      "title": "Base Store Retirements",
+      "type": "object"
      },
      "base_submission": {
       "anyOf": [

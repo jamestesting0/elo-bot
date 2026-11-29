@@ -7,7 +7,7 @@ from beanie.odm.settings.document import DocumentSettings
 from pymongo.errors import OperationFailure
 
 from elo_bot.features.base_store import storage
-from elo_bot.features.base_store import repository
+from elo_bot.features.base_store import repository, retirement
 from elo_bot.features.base_store.messages import StoredBaseMessageRetirement
 from elo_bot.features.base_store.slots import clear_all_base_store_slots
 from elo_bot.db import BaseStore, Match, Participant
@@ -98,7 +98,8 @@ class TestBaseStoreStorage(unittest.IsolatedAsyncioTestCase):
     async def test_expiry_retires_the_message_of_the_cleared_reservation(self) -> None:
         with (
             patch.object(repository, "latest_completed_raid_weekend_end_timestamp", return_value=200),
-            patch.object(repository, "retire_stored_base_message", new_callable=AsyncMock) as retire,
+            patch.object(retirement, "retire_stored_base_message", new_callable=AsyncMock) as retire,
+            patch.object(Match, "find_one", new=AsyncMock(return_value=self.match)),
         ):
             await repository.clear_expired_base_store_reservations([self.match], bot=self.bot)
 
@@ -106,14 +107,14 @@ class TestBaseStoreStorage(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.match.participants[0].opponent_bases_stored)
         self.assertEqual(retire.await_args_list, [
             call(self.bot, StoredBaseMessageRetirement("42", 43, "releasing")),
-            call(self.bot, StoredBaseMessageRetirement("42", 43, "raid_weekend_ended")),
+            call(self.bot, StoredBaseMessageRetirement("42", 43, "raid_weekend_ended"), require_confirmation=True),
         ])
 
     async def test_expiry_conflict_rereads_only_reservation_candidates(self) -> None:
         self.collection.update_one.return_value.matched_count = 0
         with (
             patch.object(repository, "latest_completed_raid_weekend_end_timestamp", return_value=200),
-            patch.object(repository, "retire_stored_base_message", new_callable=AsyncMock),
+            patch.object(retirement, "retire_stored_base_message", new_callable=AsyncMock),
             patch.object(Match, "find", return_value=MagicMock(to_list=AsyncMock(return_value=[self.match]))) as find,
         ):
             self.assertEqual(await repository.fetch_reconciled_base_store_matches(bot=self.bot), [self.match])
@@ -121,6 +122,7 @@ class TestBaseStoreStorage(unittest.IsolatedAsyncioTestCase):
         reservation_filter = {"$or": [
             {"participants.base_store": {"$type": "object"}},
             {"participants.opponent_bases_stored": True},
+            {"base_store_retirements": {"$exists": True, "$ne": {}}},
         ]}
         self.assertEqual(find.call_args_list, [call(reservation_filter), call(reservation_filter)])
 
@@ -150,7 +152,7 @@ class TestBaseStoreStorage(unittest.IsolatedAsyncioTestCase):
             patch.object(repository, "latest_completed_raid_weekend_end_timestamp", return_value=200),
             patch.object(repository, "Match") as match_model,
             patch.object(repository, "Clan") as clan_model,
-            patch.object(repository, "retire_stored_base_message", new_callable=AsyncMock) as retire,
+            patch.object(retirement, "retire_stored_base_message", new_callable=AsyncMock) as retire,
         ):
             match_model.find.return_value.to_list = AsyncMock(side_effect=[[self.match], [replacement]])
             clan_model.find_one = AsyncMock(return_value=clan)
@@ -171,7 +173,7 @@ class TestBaseStoreStorage(unittest.IsolatedAsyncioTestCase):
         with (
             patch("elo_bot.features.base_store.slots.Match") as match_model,
             patch("elo_bot.features.base_store.slots.Clan") as clan_model,
-            patch("elo_bot.features.base_store.slots.retire_stored_base_message", new_callable=AsyncMock) as retire,
+            patch("elo_bot.features.base_store.retirement.retire_stored_base_message", new_callable=AsyncMock) as retire,
         ):
             match_model.find.return_value.to_list = AsyncMock(side_effect=[[self.match], [replacement]])
             clan_model.find_all.return_value.to_list = AsyncMock(return_value=[clan])

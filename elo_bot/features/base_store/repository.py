@@ -1,7 +1,6 @@
 import interactions as ipy
 
-from elo_bot.features.base_store.messages import StoredBaseMessageRetirement, retire_stored_base_message
-from elo_bot.features.base_store.legacy import resolve_stored_base_message_ids
+from elo_bot.features.base_store.retirement import release_expired_store, retry_expired_store_messages
 from elo_bot.config.game import BASE_STORE_SLOTS, REPLAY_CLAN_SUFFIX
 from elo_bot.features.base_store.slots import (
     collect_base_store_slot_owners, get_participant_base_store, is_unmapped_base_store_reservation,
@@ -32,26 +31,13 @@ async def clear_expired_base_store_reservations(matches: list[Match], *, bot: ip
     cutoff = latest_completed_raid_weekend_end_timestamp()
     reconciled = True
     for match in matches:
+        await retry_expired_store_messages(bot, match)
         for index, participant in enumerate(match.participants):
             stored_at = get_base_store_timestamp(participant)
             if stored_at is None or stored_at > cutoff:
                 continue
-            message_ids = await resolve_stored_base_message_ids(bot, match, index)
-            if message_ids is None:
-                continue
-            for message_id in message_ids:
-                await retire_stored_base_message(
-                    bot, StoredBaseMessageRetirement(match.thread, message_id, "releasing"),
-                )
-            store = participant.base_store
-            live_id = store.reservation_id if store and store.is_live else None
-            if not await match.clear_base_store(index, reset_stored_flag=True):
+            if not await release_expired_store(bot, match, index):
                 reconciled = False
-                continue
-            for message_id in message_ids:
-                await retire_stored_base_message(
-                    bot, StoredBaseMessageRetirement(match.thread, message_id, "raid_weekend_ended", live_id),
-                )
     return reconciled
 
 
@@ -59,6 +45,7 @@ async def fetch_reconciled_base_store_matches(*, bot: ipy.Client | None = None) 
     reservation_filter = {"$or": [
         {"participants.base_store": {"$type": "object"}},
         {"participants.opponent_bases_stored": True},
+        {"base_store_retirements": {"$exists": True, "$ne": {}}},
     ]}
     matches = await Match.find(reservation_filter).to_list()
     if not await clear_expired_base_store_reservations(matches, bot=bot):

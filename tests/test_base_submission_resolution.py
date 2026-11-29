@@ -48,7 +48,7 @@ class TestBaseSubmissionResolution(unittest.IsolatedAsyncioTestCase):
         async def update_pending(query, update):
             updates = update["$set"]
             phase = updates.get("resolution.phase") or updates.get("resolution", {}).get("phase")
-            if phase == self.fail_phase:
+            if phase is not None and phase == self.fail_phase:
                 raise OperationFailure("synthetic pending write failure")
             for key, expected in query.items():
                 current = self.row
@@ -62,7 +62,8 @@ class TestBaseSubmissionResolution(unittest.IsolatedAsyncioTestCase):
                 for field in fields:
                     target = target[field]
                 target[last] = deepcopy(value)
-            self.events.append(f"persist:{phase}")
+            if phase is not None:
+                self.events.append(f"persist:{phase}")
             return UpdateResult({"n": 1, "nModified": 1}, acknowledged=True)
 
         self.pending_collection = MagicMock(
@@ -102,9 +103,11 @@ class TestBaseSubmissionResolution(unittest.IsolatedAsyncioTestCase):
             if "components" in kwargs:
                 self.message.components = kwargs["components"]
             self.events.append("review:edit")
+            return self.message
 
         self.message.edit = AsyncMock(side_effect=edit)
-        self.submitter = MagicMock(send=AsyncMock())
+        self.sent_notice = SimpleNamespace(id=4444, author=SimpleNamespace(id=42), nonce=None, embeds=[])
+        self.submitter = MagicMock(send=AsyncMock(return_value=self.sent_notice))
         self.bot = MagicMock(spec=ipy.Client)
         self.bot.ext = {}
         self.bot.user = SimpleNamespace(id=42)
@@ -156,6 +159,46 @@ class TestBaseSubmissionResolution(unittest.IsolatedAsyncioTestCase):
         self.base_collection.insert_one.assert_not_awaited()
         self.submitter.send.assert_awaited_once()
 
+    async def test_duplicate_link_inserted_after_acceptance_claim_rejects_without_touching_other_base(self) -> None:
+        insert = self.base_collection.insert_one.side_effect
+        competing_id = PydanticObjectId()
+
+        async def insert_with_competing_base(row, **kwargs):
+            if not self.bases:
+                self.assertEqual(self.row["resolution"]["phase"], "accepting")
+                await insert(dict(row, _id=competing_id, quality="Good"), **kwargs)
+            return await insert(row, **kwargs)
+
+        self.base_collection.insert_one.side_effect = insert_with_competing_base
+
+        await self.accept(self.context())
+
+        self.assertEqual(set(self.bases), {competing_id})
+        self.assertEqual(self.bases[competing_id]["quality"], "Good")
+        self.assertEqual(self.row["resolution"]["phase"], "rejected")
+        self.assertIn("already exists", self.row["resolution"]["reason"])
+        self.assertTrue(self.review_status().startswith("Rejected"))
+        self.submitter.send.assert_awaited_once()
+        self.assertTrue(all(button.disabled for button in self.message.components.components))
+
+        # A retry observes the same durable rejection without another insert or notification.
+        ctx = self.context()
+        await self.accept(ctx, quality="Excellent")
+        self.assertIn("already rejected", ctx.send.await_args.args[0])
+        self.assertEqual(self.base_collection.insert_one.await_count, 1)
+        self.submitter.send.assert_awaited_once()
+
+    async def test_unidentified_unique_collision_does_not_claim_a_duplicate_link(self) -> None:
+        self.base_collection.insert_one.side_effect = DuplicateKeyError("synthetic unspecified constraint")
+        ctx = self.context()
+
+        await self.accept(ctx)
+
+        self.assertEqual(self.row["resolution"]["phase"], "accepting")
+        self.assertIn("Retry the same decision", ctx.send.await_args.args[0])
+        self.message.edit.assert_not_awaited()
+        self.submitter.send.assert_not_awaited()
+
     async def test_duplicate_rejection_save_failure_keeps_review_retryable(self) -> None:
         # Given a duplicate discovered after the Accept modal was opened, but saving fails.
         self.fail_phase = "rejected"
@@ -175,14 +218,126 @@ class TestBaseSubmissionResolution(unittest.IsolatedAsyncioTestCase):
             with patch.object(self.message, "edit", new=AsyncMock(side_effect=ipy.errors.HTTPException(
                 MagicMock(status=500), "edit failed",
             ))):
-                with self.assertRaises(ipy.errors.HTTPException):
-                    await self.accept(self.context())
+                ctx = self.context()
+                await self.accept(ctx)
+                self.assertIn("decision was saved as rejected", ctx.send.await_args.args[0])
+                self.assertIn("review message", ctx.send.await_args.args[0])
+                self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
             # When a stale Accept retries after the publication failure.
             await self.accept(self.context())
-        # Then it republishes the saved rejection, without inserting a base.
+        # Then it repairs the review without resending the notice or inserting a base.
+        self.submitter.send.assert_awaited_once()
+        self.assertTrue(self.row["resolution_delivery"]["review_published"])
+        self.assertEqual(self.row["resolution_delivery"]["notification_message_id"], "4444")
         self.assertEqual(self.row["resolution"]["phase"], "rejected")
         self.assertEqual(self.review_status(), "Rejected by **[Member 789](<https://discordapp.com/users/789?tab=wishlist>)**")
         self.base_collection.insert_one.assert_not_awaited()
+
+    async def test_background_recovery_notifies_despite_unavailable_review_channel(self) -> None:
+        for channel in (None, SimpleNamespace(), SimpleNamespace(guild=self.context().guild)):
+            with self.subTest(channel=channel):
+                self.row.pop("resolution", None)
+                self.row.pop("resolution_delivery", None)
+                self.submitter.send.reset_mock()
+                submission = await PendingBaseSubmission.get("9001")
+                await submission.claim_resolution(SubmissionRejection(reviewer_id="789", reason="Test"))
+                self.bot.fetch_channel = AsyncMock(return_value=channel)
+                with patch.object(PendingBaseSubmission, "find") as pending:
+                    pending.return_value.sort.return_value.limit.return_value.to_list = AsyncMock(
+                        return_value=[SimpleNamespace(id="9001")],
+                    )
+                    await self.cog._recover_submission_deliveries()
+
+                self.assertEqual(self.row["resolution"]["phase"], "rejected")
+                self.assertFalse(self.row["resolution_delivery"]["review_published"])
+                self.assertEqual(self.row["resolution_delivery"]["notification_message_id"], "4444")
+                self.message.edit.assert_not_awaited()
+                self.submitter.send.assert_awaited_once()
+
+    async def test_unavailable_fallback_stays_pending_without_recording_a_send_attempt(self) -> None:
+        self.submitter.send.side_effect = ipy.errors.Forbidden(MagicMock(status=403), "DMs disabled")
+        self.bot.fetch_channel = AsyncMock(return_value=SimpleNamespace())
+        ctx = self.context()
+        await self.reject(ctx)
+
+        self.assertIn("submitter notice", ctx.send.await_args.args[0])
+        self.assertTrue(self.row["resolution_delivery"]["review_published"])
+        self.assertTrue(self.row["resolution_delivery"]["notification_fallback"])
+        self.assertIsNone(self.row["resolution_delivery"]["notification_attempted_at"])
+        self.assertIsNone(self.row["resolution_delivery"]["notification_message_id"])
+
+    async def test_uncertain_dm_ack_is_reconciled_by_review_id_without_resending(self) -> None:
+        messages = [SimpleNamespace(
+            id=1111, author=SimpleNamespace(id=42), nonce=None,
+            embeds=[ipy.Embed(title="Base Submission Accepted").add_field(name="Review ID", value="`9000`")],
+        )]
+        async def history(**_kwargs):
+            for message in messages:
+                yield message
+
+        history_source = MagicMock(side_effect=history)
+        self.submitter.fetch_dm = AsyncMock(return_value=SimpleNamespace(history=history_source))
+
+        async def send_dm(*, embed, **_kwargs):
+            self.sent_notice.embeds = [embed]
+            messages.append(self.sent_notice)
+            raise ipy.errors.HTTPException(MagicMock(status=500), "synthetic lost send acknowledgment")
+
+        self.submitter.send.side_effect = send_dm
+        ctx = self.context()
+        await self.accept(ctx)
+        self.assertEqual(self.row["resolution"]["phase"], "accepted")
+        self.assertTrue(self.review_status().startswith("Accepted"))
+        self.assertIn("submitter notice", ctx.send.await_args.args[0])
+        self.assertIsNone(self.row["resolution_delivery"]["notification_message_id"])
+        self.assertIsNone(self.row["resolution_delivery"]["notification_claim"])
+
+        self.bot.ext = {}
+        self.cog = base_module.BaseCommands(self.bot)
+        with patch.object(PendingBaseSubmission, "find") as pending:
+            pending.return_value.sort.return_value.limit.return_value.to_list = AsyncMock(
+                return_value=[SimpleNamespace(id="9001")],
+            )
+            await self.cog._recover_submission_deliveries()
+
+        self.assertEqual(self.row["resolution_delivery"]["notification_message_id"], "4444")
+        history_source.assert_called_once()
+        self.assertEqual(history_source.call_args.kwargs["limit"], 0)
+        self.submitter.send.assert_awaited_once()
+        sent = self.submitter.send.await_args.kwargs
+        self.assertTrue(sent["enforce_nonce"])
+        self.assertEqual(len(sent["nonce"]), 24)
+        self.message.edit.assert_awaited_once()
+        self.assertEqual(len(self.bases), 1)
+
+    async def test_uncertain_fallback_keeps_its_destination_and_reuses_the_saved_post(self) -> None:
+        self.submitter.mention = "<@123>"
+        self.submitter.send.side_effect = ipy.errors.Forbidden(MagicMock(status=403), "DMs disabled")
+        self.submitter.fetch_dm = AsyncMock()
+
+        async def send_fallback(_content, *, embed, allowed_mentions, nonce, enforce_nonce):
+            self.assertTrue(enforce_nonce)
+            self.assertEqual(allowed_mentions.users, [123])
+            self.sent_notice.embeds = [embed]
+            raise ipy.errors.HTTPException(MagicMock(status=500), "synthetic lost fallback acknowledgment")
+
+        async def history(**_kwargs):
+            yield self.sent_notice
+
+        fallback = SimpleNamespace(send=AsyncMock(side_effect=send_fallback),
+                                   history=MagicMock(side_effect=history))
+        self.bot.fetch_channel = AsyncMock(return_value=fallback)
+        await self.reject(self.context())
+        self.assertTrue(self.row["resolution_delivery"]["notification_fallback"])
+        self.assertIsNone(self.row["resolution_delivery"]["notification_message_id"])
+
+        await self.reject(self.context())
+
+        self.assertEqual(self.row["resolution_delivery"]["notification_message_id"], "4444")
+        self.submitter.send.assert_awaited_once()
+        self.submitter.fetch_dm.assert_not_awaited()
+        fallback.send.assert_awaited_once()
+        fallback.history.assert_called_once()
 
     async def test_accepted_decision_survives_failed_delete_and_stale_reject(self) -> None:
         # Given: removing the pending row would fail after the base insert.
@@ -240,16 +395,23 @@ class TestBaseSubmissionResolution(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(str(base_extraction_module.SUCCESS_EMOJI), ctx.send.await_args.args[0])
 
     async def test_fingerprint_status_failure_does_not_prevent_accepted_notification(self):
-        await self.accept(self.context())
-        submission = await PendingBaseSubmission.get("9001")
-        self.submitter.send.reset_mock()
+        original = BaseLayout.get
+        attempts = 0
+
+        async def get_base(*args, **kwargs):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 2:
+                raise AutoReconnect("status unavailable")
+            return await original(*args, **kwargs)
+
         ctx = self.context()
-        with patch.object(BaseLayout, "get", new=AsyncMock(side_effect=AutoReconnect("status unavailable"))):
-            await self.cog._show_submission_resolution(ctx, submission, newly_resolved=True)
+        with patch.object(BaseLayout, "get", new=AsyncMock(side_effect=get_base)):
+            await self.accept(ctx)
+
         self.assertIn("was accepted", ctx.send.await_args.args[0])
         self.assertIn("temporarily unavailable", ctx.send.await_args.args[0])
         self.submitter.send.assert_awaited_once()
-        self.assertEqual(self.row["resolution"]["phase"], "accepted")
 
     async def test_failed_rejection_save_never_paints_rejected_or_reads_base_layout(self) -> None:
         # Given: the rejected decision cannot be saved.
@@ -313,7 +475,7 @@ class TestBaseSubmissionResolution(unittest.IsolatedAsyncioTestCase):
         self.message.edit.assert_not_awaited()
         self.submitter.send.assert_not_awaited()
 
-    async def test_terminal_acceptance_replay_repaints_original_reviewer_without_notifying_again(self) -> None:
+    async def test_terminal_acceptance_replay_keeps_original_reviewer_without_notifying_again(self) -> None:
         # Given: acceptance completed before a process restart.
         await self.accept(self.context(), builder="42")
         self.bot.ext = {}

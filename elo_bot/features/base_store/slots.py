@@ -1,7 +1,6 @@
 from interactions import Client
 
-from elo_bot.features.base_store.legacy import resolve_stored_base_message_ids
-from elo_bot.features.base_store.messages import StoredBaseMessageRetirement, retire_stored_base_message
+from elo_bot.features.base_store.retirement import release_expired_store, retry_expired_store_messages
 from elo_bot.config.game import BASE_STORE_SLOTS
 from elo_bot.core.raid_weekend import latest_completed_raid_weekend_end_timestamp
 from elo_bot.db import Clan, Match, Participant
@@ -77,25 +76,14 @@ async def clear_all_base_store_slots(*, bot: Client | None = None) -> None:
     cutoff = latest_completed_raid_weekend_end_timestamp()
     matches = await Match.find().to_list()
     for match in matches:
+        await retry_expired_store_messages(bot, match)
         for index, participant in enumerate(getattr(match, "participants", []) or []):
             store = participant.base_store
             if store is None and not is_unmapped_base_store_reservation(match, index):
                 continue
             if store is not None and store.stored_at is not None and store.stored_at > cutoff:
                 continue
-            message_ids = await resolve_stored_base_message_ids(bot, match, index)
-            if message_ids is None:
-                continue
-            for message_id in message_ids:
-                await retire_stored_base_message(bot, StoredBaseMessageRetirement(match.thread, message_id, "releasing"))
-            if await match.clear_base_store(index, reset_stored_flag=True):
-                for message_id in message_ids:
-                    await retire_stored_base_message(
-                        bot, StoredBaseMessageRetirement(
-                            match.thread, message_id, "raid_weekend_ended",
-                            store.reservation_id if store and store.is_live else None,
-                        ),
-                    )
+            await release_expired_store(bot, match, index)
 
     remaining = await Match.find().to_list()
     occupied_slots = collect_base_store_slot_owners(remaining)

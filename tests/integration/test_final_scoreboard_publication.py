@@ -28,7 +28,7 @@ class TestFinalScoreboardPublication(FinalScenarioCase):
         self.channels = {THREAD_ID: self.channel(), self.final.channel_id: self.channel()}
         self.public_failure = None
 
-        async def fetch_channel(channel_id):
+        async def fetch_channel(channel_id, *, force=False):
             if int(channel_id) == self.final.channel_id and self.public_failure:
                 raise self.public_failure
             return self.channels[int(channel_id)]

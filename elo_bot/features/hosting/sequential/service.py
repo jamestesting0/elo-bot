@@ -1073,17 +1073,47 @@ async def list_page(state: str, clan: str | None, page: int) -> tuple[ipy.Embed,
     return ui.list_embed(shown, names), [ui.list_components(page, total_pages, state, clan)], total_pages
 
 
-async def close_runs_for_thread(thread_id: str) -> None:
+async def close_runs_for_thread(thread_id: str) -> bool:
+    all_closed = True
     for run in await HelperSequentialRun.find({"thread_id": thread_id, "open": True}).to_list():
         async with _RUN_LOCKS.setdefault(run.id, anyio.Lock()):
             current = await HelperSequentialRun.get(run.id)
             if current is None or not current.open:
                 continue
             if current.job_id:
-                try:
-                    async with helper_session() as session:
-                        await helper_client().cancel(session, current.job_id)
-                except (aiohttp.ClientError, TimeoutError):
-                    logging.exception("Helper job %s could not be cancelled after its thread was deleted", current.job_id)
-                    await record_event(current, "cancel_failed", "thread deleted")
-            await close_run(current, "The match thread was deleted.")
+                if not await _cancel_deleted_thread_job(current):
+                    all_closed = False
+                    continue
+                reason = "The match thread was deleted."
+            else:
+                # Without the thread nobody can adopt the job, so close the record as Discard in
+                # /match helper recover would. Helper refuses a new job in a clan that still has one open.
+                logging.warning("Deleted thread %s had an unconfirmed Helper run %s", thread_id, current.id)
+                reason = ("The match thread was deleted before Helper confirmed the job. "
+                          "Helper may still be hosting; check in game.")
+            if not await close_run(current, reason):
+                latest = await HelperSequentialRun.get(current.id)
+                if latest is None or latest.open:
+                    all_closed = False
+    return all_closed
+
+
+async def _cancel_deleted_thread_job(run: HelperSequentialRun) -> bool:
+    assert run.job_id is not None
+    client = helper_client()
+    async with helper_session() as session:
+        job = await client.read(session, run.job_id)
+        if isinstance(job, HelperJobNotFound) or (
+            isinstance(job, HelperSequentialJob) and job.id == run.job_id and job.status in TERMINAL_JOB_STATUSES
+        ):
+            return True
+        try:
+            await client.cancel(session, run.job_id)
+        except (aiohttp.ClientError, TimeoutError):
+            logging.exception("Helper job %s could not be cancelled after its thread was deleted", run.job_id)
+            await record_event(run, "cancel_failed", "thread deleted")
+            return False
+        job = await client.read(session, run.job_id)
+    return isinstance(job, HelperJobNotFound) or (
+        isinstance(job, HelperSequentialJob) and job.id == run.job_id and job.status in TERMINAL_JOB_STATUSES
+    )

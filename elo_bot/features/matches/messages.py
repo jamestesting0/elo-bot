@@ -159,8 +159,12 @@ async def _publish_match_message(
         embed.color = embed_color()
     public = public_channel is not None
     public_final = public and is_final_match(match)
+    bracket_reply = None
     if public_final and match.final_id:
         final = await EloFinal.get(PydanticObjectId(match.final_id))
+        if final and final.bracket_message_id:
+            # A new Final announcement replies to the bracket; it still sends if the bracket was deleted.
+            bracket_reply = ipy.MessageReference(message_id=int(final.bracket_message_id), fail_if_not_exists=False)
         embed.set_author(name=final_season_label(final.season_number) if final else "Elo Final")
         code = match.final_node_id
         if status:
@@ -183,9 +187,9 @@ async def _publish_match_message(
             if final_role:
                 message = await channel.send(final_role, embed=pending, components=[],
                     allowed_mentions=ipy.AllowedMentions(roles=[FINAL_NOTIFICATION_ROLE]),
-                    nonce=f"f{match.id}", enforce_nonce=True)
+                    nonce=f"f{match.id}", enforce_nonce=True, reply_to=bracket_reply)
             else:
-                message = await channel.send(content, embed=pending, components=[])
+                message = await channel.send(content, embed=pending, components=[], reply_to=bracket_reply)
     else:
         if (str(message.id) != str(old_message_id)
                 or int(message._channel_id) != int(public_channel.id if public else ctx.channel_id)):

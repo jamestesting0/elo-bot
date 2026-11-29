@@ -243,7 +243,7 @@ async def request_cancellation(final: EloFinal, reason: str) -> None:
             raise FinalError("Finish pending result and payout recovery before cancelling the ongoing Final.")
         await collection.update_one({"_id": final.id}, {"$set": {"state": "CANCELLING", "prediction_state": "CLOSED",
             "cancel_reason": reason.strip(), "repair_pending": True, "publication_pending": True,
-            "thread_cleanup_at": int(time.time()) + FINAL_THREAD_RETENTION},
+            "thread_cleanup_at": int(time.time()) + FINAL_THREAD_RETENTION, "thread_archive_pending": True},
             "$inc": {"revision": 1, "result_revision": 1}}, session=session)
         await FinalBettingMarket.get_pymongo_collection().update_many({"final_id": str(final.id), "state": "OPEN"},
             {"$set": {"state": "CLOSED"}, "$inc": {"version": 1}}, session=session)
@@ -274,7 +274,8 @@ async def end_final(final: EloFinal) -> None:
         now = int(time.time())
         await freeze_prediction_awards(current, session)
         await collection.update_one({"_id": current.id}, {"$set": {"state": "COMPLETED", "active": False,
-            "completed_at": now, "thread_cleanup_at": now + FINAL_THREAD_RETENTION, "publication_pending": True,
+            "completed_at": now, "thread_cleanup_at": now + FINAL_THREAD_RETENTION, "thread_archive_pending": True,
+            "publication_pending": True,
             "prediction_state": "CLOSED"},
             "$inc": {"revision": 1}}, session=session)
         await withdraw_pending(final.id, session)

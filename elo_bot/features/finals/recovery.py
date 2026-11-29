@@ -1,6 +1,7 @@
 from collections.abc import Awaitable, Callable
 
 import interactions as ipy
+from aiohttp import ClientError
 from beanie import PydanticObjectId
 from pymongo.errors import PyMongoError
 
@@ -14,6 +15,7 @@ from elo_bot.features.hosting.self_hosted.invitations import invite_eligible_pla
 from elo_bot.features.tokens.settlement import recover_market, set_settlement_intent
 from elo_bot.features.tokens.round_betting import publish_betting_round, round_post_pending
 from elo_bot.db import EloFinal, Match
+from elo_bot.discord.channels import ChannelLookupUnverified, fetch_existing_channel
 from elo_bot.db.final_models import FinalMatchResult
 from elo_bot.db.token_models import FinalBettingMarket
 from elo_bot.features.base_store.storage import BaseStoreReleaseConflict, BaseStoreReleaseDenied
@@ -169,8 +171,11 @@ async def recover_final(final: EloFinal, *, bot=None,
     for node in final.nodes.values():
         if bot is not None and node.match_id and node.thread_id and not node.result_id:
             try:
-                await bot.fetch_channel(int(node.thread_id))
-            except ipy.errors.NotFound:
+                thread = await fetch_existing_channel(bot, int(node.thread_id))
+            except (ipy.errors.HTTPException, ChannelLookupUnverified, ClientError, TimeoutError, OSError):
+                pending.append(f"{node.id}: thread access could not be verified. Its reservations remain owned.")
+                continue
+            if thread is None:
                 source = await Match.get(node.match_id)
                 if source and release_deleted is not None:
                     await release_deleted(source)
@@ -179,8 +184,6 @@ async def recover_final(final: EloFinal, *, bot=None,
                     continue
                 await mark_deleted_attempt(final, node, source)
                 pending.append(f"{node.id}: thread deleted; use `/final round start` or `/final match result`.")
-            except ipy.errors.HTTPException:
-                pending.append(f"{node.id}: thread access could not be verified. Its reservations remain owned.")
         if final.state not in {"CANCELLING", "CANCELLED"} and node.provisioning and node.match_id and not node.thread_id:
             source = await Match.get(node.match_id)
             if source and source.thread and source.final_contestant_revision == node.contestant_revision and source.final_attempt == node.attempt:

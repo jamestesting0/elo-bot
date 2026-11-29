@@ -79,13 +79,23 @@ class TestMatchCommands(MatchCommandsCase):
             ctx.custom_id = "match_host|TOKEN|0"
             await self.cog.host_match_button.callback.func(self.cog, ctx)
             self.assertEqual(match.hosts, ["555", None])
-            self.assertIn("New Host", public_message.edit.await_args.kwargs["embed"]["description"])
+            public = public_message.edit.await_args.kwargs["embed"]
+            # The legacy three-field post gains Host after Players, keeps Time and loses its description sentence.
+            self.assertEqual([field["name"] for field in public["fields"]],
+                             ["**Players**", "**Host**", "**Time**", "**Host Clan**"])
+            self.assertIn("New Host", public["fields"][1]["value"])
+            self.assertEqual(public["fields"][2]["value"], "100")
+            self.assertEqual(public["description"], "")
+            public_message.embeds = [ipy.Embed.from_dict(public)]
 
             ctx.custom_id = "host_clan_select|TOKEN|0"
             await self.cog.host_clan_select.callback.func(self.cog, ctx)
             self.assertEqual(match.host_clans, ["#NEW", None])
             occupy.assert_awaited_once_with(match, 0, 1)
-            self.assertIn("New Clan", public_message.edit.await_args.kwargs["embed"]["fields"][2]["value"])
+            public = public_message.edit.await_args.kwargs["embed"]
+            self.assertEqual([(field["name"], "New Clan" in field["value"]) for field in public["fields"]],
+                             [("**Players**", False), ("**Host**", False), ("**Time**", False), ("**Host Clan**", True)])
+            self.assertEqual(public["fields"][2]["value"], "100")
             self.assertNotIn("components", public_message.edit.await_args.kwargs)
 
             ctx.custom_id = "match_abort|TOKEN|0"
@@ -389,7 +399,7 @@ class TestMatchCommands(MatchCommandsCase):
         stale_match.abort_started_live_match = AsyncMock(return_value=False)
         message = MagicMock(id=777, delete=AsyncMock(), edit=AsyncMock(), embeds=[])
         with (
-                patch_sites(('elo_bot.extensions.match.lifecycle.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'),
+                patch_sites(('elo_bot.features.matches.thread_cleanup.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'),
                       new_callable=AsyncMock) as clear_bases,
                 patch_sites(('elo_bot.extensions.match.result_store.free_clan', 'elo_bot.extensions.match.dashboards.free_clan', 'elo_bot.features.matches.resources.free_clan'),
                       new_callable=AsyncMock) as free_clan,
@@ -409,7 +419,7 @@ class TestMatchCommands(MatchCommandsCase):
         missing_message_id.abort_started_live_match = AsyncMock(return_value=True)
         supplied_message = MagicMock(id=777, delete=AsyncMock(), edit=AsyncMock(), embeds=[])
         with (
-                patch_sites(('elo_bot.extensions.match.lifecycle.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'),
+                patch_sites(('elo_bot.features.matches.thread_cleanup.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'),
                       new_callable=AsyncMock) as clear_bases,
                 patch_sites(('elo_bot.extensions.match.result_store.free_clan', 'elo_bot.extensions.match.dashboards.free_clan', 'elo_bot.features.matches.resources.free_clan'),
                       new_callable=AsyncMock) as free_clan,
@@ -431,7 +441,7 @@ class TestMatchCommands(MatchCommandsCase):
         )
         unassigned.abort_started_live_match = AsyncMock(return_value=True)
         with (
-                patch_sites(('elo_bot.extensions.match.lifecycle.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'),
+                patch_sites(('elo_bot.features.matches.thread_cleanup.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'),
                       new_callable=AsyncMock) as clear_bases,
                 patch_sites(('elo_bot.extensions.match.result_store.free_clan', 'elo_bot.extensions.match.dashboards.free_clan', 'elo_bot.features.matches.resources.free_clan'),
                       new_callable=AsyncMock) as free_clan,
@@ -451,7 +461,7 @@ class TestMatchCommands(MatchCommandsCase):
         two_clans.abort_started_live_match = AsyncMock(return_value=True)
         message = MagicMock(id=777, delete=AsyncMock(), edit=AsyncMock(), embeds=[])
         with (
-                patch_sites(('elo_bot.extensions.match.lifecycle.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'),
+                patch_sites(('elo_bot.features.matches.thread_cleanup.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'),
                       new_callable=AsyncMock),
                 patch_sites(('elo_bot.extensions.match.result_store.free_clan', 'elo_bot.extensions.match.dashboards.free_clan', 'elo_bot.features.matches.resources.free_clan'),
                       new_callable=AsyncMock) as free_clan,
@@ -465,6 +475,28 @@ class TestMatchCommands(MatchCommandsCase):
                 call("#TWO", expected_thread="12345"),
             ],
         )
+
+    async def test_final_abort_refreshes_the_bracket_only_after_a_committed_abort(self) -> None:
+        from elo_bot.features.hosting.live import live_start
+        for committed in (True, False):
+            with self.subTest(committed=committed):
+                final_match = MagicMock(
+                    format="elo_final_seven", final_id="0123456789abcdef01234567", times=[1000, None],
+                    hosts=[None, None], host_clans=[None, None], old_msgs=[None, None], thread="12345", msg=None,
+                )
+                final_match.abort_started_live_match = AsyncMock(return_value=committed)
+                with (
+                        patch("elo_bot.features.hosting.live.live_start.schedule_channel_name_edit"),
+                        patch("elo_bot.features.hosting.live.live_start.refresh_bracket",
+                              new_callable=AsyncMock) as refresh,
+                ):
+                    ctx = MagicMock(bot=self.bot)
+                    self.assertIs(await live_start.abort_live_start(ctx, live_start.LiveAbort(final_match, None)),
+                                  committed)
+                if committed:
+                    refresh.assert_awaited_once_with(self.bot, "0123456789abcdef01234567")
+                else:
+                    refresh.assert_not_awaited()
 
     async def test_match_abort_preserves_persistent_host_clans(self) -> None:
         from elo_bot.db.match_models import ExpectedLiveStartState
@@ -494,7 +526,7 @@ class TestMatchCommands(MatchCommandsCase):
 
         with patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match')) as match_model, \
                 patch_sites(('elo_bot.features.hosting.live.helper_live.is_match_finished', 'elo_bot.features.hosting.live.live_start.is_match_finished', 'elo_bot.features.hosting.war.helper_host.is_match_finished', 'elo_bot.extensions.match.bases.is_match_finished', 'elo_bot.extensions.match.base_store.is_match_finished', 'elo_bot.extensions.match.hosting.is_match_finished', 'elo_bot.extensions.match.settings.is_match_finished', 'elo_bot.features.matches.occupancy.is_match_finished'), return_value=False), \
-                patch_sites(('elo_bot.extensions.match.lifecycle.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new_callable=AsyncMock), \
+                patch_sites(('elo_bot.features.matches.thread_cleanup.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new_callable=AsyncMock), \
                 patch_sites(('elo_bot.extensions.match.result_store.free_clan', 'elo_bot.extensions.match.dashboards.free_clan', 'elo_bot.features.matches.resources.free_clan'), new_callable=AsyncMock), \
                 patch("elo_bot.features.hosting.live.live_start.schedule_channel_name_edit"):
             match_model.find_one = AsyncMock(return_value=match)
@@ -1220,6 +1252,44 @@ class TestMatchCommands(MatchCommandsCase):
     @patch('elo_bot.features.matches.resources.occupy_clan', new_callable=AsyncMock)
     @patch_sites(('elo_bot.extensions.match.result_store.free_clan', 'elo_bot.extensions.match.dashboards.free_clan', 'elo_bot.features.matches.resources.free_clan'), new_callable=AsyncMock)
     @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))
+    async def test_match_set_clan_gives_a_legacy_announcement_the_canonical_fields(
+            self, mock_match, mock_free_clan, mock_occupy_clan, mock_clan_find):
+        ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
+        ctx.channel.id = 12345
+        ctx.channel.fetch_message = AsyncMock(return_value=MagicMock(embeds=[ipy.Embed(title="**Match Scheduled**")]))
+        match = MagicMock(thread="12345", is_autowin=False, is_war=False, times=[1234567890, None],
+                          hosts=["999", None], host_clans=["#OLD", None], persistent_host_clans=["#OLD", None],
+                          model_fields_set={"persistent_host_clans"}, old_msgs=[777, None], msg="888",
+                          participants=[MagicMock(user_id="123", result=[]), MagicMock(user_id="456", result=[])])
+        match.set = AsyncMock()
+        mock_match.find_one = AsyncMock(return_value=match)
+        mock_clan_find.return_value = MagicMock(availability_str="Available")
+        clan = MagicMock(tag="#NEW", share_link="http://clan")
+        clan.name = "New Clan"
+        self.bot.coc_client.get_clan = AsyncMock(return_value=clan)
+        self.bot.fetch_user = AsyncMock(return_value=MagicMock(id=999, display_name="Host"))
+        # Posted before the Host field existed: the host sat in a description sentence.
+        legacy = ipy.Embed(title="**Match Scheduled**", description="Spectate in the host clan with a TH5 or lower account.",
+                           fields=[ipy.EmbedField("**Players**", "A vs. B"), ipy.EmbedField("**Time**", "<t:1:F>"),
+                                   ipy.EmbedField("**Host Clan**", "Old Clan")])
+        public = MagicMock(embeds=[legacy])
+        self.bot.fetch_channel = AsyncMock(return_value=MagicMock(fetch_message=AsyncMock(return_value=public)))
+
+        with patch("elo_bot.extensions.match.settings.publish_match_message", new_callable=AsyncMock) as publisher:
+            await self.cog.match_set_clan.callback.func(self.cog, ctx, clan="#NEW")
+
+        embed = publisher.await_args.kwargs["embed"]
+        self.assertIs(publisher.await_args.kwargs["existing_message"], public)
+        self.assertIsNone(embed.description)
+        self.assertEqual([(field.name, field.value) for field in embed.fields], [
+            ("**Players**", "A vs. B"), ("**Host**", "**[Host](<https://discordapp.com/users/999?tab=wishlist>)**"),
+            ("**Time**", "<t:1:F>"), ("**Host Clan**", "[New Clan](http://clan)"),
+        ])
+
+    @patch_sites(('elo_bot.extensions.match.dashboards.Clan.find_one', 'elo_bot.features.matches.resources.Clan.find_one'), new_callable=AsyncMock)
+    @patch('elo_bot.features.matches.resources.occupy_clan', new_callable=AsyncMock)
+    @patch_sites(('elo_bot.extensions.match.result_store.free_clan', 'elo_bot.extensions.match.dashboards.free_clan', 'elo_bot.features.matches.resources.free_clan'), new_callable=AsyncMock)
+    @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))
     async def test_match_set_clan_updates_occupancy_before_discord_side_effects(
             self, mock_match, mock_free_clan, mock_occupy_clan, mock_clan_find):
         # Given a scheduled match whose selected host clan can be persisted.
@@ -1347,10 +1417,10 @@ class TestMatchCommands(MatchCommandsCase):
         self.bot.fetch_channel.assert_not_awaited()
 
     @patch_sites(('elo_bot.extensions.match.dashboards.Clan.find_one', 'elo_bot.features.matches.resources.Clan.find_one'), new_callable=AsyncMock)
-    @patch_sites(('elo_bot.extensions.match.lifecycle.remove_helper_task', 'elo_bot.extensions.match.results.remove_helper_task', 'elo_bot.extensions.match.result_store.remove_helper_task', 'elo_bot.features.matches.resources.remove_helper_task', 'elo_bot.extensions.final.status.remove_helper_task'), new_callable=AsyncMock)
+    @patch_sites(('elo_bot.features.matches.thread_cleanup.remove_helper_task', 'elo_bot.extensions.match.results.remove_helper_task', 'elo_bot.extensions.match.result_store.remove_helper_task', 'elo_bot.features.matches.resources.remove_helper_task', 'elo_bot.extensions.final.status.remove_helper_task'), new_callable=AsyncMock)
     @patch('elo_bot.features.matches.resources.occupy_clan', new_callable=AsyncMock)
     @patch_sites(('elo_bot.extensions.match.result_store.free_clan', 'elo_bot.extensions.match.dashboards.free_clan', 'elo_bot.features.matches.resources.free_clan'), new_callable=AsyncMock)
-    @patch_sites(('elo_bot.extensions.match.lifecycle.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new_callable=AsyncMock)
+    @patch_sites(('elo_bot.features.matches.thread_cleanup.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new_callable=AsyncMock)
     @patch_sites(('elo_bot.extensions.match.bases.assign_bases', 'elo_bot.features.matches.attack_bases.assign_bases'), new_callable=AsyncMock)
     @patch_sites(('elo_bot.extensions.match.results.choose_tip', 'elo_bot.extensions.match.hosting.choose_tip', 'elo_bot.extensions.match.settings.choose_tip', 'elo_bot.features.matches.tips.choose_tip'), new_callable=AsyncMock)
     @patch_sites(('elo_bot.extensions.match.base_store.is_clan_available', 'elo_bot.extensions.match.hosting.is_clan_available'), new_callable=AsyncMock)
@@ -1708,10 +1778,10 @@ class TestMatchCommands(MatchCommandsCase):
         ctx.channel.send.assert_not_awaited()
 
     @patch_sites(('elo_bot.extensions.match.dashboards.Clan.find_one', 'elo_bot.features.matches.resources.Clan.find_one'), new_callable=AsyncMock)
-    @patch_sites(('elo_bot.extensions.match.lifecycle.remove_helper_task', 'elo_bot.extensions.match.results.remove_helper_task', 'elo_bot.extensions.match.result_store.remove_helper_task', 'elo_bot.features.matches.resources.remove_helper_task', 'elo_bot.extensions.final.status.remove_helper_task'), new_callable=AsyncMock)
+    @patch_sites(('elo_bot.features.matches.thread_cleanup.remove_helper_task', 'elo_bot.extensions.match.results.remove_helper_task', 'elo_bot.extensions.match.result_store.remove_helper_task', 'elo_bot.features.matches.resources.remove_helper_task', 'elo_bot.extensions.final.status.remove_helper_task'), new_callable=AsyncMock)
     @patch('elo_bot.features.matches.resources.occupy_clan', new_callable=AsyncMock)
     @patch_sites(('elo_bot.extensions.match.result_store.free_clan', 'elo_bot.extensions.match.dashboards.free_clan', 'elo_bot.features.matches.resources.free_clan'), new_callable=AsyncMock)
-    @patch_sites(('elo_bot.extensions.match.lifecycle.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new_callable=AsyncMock)
+    @patch_sites(('elo_bot.features.matches.thread_cleanup.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new_callable=AsyncMock)
     @patch_sites(('elo_bot.extensions.match.bases.assign_bases', 'elo_bot.features.matches.attack_bases.assign_bases'), new_callable=AsyncMock)
     @patch_sites(('elo_bot.extensions.match.base_store.is_clan_available', 'elo_bot.extensions.match.hosting.is_clan_available'), new_callable=AsyncMock, return_value=True)
     @patch('elo_bot.extensions.match.hosting.is_raid_weekend', return_value=False)
@@ -1831,7 +1901,7 @@ class TestMatchCommands(MatchCommandsCase):
         self.assertIn("<#200> <@2>", response)
         self.assertIn("<#300> <@3>", response)
 
-    @patch_sites(('elo_bot.extensions.match.lifecycle.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'))
+    @patch_sites(('elo_bot.features.matches.thread_cleanup.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'))
     @patch('elo_bot.extensions.match.hosting.is_raid_weekend', return_value=True)
     @patch_sites(('elo_bot.features.hosting.war.war_start.Player', 'elo_bot.extensions.match.queue.Player', 'elo_bot.extensions.match.lifecycle.Player', 'elo_bot.extensions.match.results.Player', 'elo_bot.extensions.match.hosting.Player', 'elo_bot.features.queue.state.Player', 'elo_bot.features.queue.matching.Player', 'elo_bot.features.matches.lifecycle.Player', 'elo_bot.features.matches.attack_bases.Player', 'elo_bot.features.results.recording.Player'))
     @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))

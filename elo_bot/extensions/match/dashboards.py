@@ -16,8 +16,27 @@ from elo_bot.features.base_store.slots import (
 )
 from elo_bot.features.embeds.clan_availability import clan_availability_entry, set_clan_availability_entries
 from elo_bot.features.finals.labels import match_player_links
-from elo_bot.features.matches.resources import free_clan
+from elo_bot.features.matches.resources import free_clan, has_unresolved_thread_job
 from elo_bot.features.matches.timing import awaiting_scheduled_start
+
+
+def hosting_queue_description(rows: list[tuple[int, str]]) -> str:
+    lines = [
+        f"{row} {ipy.Timestamp.fromtimestamp(timestamp).format(ipy.TimestampStyles.RelativeTime)}\n"
+        for timestamp, row in rows
+    ]
+    if sum(map(len, lines)) <= ipy.EMBED_MAX_DESC_LENGTH:
+        return "".join(lines)
+
+    # Keep complete links in priority order and leave room to disclose missing entries.
+    total = len(lines)
+    limit = ipy.EMBED_MAX_DESC_LENGTH - len(f"*{total} more entries not shown.*\n")
+    length = 0
+    for index, line in enumerate(lines):
+        length += len(line)
+        if length > limit:
+            return "".join(lines[:index]) + f"*{total - index} more entries not shown.*\n"
+    raise AssertionError("An oversized hosting queue unexpectedly fit")
 
 
 class MatchDashboardTasks:
@@ -65,7 +84,7 @@ class MatchDashboardTasks:
                 if thread_id_match:
                     thread_id = thread_id_match.group(1)
                     thread = await self.bot.fetch_channel(thread_id)
-                    if not thread:
+                    if not thread and not await has_unresolved_thread_job(thread_id, clan_tag):
                         await free_clan(clan_tag, expected_thread=thread_id)
                         clan = await Clan.find_one(Clan.tag == clan_tag)
                         status = format_clan_availability_status(clan, slot_owners)
@@ -134,10 +153,7 @@ class MatchDashboardTasks:
                         rows.append((timestamp, f"<#{thread_id}> {mention_user(member, task.player_id)}"))
 
             rows.sort(key=lambda row: row[0], reverse=True)
-            tasks_description = "".join(
-                f"{row} {ipy.Timestamp.fromtimestamp(timestamp).format(ipy.TimestampStyles.RelativeTime)}\n"
-                for timestamp, row in rows
-            )
+            tasks_description = hosting_queue_description(rows)
 
             embed = message.embeds[0]
             title = (embed.title or "").replace("`(Confirming)`", "")

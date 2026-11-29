@@ -53,11 +53,14 @@ class TestFinalThreadRecovery(FinalScenarioCase):
         channel.guild.fetch_member = AsyncMock(return_value=None)
         bot = MagicMock()
         bot.user.id = 42
-        async def fetch(channel_id):
+        async def fetch(channel_id, *, force=False):
             if channel_id == 777:
                 raise ipy.errors.NotFound(MagicMock(status=404, reason="Not Found"))
             return channel
-        bot.fetch_channel = AsyncMock(side_effect=fetch)
+        bot.cache.fetch_channel = AsyncMock(side_effect=fetch)
+        async def sdk_lookup(channel_id, *, force=False):
+            return await ipy.Client.fetch_channel(bot, channel_id, force=force)
+        bot.fetch_channel = AsyncMock(side_effect=sdk_lookup)
         return bot, channel
 
     async def test_deleted_unplayed_attempt_releases_exact_owner_and_requires_new_manager_attempt(self):
@@ -66,6 +69,7 @@ class TestFinalThreadRecovery(FinalScenarioCase):
         await accept_final_start(source, "host", player=None)
         bot, _ = self.deleted_bot()
         pending = await recover_final(final, bot=bot, release_deleted=self.release_deleted)
+        bot.cache.fetch_channel.assert_any_await(777, force=True)
         current = await final_for_view()
         self.assertIn("thread deleted", " ".join(pending))
         self.assertEqual(current.nodes["QF1"].state, "NEEDS_MANAGER")
@@ -82,9 +86,10 @@ class TestFinalThreadRecovery(FinalScenarioCase):
 
     async def test_forbidden_thread_keeps_binding_and_reservation(self):
         final, source = await self.pairing()
-        bot = MagicMock(fetch_channel=AsyncMock(side_effect=ipy.errors.Forbidden(
-            MagicMock(status=403, reason="Forbidden"))))
-        pending = await recover_final(final, bot=bot, release_deleted=self.release_deleted)
+        bot = ipy.Client()
+        bot.http.get_channel = AsyncMock(side_effect=ipy.errors.Forbidden(MagicMock(status=403, reason="Forbidden")))
+        with self.assertLogs("interactions", level="WARNING"):
+            pending = await recover_final(final, bot=bot, release_deleted=self.release_deleted)
         self.assertIn("could not be verified", " ".join(pending))
         self.assertEqual((await final_for_view()).nodes["QF1"].match_id, source.id)
         self.assertEqual((await Match.get(source.id)).participants[0].base_store.reservation_id, "owned")

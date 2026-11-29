@@ -27,6 +27,7 @@ class TestLegacyBaseStoreRetirement(unittest.IsolatedAsyncioTestCase):
         self.match._save_state()
         self.trace: list[str] = []
         self.collection = MagicMock(update_one=AsyncMock(side_effect=self._clear))
+        self.enterContext(patch.object(Match, "find_one", new=AsyncMock(return_value=self.match)))
         collection = patch.object(Match, "get_pymongo_collection", return_value=self.collection)
         collection.start()
         self.addCleanup(collection.stop)
@@ -64,10 +65,11 @@ class TestLegacyBaseStoreRetirement(unittest.IsolatedAsyncioTestCase):
             if not before or message_id < int(before)
         ][:limit]
 
-    def _edit(self, payload, _channel: int, message_id: int, **_kwargs) -> None:
+    def _edit(self, payload, _channel: int, message_id: int, **_kwargs) -> dict:
         title = payload["embeds"][0]["title"]
         self.trace.append(f"edit:{message_id}:{title}")
         self.messages[message_id].update(deepcopy(payload))
+        return deepcopy(self.messages[message_id])
 
     def _clear(self, *_args):
         self.trace.append("clear")

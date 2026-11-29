@@ -1,3 +1,5 @@
+from elo_bot.features.matches import thread_cleanup
+from tests._thread_cleanup_fakes import stub_thread_cleanup_journal
 import unittest
 from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -25,14 +27,16 @@ from tests._patch_sites import MATCH_MODULE_FAMILY, patch_family
 
 class PendingMatchStateMixin:
     def setUp(self) -> None:
+        self.journal = stub_thread_cleanup_journal(self)
         self.runtime = result_fixture.ResetFinalizationState(self)
         self.runtime.setUp()
+        self.runtime.fixture.match["host_clans"] = ["#RECOVERY", None]
         self.thread = thread_commands.ThreadCommands(self.runtime.fixture.state.bot)
         self.runtime.fixture.state.bot.http.get_channel = AsyncMock(
             side_effect=ipy.errors.NotFound(MagicMock(status=404)),
         )
-        self.free = self.enterContext(patch.object(thread_commands, "free_match_clans", new=AsyncMock()))
-        self.enterContext(patch.object(thread_commands, "remove_helper_task", new=AsyncMock()))
+        self.free = self.enterContext(patch.object(thread_cleanup, "free_clan", new=AsyncMock()))
+        self.enterContext(patch.object(thread_cleanup, "remove_helper_task", new=AsyncMock()))
 
     async def exercise_thread_event(self, scenario: str) -> None:
         self.runtime.scenario = scenario
@@ -73,8 +77,8 @@ class ReservedThreadStateMixin:
         self.confirm = MagicMock(custom_id="confirm", channel=self.channel, edit_origin=AsyncMock(),
                                  defer=AsyncMock(), send=AsyncMock())
         self.runtime.fixture.state.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=self.confirm))
-        self.clear = self.enterContext(patch_sites(('elo_bot.extensions.match.lifecycle.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new=AsyncMock(wraps=storage.clear_match_base_stores)))
-        self.enterContext(patch.object(thread_commands, "clear_match_base_stores", new=self.clear))
+        self.clear = self.enterContext(patch_sites(('elo_bot.features.matches.thread_cleanup.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new=AsyncMock(wraps=storage.clear_match_base_stores)))
+        self.enterContext(patch.object(thread_cleanup, "clear_match_base_stores", new=self.clear))
         self.enterContext(patch.object(storage, "sync_base_store_slots", new=AsyncMock()))
 
     def assert_held(self) -> None:
@@ -91,7 +95,7 @@ class ThreadReservationStateMixin:
         for participant in self.case.runtime.fixture.match["participants"]:
             participant.update(result=[None, None, None], base_store=None, opponent_bases_stored=False)
         self.reservation_lock = anyio.Lock()
-        for module in (preparation, thread_commands):
+        for module in (preparation, thread_commands, thread_cleanup):
             self.enterContext(patch.object(module, "BASE_STORE_RESERVATION_LOCK", self.reservation_lock, create=True))
         self.enterContext(patch_family(MATCH_MODULE_FAMILY, "BASE_STORE_RESERVATION_LOCK", self.reservation_lock,
                                        create=True))
@@ -140,8 +144,9 @@ class MatchCleanupStateMixin:
         self.enterContext(patch.object(Match, "_document_settings", DocumentSettings(
             name="matches", use_state_management=True,
         )))
+        self.journal = stub_thread_cleanup_journal(self)
         self.match = Match.model_construct(
-            id=PydanticObjectId(), token="TOKEN", matched_time=1, thread="42",
+            id=PydanticObjectId(), token="TOKEN", matched_time=1, thread="42", host_clans=["#RECOVERY", None],
             participants=[Participant(user_id="111"), Participant(user_id="222")],
         )
         self.match._save_state()
@@ -155,7 +160,7 @@ class MatchCleanupStateMixin:
         self.enterContext(patch.object(Match, "get_pymongo_collection", return_value=self.collection))
         model = MagicMock(find_one=AsyncMock(return_value=self.match))
         model.find.return_value.to_list = AsyncMock(return_value=[self.match])
-        for module in (thread_commands, challenge_commands):
+        for module in (thread_commands, thread_cleanup, challenge_commands):
             self.enterContext(patch.object(module, "Match", new=model))
         self.enterContext(patch_family(MATCH_MODULE_FAMILY, "Match", new=model))
         self.enterContext(patch_sites(("elo_bot.features.hosting.live.live_start.Match", "elo_bot.features.hosting.war.war_start.Match"), new=model))
@@ -176,9 +181,9 @@ class MatchCleanupStateMixin:
         self.confirm = MagicMock(custom_id="confirm", channel=self.ctx.channel, defer=AsyncMock(),
                                  edit_origin=AsyncMock(), send=AsyncMock())
         self.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=self.confirm))
-        self.free = self.enterContext(patch.object(thread_commands, "free_match_clans", new_callable=AsyncMock))
-        self.enterContext(patch_sites(('elo_bot.extensions.match.lifecycle.free_match_clans', 'elo_bot.extensions.match.results.free_match_clans'), new=self.free))
-        self.enterContext(patch.object(thread_commands, "remove_helper_task", new_callable=AsyncMock))
+        self.free = self.enterContext(patch.object(thread_cleanup, "free_clan", new_callable=AsyncMock))
+        self.enterContext(patch_sites(('elo_bot.features.matches.thread_cleanup.free_clan', 'elo_bot.extensions.match.results.free_match_clans'), new=self.free))
+        self.enterContext(patch.object(thread_cleanup, "remove_helper_task", new_callable=AsyncMock))
         self.enterContext(patch.object(thread_commands.asyncio, "sleep", new_callable=AsyncMock))
         self.enterContext(patch.object(storage, "retire_stored_base_message", new_callable=AsyncMock))
         self.enterContext(patch.object(storage, "sync_base_store_slots", new_callable=AsyncMock))

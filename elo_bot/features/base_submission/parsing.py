@@ -1,10 +1,22 @@
+import re
+from urllib.parse import parse_qs, urlsplit
+
 from elo_bot.config.game import DISTRICT_CODES_REVERSED
 
 
+_CAPITAL_LAYOUT_ID = re.compile(r"TH[0-9]+:CC:([0-9]+):[A-Za-z0-9_-]+")
+
+
 def parse_base_district(link: str) -> str | None:
-    parts = link.split("%")
-    if not link.startswith("https://link.clashofclans.com") or "OpenLayout&id" not in link.split("="):
+    try:
+        url = urlsplit(link)
+    except ValueError:
         return None
-    if len(parts) < 3 or parts[1] != "3ACC":
+    if url.scheme != "https" or url.netloc != "link.clashofclans.com" or url.fragment:
         return None
-    return DISTRICT_CODES_REVERSED.get(parts[2])
+    params = parse_qs(url.query, keep_blank_values=True)
+    layouts = params.get("id", [])
+    if params.get("action") != ["OpenLayout"] or len(layouts) != 1:
+        return None
+    layout = _CAPITAL_LAYOUT_ID.fullmatch(layouts[0])
+    return DISTRICT_CODES_REVERSED.get(f"3A{layout[1]}") if layout else None

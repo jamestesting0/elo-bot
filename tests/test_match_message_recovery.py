@@ -8,7 +8,7 @@ import interactions as ipy
 from elo_bot.config.presentation import GREEN_COLOR, RED_COLOR
 from elo_bot.features.matches.message_lock import match_message_lock
 from elo_bot.features.matches.messages import MatchMessageState, publish_match_message
-from elo_bot.features.matches.recovery import _repair_match, _repair_message, repair_match_messages
+from elo_bot.features.matches.recovery import _is_match_message, _repair_match, _repair_message, repair_match_messages
 from elo_bot.db import Match, Participant
 
 
@@ -181,3 +181,15 @@ class TestMatchMessageRecovery(unittest.IsolatedAsyncioTestCase):
         await _repair_message(message, bound=True, ended=False, active=False)
         message.edit.assert_not_awaited()
 
+
+
+class TestMatchMessageRecognition(unittest.TestCase):
+    def test_schedule_without_host_or_clan_is_still_a_match_message(self):
+        # Host and Host Clan stay hidden until set, so a fresh war schedule shows only Time.
+        bot = SimpleNamespace(user=SimpleNamespace(id=99))
+        time_only = SimpleNamespace(author=SimpleNamespace(id=99), embeds=[ipy.Embed(
+            title="**Match Scheduled**", fields=[ipy.EmbedField("**Time**", "<t:1:F>")])])
+        self.assertTrue(_is_match_message(time_only, bot))
+        unrelated = SimpleNamespace(author=SimpleNamespace(id=99), embeds=[ipy.Embed(
+            title="**Leaderboard**", fields=[ipy.EmbedField("**Time**", "<t:1:F>")])])
+        self.assertFalse(_is_match_message(unrelated, bot))

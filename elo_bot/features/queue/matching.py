@@ -1,4 +1,3 @@
-import math
 import sys
 import traceback
 from datetime import datetime
@@ -44,16 +43,13 @@ async def find_opponent(player: Player, last_opponent: Optional[str], candidates
     attempts = queue.token_attempts if queue is not None else {}
     player_boosted = is_boosted_attempt(token_attempt or attempts.get(player.user_id))
     for candidate in candidates:
-        candidate_last_opponent_id = await get_last_opponent(candidate)
-        if player.user_id == candidate.user_id:
+        if player.user_id == candidate.user_id or abs(player.elo - candidate.elo) > max_elo_diff:
             continue
 
+        candidate_last_opponent_id = await get_last_opponent(candidate)
         can_rematch = (tier == QUEUE_TIER_MIXED and not player_boosted
                        and not is_boosted_attempt(attempts.get(candidate.user_id)))
         if not can_rematch and (candidate_last_opponent_id == player.user_id or last_opponent == candidate.user_id):
-            continue
-
-        if abs(player.elo - candidate.elo) > max_elo_diff:
             continue
 
         if queue is not None and await is_player_occupied(str(candidate.user_id)):
@@ -124,15 +120,13 @@ async def match_players(bot: ipy.Client, tier: int, max_elo_diff: int, *, queue:
         queue = await get_match_queue(tier)
     normalize_queue_timestamps(queue)
 
-    # sort the queue so that players with similar elo get matched
-    iterations = math.floor(len(queue.players) / 2)
-
-    for _ in range(iterations):
+    # Preserve queue order for the player seeking a match; try each waiting player at most once.
+    for player1 in list(queue.players):
         available_players = list(queue.players)
         if len(available_players) < 2:
             break
-
-        player1 = available_players[0]
+        if player1 not in available_players:
+            continue
         if await is_player_occupied(str(player1.user_id)):
             remove_player_from_queue(queue, player1)
             await queue.save_changes()

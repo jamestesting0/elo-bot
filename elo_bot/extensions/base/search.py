@@ -263,3 +263,6 @@ class BaseSearchCommands:
                     self._review_locks.pop(lock_key, None)
         if len(submissions) < 100:
             self._review_refresh_cursor = None
+        if not self._review_delivery_lock.locked():
+            async with self._review_delivery_lock:
+                await self._recover_submission_deliveries()

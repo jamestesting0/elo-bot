@@ -66,10 +66,12 @@ async def spectate_match(
         or (war_side is None and is_match_finished(match_doc))
         or match_doc.times[side] != started_at
         or not match_doc.host_clans[side]
-        or (war_side is None and (
-            int(ctx.channel_id) != (match_doc.routing_channel_id if is_final_match(match_doc) else MATCH_CHANNEL)
-            or match_doc.msg != str(ctx.message.id)
+        # A Final match is also spectated from the private match card, which `/final bracket view` opens anywhere;
+        # its token, start time, result and replacement checks bind the button to the current run.
+        or (war_side is None and not is_final_match(match_doc) and (
+            int(ctx.channel_id) != MATCH_CHANNEL or match_doc.msg != str(ctx.message.id)
         ))
+        or (is_final_match(match_doc) and (match_doc.final_result_id is not None or match_doc.final_superseded))
         or (war_side is not None and (
             str(match_doc.thread) != str(ctx.channel_id) or match_doc.old_msgs[side] != int(ctx.message.id)
         ))

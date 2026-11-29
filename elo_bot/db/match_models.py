@@ -30,6 +30,11 @@ class BaseStore(BaseModel):
     is_live: bool | None = None
 
 
+class BaseStoreRetirement(BaseModel):
+    message_id: int
+    reservation_id: str | None = None
+
+
 class Participant(BaseModel):
     user_id: str
     format: MatchFormat = "ordinary_three"
@@ -148,6 +153,7 @@ class Match(Document):
         default_factory=lambda: [None, None, None]
     )
     participants: List[Participant] = Field(default_factory=list)
+    base_store_retirements: dict[str, BaseStoreRetirement] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def validate_format(self):
@@ -187,11 +193,20 @@ class Match(Document):
             query.update({f"{prefix}.{key}": value for key, value in participant.base_store.model_dump().items()})
         return query
 
-    async def clear_base_store(self, player: int, reset_stored_flag: bool = False, *, no_replay: bool = False) -> bool:
+    async def clear_base_store(
+            self, player: int, reset_stored_flag: bool = False, *, no_replay: bool = False,
+            retirements: tuple[BaseStoreRetirement, ...] = (),
+    ) -> bool:
         updates: dict[str, JsonValue] = {f"participants.{player}.base_store": None}
         if reset_stored_flag:
             updates[f"participants.{player}.opponent_bases_stored"] = False
         query = self.base_store_filter(player)
+        if retirements:
+            query["thread"] = self.thread
+            updates.update({
+                f"base_store_retirements.{retirement.message_id}": retirement.model_dump()
+                for retirement in retirements
+            })
         if no_replay:
             query["final_replay_run_id"] = None
         result = await self.get_pymongo_collection().update_one(query, {"$set": updates})
@@ -201,6 +216,11 @@ class Match(Document):
         if reset_stored_flag:
             self.participants[player].opponent_bases_stored = False
         self._sync_base_store_state(player, reset_stored_flag)
+        for retirement in retirements:
+            key = str(retirement.message_id)
+            self.base_store_retirements[key] = retirement
+            if (saved := self.get_saved_state()) is not None:
+                saved.setdefault("base_store_retirements", {})[key] = retirement.model_dump()
         return True
 
     async def attach_base_store_message(self, player: int, message_id: int, *, ready: bool = True) -> bool:

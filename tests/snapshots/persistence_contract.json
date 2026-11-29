@@ -922,6 +922,67 @@
     "use_state_management": true
    }
   },
+  "DeletedThreadCleanup": {
+   "schema": {
+    "$defs": {
+     "PydanticObjectId": {
+      "example": "5eb7cf5a86d9755df3a6c593",
+      "maxLength": 24,
+      "minLength": 24,
+      "pattern": "^[0-9a-f]{24}$",
+      "type": "string"
+     }
+    },
+    "description": "Post-deletion effects for the Match whose id keys this record.",
+    "properties": {
+     "_id": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/PydanticObjectId"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "MongoDB document ObjectID"
+     },
+     "clan_tags": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Clan Tags",
+      "type": "array"
+     },
+     "is_final": {
+      "title": "Is Final",
+      "type": "boolean"
+     },
+     "player_ids": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Player Ids",
+      "type": "array"
+     },
+     "thread_id": {
+      "title": "Thread Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "thread_id",
+     "is_final",
+     "clan_tags",
+     "player_ids"
+    ],
+    "title": "DeletedThreadCleanup",
+    "type": "object"
+   },
+   "settings": {
+    "name": "deleted_thread_cleanup"
+   }
+  },
   "EloFinal": {
    "schema": {
     "$defs": {
@@ -2005,6 +2066,18 @@
      "state": {
       "$ref": "#/$defs/FinalState",
       "default": "REGISTRATION"
+     },
+     "thread_archive_pending": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Thread Archive Pending"
      },
      "thread_cleanup_at": {
       "anyOf": [
@@ -4078,6 +4151,31 @@
       "title": "BaseStore",
       "type": "object"
      },
+     "BaseStoreRetirement": {
+      "properties": {
+       "message_id": {
+        "title": "Message Id",
+        "type": "integer"
+       },
+       "reservation_id": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Reservation Id"
+       }
+      },
+      "required": [
+       "message_id"
+      ],
+      "title": "BaseStoreRetirement",
+      "type": "object"
+     },
      "FinalResultOperation": {
       "properties": {
        "after": {
@@ -4836,6 +4934,13 @@
       ],
       "default": null,
       "title": "Autowin Winner Id"
+     },
+     "base_store_retirements": {
+      "additionalProperties": {
+       "$ref": "#/$defs/BaseStoreRetirement"
+      },
+      "title": "Base Store Retirements",
+      "type": "object"
      },
      "base_submission": {
       "anyOf": [
@@ -5758,6 +5863,76 @@
       "title": "SubmissionAcceptance",
       "type": "object"
      },
+     "SubmissionDelivery": {
+      "properties": {
+       "notification_attempted_at": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Notification Attempted At"
+       },
+       "notification_claim": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Notification Claim"
+       },
+       "notification_claim_expires": {
+        "default": 0,
+        "title": "Notification Claim Expires",
+        "type": "number"
+       },
+       "notification_fallback": {
+        "default": false,
+        "title": "Notification Fallback",
+        "type": "boolean"
+       },
+       "notification_message_id": {
+        "anyOf": [
+         {
+          "pattern": "^[0-9]+$",
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Notification Message Id"
+       },
+       "retry_until": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Retry Until"
+       },
+       "review_published": {
+        "default": false,
+        "title": "Review Published",
+        "type": "boolean"
+       }
+      },
+      "title": "SubmissionDelivery",
+      "type": "object"
+     },
      "SubmissionRejection": {
       "properties": {
        "phase": {
@@ -5868,6 +6043,17 @@
       "anyOf": [
        {
         "$ref": "#/$defs/SubmissionResolution"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "resolution_delivery": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/SubmissionDelivery"
        },
        {
         "type": "null"

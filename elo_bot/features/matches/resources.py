@@ -10,6 +10,7 @@ from beanie import PydanticObjectId
 
 from elo_bot.config.game import HOST_CLAN_CHOICES, REPLAY_CLAN_SUFFIX
 from elo_bot.db import Clan, HelperTask, Match
+from elo_bot.db.sequential_models import HelperSequentialRun
 from elo_bot.discord.decorators import create_async_task
 from elo_bot.features.base_store.preparation import BASE_STORE_RESERVATION_LOCK
 from elo_bot.features.base_store.start import StoredStartState
@@ -354,10 +355,23 @@ async def free_clan(
         return await _release_resource_clan_locked(clan_tag, expected_thread, expected_availability)
 
 
+async def resource_clan_owned_by(clan_tag: str, thread_id: str) -> bool:
+    clan = await Clan.find_one({"tag": clan_tag})
+    return clan is not None and _resource_clan_owner(clan.availability_str) == thread_id
+
+
+async def has_unresolved_thread_job(thread_id: str, clan_tag: str) -> bool:
+    return await HelperSequentialRun.get_pymongo_collection().find_one(
+        {"thread_id": thread_id, "host_clan_tag": clan_tag, "open": True}, {"_id": 1},
+    ) is not None
+
+
 async def free_match_clans(match: Match) -> None:
     clan_tags = match.host_clans if match.is_war else match.host_clans[:1]
     for clan_tag in dict.fromkeys(clan_tags):
-        if clan_tag:
+        if clan_tag and (
+            not is_final_match(match) or not await has_unresolved_thread_job(str(match.thread), clan_tag)
+        ):
             await free_clan(clan_tag, expected_thread=str(match.thread))
 
 

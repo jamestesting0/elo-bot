@@ -52,11 +52,18 @@ async def _retry(bot: ipy.Client, match: Match, retirement: BaseStoreRetirement)
             for participant in current.participants if (store := participant.base_store) is not None
         )
         if not different_owner:
-            await retire_stored_base_message(
-                bot, StoredBaseMessageRetirement(
-                    current.thread, retirement.message_id, "raid_weekend_ended", retirement.reservation_id,
-                ), require_confirmation=True,
-            )
+            try:
+                await retire_stored_base_message(
+                    bot, StoredBaseMessageRetirement(
+                        current.thread, retirement.message_id, "raid_weekend_ended", retirement.reservation_id,
+                    ), require_confirmation=True,
+                )
+            except ipy.errors.HTTPException as error:
+                if error.status == 429 or error.status >= 500:
+                    raise
+                # Discord refused this edit (for example Forbidden), so repeating it cannot succeed.
+                logging.exception("Discord refused stored base expiry message %s for match %s; not retrying",
+                                  retirement.message_id, match.token)
         await Match.get_pymongo_collection().update_one(condition, {"$unset": {path: ""}})
     except (ipy.errors.HTTPException, MessageEditUnconfirmed, PyMongoError):
         logging.exception("Stored base expiry message %s remains pending for match %s",

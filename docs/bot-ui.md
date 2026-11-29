@@ -162,6 +162,9 @@ control only when it gives the user an action they need: Matches opens useful de
 on profiles was removed because it added nothing (leaderboards keep theirs). Retire controls with
 `components=[]` after completion, cancellation or expiry, and disable betting controls once betting closes.
 
+**Queue pause.** `/queue disable` stops new joins and scheduled ranked pairing. Players already waiting stay
+in the queue. `/queue enable` lets matchmaking resume; matches already created are not cancelled.
+
 ### Selects and modals
 
 - `StringSelectMenu` placeholders start with an emoji and say what to choose: "🔍 Select a season",

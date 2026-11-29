@@ -23,6 +23,21 @@ class TimestampPublicationError(Exception):
     pass
 
 
+def _require_open_thread(ctx: ipy.InteractionContext, thread: ipy.ThreadChannel) -> None:
+    manage_thread = ipy.Permissions.MANAGE_THREADS | ipy.Permissions.ADMINISTRATOR
+    if thread.locked and not (ctx.author_permissions & manage_thread and ctx.app_permissions & manage_thread):
+        raise TimestampPublicationError("This thread is locked.")
+
+
+def _require_send_permission(ctx: ipy.InteractionContext, *, in_thread: bool) -> None:
+    send_permission = ipy.Permissions.SEND_MESSAGES_IN_THREADS if in_thread else ipy.Permissions.SEND_MESSAGES
+    send_permissions = send_permission | ipy.Permissions.ADMINISTRATOR
+    if not ctx.author_permissions & send_permissions:
+        raise TimestampPublicationError("You don’t have permission to send messages here.")
+    if not ctx.app_permissions & send_permissions:
+        raise TimestampPublicationError("I don’t have permission to send messages here.")
+
+
 async def _channel_webhook(bot: ipy.Client, channel: ipy.GuildText | ipy.GuildNews | ipy.GuildForum) -> ipy.Webhook:
     key = int(channel.id)
     lock = _webhook_locks.get(key)
@@ -54,19 +69,12 @@ async def publish_timestamp(ctx: ipy.InteractionContext, candidate: datetime) ->
     try:
         channel = ctx.channel or await bot.fetch_channel(ctx.channel_id)
         if isinstance(channel, ipy.ThreadChannel):
-            manage_thread = ipy.Permissions.MANAGE_THREADS | ipy.Permissions.ADMINISTRATOR
-            if channel.locked and not (ctx.author_permissions & manage_thread and ctx.app_permissions & manage_thread):
-                raise TimestampPublicationError("This thread is locked.")
+            _require_open_thread(ctx, channel)
             thread_id = channel.id
             channel = channel.parent_channel or await bot.fetch_channel(channel.parent_id)
         if not isinstance(channel, (ipy.GuildText, ipy.GuildNews, ipy.GuildForum)):
             raise TimestampPublicationError("Use `/timestamp` in a server channel that supports webhooks.")
-        send_permission = ipy.Permissions.SEND_MESSAGES_IN_THREADS if thread_id is not None else ipy.Permissions.SEND_MESSAGES
-        send_permissions = send_permission | ipy.Permissions.ADMINISTRATOR
-        if not ctx.author_permissions & send_permissions:
-            raise TimestampPublicationError("You don’t have permission to send messages here.")
-        if not ctx.app_permissions & send_permissions:
-            raise TimestampPublicationError("I don’t have permission to send messages here.")
+        _require_send_permission(ctx, in_thread=thread_id is not None)
         webhook = await _channel_webhook(bot, channel)
         author = ctx.author
         timestamp = ipy.Timestamp.fromdatetime(candidate).format(ipy.TimestampStyles.LongDateTime)
@@ -95,3 +103,19 @@ async def publish_timestamp(ctx: ipy.InteractionContext, candidate: datetime) ->
                     "I couldn’t save who posted the timestamp. Check the channel before trying again."
                 ) from None
         raise TimestampPublicationError("The timestamp was removed. I couldn’t save who posted it. Try again.") from None
+
+
+async def publish_conversion(ctx: ipy.InteractionContext, message: ipy.Message, content: str) -> None:
+    """Reply to `message` with its converted times, without pinging anyone."""
+    try:
+        channel = ctx.channel or await ctx.client.fetch_channel(ctx.channel_id)
+        in_thread = isinstance(channel, ipy.ThreadChannel)
+        if in_thread:
+            _require_open_thread(ctx, channel)
+        _require_send_permission(ctx, in_thread=in_thread)
+        await channel.send(content, reply_to=message, allowed_mentions=ipy.AllowedMentions.none())
+    except (ipy.errors.Forbidden, ipy.errors.NotFound) as error:
+        raise TimestampPublicationError("I can’t post the times here. Check my permissions.") from error
+    except (ipy.errors.HTTPException, ClientError, TimeoutError) as error:
+        logger.warning("Could not confirm converted times delivery (%s)", type(error).__name__)
+        raise TimestampPublicationError(_CHECK_CHANNEL) from error

@@ -82,6 +82,8 @@ This is a deployment-specific bot, not a turnkey Discord application. Running it
 
    Production uses the `elo_bot` database and beta uses `elo_beta`. Both entry points connect to external services; they do not provide an offline mode.
 
+For database index preflight and maintenance, see [Database maintenance](docs/database-maintenance.md).
+
 For base-image search, `scripts/setup_base_finder.py` can download and verify the model specified in `elo_bot/features/bases/fingerprints/model_manifest.json`. Check the model's permission status before using or redistributing it.
 
 ## Tests

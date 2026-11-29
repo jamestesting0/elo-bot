@@ -43,6 +43,7 @@ from elo_bot.features.hosting.sequential.policy import (
     MAX_POLL_BACKOFF_SECONDS,
     POLL_INTERVAL_SECONDS,
     PROMPT_TIMEOUT_SECONDS,
+    TERMINAL_CLEANUP_RETRY_SECONDS,
 )
 from elo_bot.features.hosting.sequential.runs import (
     close_run,
@@ -91,6 +92,9 @@ _RUN_LOCKS: WeakValueDictionary[PydanticObjectId, anyio.Lock] = WeakValueDiction
 
 class TerminalCleanupPending(RuntimeError):
     """A confirmed remote end whose local idempotent effects have not completed."""
+
+
+CLEANUP_ABANDONED_REASON = "Helper stopped, but match cleanup could not finish. Ask a manager to check this match."
 
 
 class _FinalStateProjection(BaseModel):
@@ -596,11 +600,16 @@ async def apply_read(
                     rollback = (job.status == "cancelled" and run.cancel_requested_by and not any_posted
                                 and run.previous_run_id is None)
                     cleanup = "rollback" if rollback else "finish"
+                cleanup_until = time.time() + TERMINAL_CLEANUP_RETRY_SECONDS if cleanup else None
                 if await close_run(
-                    run, stale or f"Helper job {job.status}{detail}.", updates={"terminal_cleanup": cleanup},
+                    run, stale or f"Helper job {job.status}{detail}.",
+                    updates={"terminal_cleanup": cleanup, "terminal_cleanup_until": cleanup_until},
                 ) and cleanup:
-                    await reconcile_terminal_run(bot, run.model_copy(update={"terminal_cleanup": cleanup}),
-                                                 cancel_ctx=cancel_ctx)
+                    await reconcile_terminal_run(
+                        bot, run.model_copy(update={"terminal_cleanup": cleanup,
+                                                    "terminal_cleanup_until": cleanup_until}),
+                        cancel_ctx=cancel_ctx,
+                    )
         case unreachable:
             assert_never(unreachable)
 
@@ -609,23 +618,35 @@ async def reconcile_terminal_run(
         bot: ipy.Client, run: HelperSequentialRun, *, cancel_ctx: ipy.ComponentContext | None = None,
 ) -> None:
     mode = run.terminal_cleanup
-    if mode == "finish":
-        await finish_stored_sides(bot, run)
-    elif mode == "rollback":
-        try:
-            channel = (cancel_ctx.channel if cancel_ctx is not None
-                       else await bot.cache.fetch_channel(int(run.thread_id), force=True))
-        except ipy.errors.NotFound:
-            # The confirmed deleted-thread path owns all remaining effects.
-            pass
+    if mode not in ("finish", "rollback"):
+        return
+    try:
+        if mode == "finish":
+            await finish_stored_sides(bot, run)
         else:
-            if channel is None:
-                raise TerminalCleanupPending("Unable to confirm the original match thread.")
-            ctx = cancel_ctx or SimpleNamespace(
-                bot=bot, channel=channel, author=SimpleNamespace(id=run.cancel_requested_by),
-            )
-            await rollback_first_run(ctx, run, retryable=True)
-    else:
+            try:
+                channel = (cancel_ctx.channel if cancel_ctx is not None
+                           else await bot.cache.fetch_channel(int(run.thread_id), force=True))
+            except ipy.errors.NotFound:
+                # The confirmed deleted-thread path owns all remaining effects.
+                pass
+            else:
+                if channel is None:
+                    raise TerminalCleanupPending("Unable to confirm the original match thread.")
+                ctx = cancel_ctx or SimpleNamespace(
+                    bot=bot, channel=channel, author=SimpleNamespace(id=run.cancel_requested_by),
+                )
+                await rollback_first_run(ctx, run, retryable=True)
+    except (TerminalCleanupPending, ipy.errors.HTTPException) as error:
+        if run.terminal_cleanup_until is None or time.time() < run.terminal_cleanup_until:
+            raise
+        # Retrying forever would keep the clan, new runs and Final result entry blocked; report it instead.
+        logging.error("Helper run %s gave up its %s cleanup: %s", run.id, mode, error)
+        await HelperSequentialRun.get_pymongo_collection().update_one(
+            {"_id": run.id, "open": False, "terminal_cleanup": mode},
+            {"$set": {"terminal_cleanup": None, "close_reason": CLEANUP_ABANDONED_REASON},
+             **event_push("cleanup_abandoned", str(error))},
+        )
         return
     await HelperSequentialRun.get_pymongo_collection().update_one(
         {"_id": run.id, "open": False, "terminal_cleanup": mode}, {"$set": {"terminal_cleanup": None}},

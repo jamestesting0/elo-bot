@@ -1,5 +1,6 @@
 # noqa: SIZE_OK - client, storage, ledger and lifecycle cases share one in-memory run and match store
 import json
+import time
 import unittest
 from copy import deepcopy
 from types import SimpleNamespace
@@ -771,6 +772,23 @@ class TestLifecycle(unittest.IsolatedAsyncioTestCase):
         await service.sync_run(bot, self.document["_id"])
         self.assertIsNone(self.document["terminal_cleanup"])
         self.assertEqual(self.rollback.await_count, 2)
+
+    async def test_cleanup_failing_past_its_window_stops_blocking_and_reports(self) -> None:
+        # A pending cleanup blocks the clan, new runs and Final result entry, so it must not retry forever.
+        self.document.update(state="TERMINAL", open=False, terminal_cleanup="rollback", cancel_requested_by="7",
+                             terminal_cleanup_until=time.time() + 60)
+        bot = MagicMock(cache=MagicMock(fetch_channel=AsyncMock(return_value=self.ctx.channel)))
+        self.rollback.side_effect = service.TerminalCleanupPending("CAS failed")
+        with self.assertRaises(service.TerminalCleanupPending):
+            await service.sync_run(bot, self.document["_id"])
+        self.assertEqual(self.document["terminal_cleanup"], "rollback")
+
+        self.document["terminal_cleanup_until"] = time.time() - 1
+        with self.assertLogs(level="ERROR"):
+            await service.sync_run(bot, self.document["_id"])
+        self.assertIsNone(self.document["terminal_cleanup"])
+        self.assertEqual(self.document["close_reason"], service.CLEANUP_ABANDONED_REASON)
+        self.assertEqual(self.document["events"][-1]["kind"], "cleanup_abandoned")
 
     async def test_cancel_after_a_posted_challenge_never_rolls_back(self) -> None:
         self.document.update(state="ACTIVE", job_id=JOB_ID, start_message_id=55, cancel_requested_by="7")

@@ -60,6 +60,7 @@ class HelperSequentialRun(Document):
     close_reason: str | None = None
     cancel_requested_by: str | None = None
     terminal_cleanup: Literal["finish", "rollback"] | None = None
+    terminal_cleanup_until: float | None = None
     snapshot: dict | None = None
     progress_channel_id: int | None = None
     progress_message_id: int | None = None

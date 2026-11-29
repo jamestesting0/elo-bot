@@ -3877,6 +3877,18 @@
       "default": null,
       "title": "Terminal Cleanup"
      },
+     "terminal_cleanup_until": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Terminal Cleanup Until"
+     },
      "thread_id": {
       "title": "Thread Id",
       "type": "string"

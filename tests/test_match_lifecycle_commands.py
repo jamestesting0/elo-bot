@@ -403,7 +403,7 @@ class TestMatchCommands(MatchCommandsCase):
             with self.subTest(district_code=district_code), \
                     patch("elo_bot.extensions.preset.validators.url", return_value=True):
                 mock_base.find_one.reset_mock()
-                link = f"https://link.clashofclans.com/en?action=OpenLayout&id=TH16%3ACC%{district_code}"
+                link = f"https://link.clashofclans.com/en?action=OpenLayout&id=TH16%3ACC%{district_code}%3AAAAAA"
 
                 # When: the preset callback receives either announced district code
                 await cog.preset_base_add.callback(ctx, base_link=link, base_ss=attachment)

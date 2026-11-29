@@ -98,7 +98,6 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
 
     @patch_sites(('elo_bot.extensions.base.submissions.validators.url', 'elo_bot.extensions.base.manage.validators.url', 'elo_bot.extensions.base.private.validators.url'))
     @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
-    @patch_sites(('elo_bot.extensions.base.manage.DISTRICT_CODES_REVERSED', 'elo_bot.extensions.base.private.DISTRICT_CODES_REVERSED'), {"3A1": "Barbarian Camp"})
     async def test_base_remove_success(self, mock_base_layout, mock_validate_url):
         # Setup
         mock_validate_url.return_value = True
@@ -110,6 +109,7 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         base_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
 
         mock_base = MagicMock()
+        mock_base.district = "Barbarian Camp"
         mock_base.delete = AsyncMock()
         mock_base_layout.find_one = AsyncMock(return_value=mock_base)
 
@@ -526,6 +526,39 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         self.bot.fetch_user.assert_awaited_once_with("222")
         self.assertEqual(self.bot.builder_names, {"111": "@AlreadyCached", "222": "@FetchedBuilder"})
         mock_sleep.assert_awaited_once_with(0.1)
+
+
+    async def test_lookup_commands_explain_a_malformed_unknown_link_without_crashing(self):
+        # These commands used to index link.split("%")[1] and crashed on a link without "%".
+        link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13"
+        valid = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
+        commands = {
+            "remove": lambda ctx: self.cog.base_remove.callback(ctx, link),
+            "set link": lambda ctx: BASE_SET_LINK_CALLBACK(self.cog, ctx, link, valid),
+            "set expired": lambda ctx: self.cog.base_set_expired.callback(ctx, link),
+            "set quality": lambda ctx: self.cog.base_set_quality.callback(ctx, link, "Good"),
+            "set builder": lambda ctx: self.cog.base_set_builder.callback(ctx, link, MagicMock(id=1)),
+            "set image": lambda ctx: self.cog.base_set_image.callback(ctx, link),
+        }
+        with patch("elo_bot.extensions.base.manage.BaseLayout") as layouts:
+            layouts.find_one = AsyncMock(return_value=None)
+            for name, invoke in commands.items():
+                with self.subTest(command=name):
+                    ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
+                    await invoke(ctx)
+                    ctx.send.assert_awaited_once()
+                    self.assertIn("does not look like", ctx.send.await_args.args[0])
+
+    async def test_stored_base_is_managed_by_exact_link_even_if_the_parser_rejects_it(self):
+        # Stored rows predate the strict parser; the bank, not the format check, decides whether one exists.
+        legacy = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1"
+        stored = MagicMock(district="Barbarian Camp", delete=AsyncMock())
+        ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
+        with patch("elo_bot.extensions.base.manage.BaseLayout") as layouts:
+            layouts.find_one = AsyncMock(return_value=stored)
+            await self.cog.base_remove.callback(ctx, legacy)
+        stored.delete.assert_awaited_once()
+        ctx.send.assert_awaited_once_with(f"{SUCCESS_EMOJI} You have successfully removed a base for `Barbarian Camp`.")
 
 
 if __name__ == "__main__":

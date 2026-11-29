@@ -126,5 +126,6 @@ A thread deletion event, successful deletion request, or authoritative Discord N
 slots. The same recovery path keeps unfinished results on their Match and writes a small cleanup record
 before attempting any Match deletion. Clan and Helper-task cleanup only run after the guarded deletion;
 those effects retry even if the Match is gone. Helper cancellation is outside the shared reservation lock.
-If Helper's job ID was never confirmed, automatic cleanup keeps its clan blocked rather than starting an
-unknown job or assuming it stopped.
+If Helper's job ID was never confirmed, cleanup closes the run without contacting Helper, like **Discard** in
+`/match helper recover`, and records that Helper may still be hosting. Helper refuses a new job in a clan
+that still has an open one.

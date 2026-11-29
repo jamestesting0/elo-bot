@@ -1080,15 +1080,18 @@ async def close_runs_for_thread(thread_id: str) -> bool:
             current = await HelperSequentialRun.get(run.id)
             if current is None or not current.open:
                 continue
-            if not current.job_id:
-                # Helper may have accepted the request without returning its job ID.
-                logging.warning("Deleted thread %s has an unconfirmed Helper run %s", thread_id, current.id)
-                all_closed = False
-                continue
-            if not await _cancel_deleted_thread_job(current):
-                all_closed = False
-                continue
-            if not await close_run(current, "The match thread was deleted."):
+            if current.job_id:
+                if not await _cancel_deleted_thread_job(current):
+                    all_closed = False
+                    continue
+                reason = "The match thread was deleted."
+            else:
+                # Without the thread nobody can adopt the job, so close the record as Discard in
+                # /match helper recover would. Helper refuses a new job in a clan that still has one open.
+                logging.warning("Deleted thread %s had an unconfirmed Helper run %s", thread_id, current.id)
+                reason = ("The match thread was deleted before Helper confirmed the job. "
+                          "Helper may still be hosting; check in game.")
+            if not await close_run(current, reason):
                 latest = await HelperSequentialRun.get(current.id)
                 if latest is None or latest.open:
                     all_closed = False

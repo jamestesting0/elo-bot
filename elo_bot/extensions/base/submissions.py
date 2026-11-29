@@ -1,4 +1,3 @@
-import asyncio
 import logging
 import os
 import secrets
@@ -14,7 +13,7 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 
 import elo_bot.extensions.base.groups as groups
 from elo_bot.discord.message_edits import edit_channel_message
-from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI, LOADING_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.game import BASE_TIERS
 from elo_bot.config.ids import (
     BASE_SUBMISSION_CHANNEL,
@@ -24,10 +23,11 @@ from elo_bot.config.ids import (
     WHITELISTED_STAFFS,
 )
 from elo_bot.db import BaseLayout, PendingBaseSubmission
-from elo_bot.db.base_submission_models import SubmissionAcceptance, SubmissionRejection
+from elo_bot.db.base_submission_models import SubmissionAcceptance, SubmissionDelivery, SubmissionRejection
 from elo_bot.discord.checks import has_any, has_any_id
 from elo_bot.discord.members import member_guild
 from elo_bot.discord.mentions import mention_user
+from elo_bot.features.base_submission.delivery import deliver_submission_resolution
 from elo_bot.discord.modals import ModalSelectLabel, modal_user_id
 from elo_bot.features.base_submission.models import (
     AcceptDecision,
@@ -45,7 +45,6 @@ from elo_bot.features.base_submission.presentation import (
     build_resolution_embed,
     build_review_components,
     build_review_embed,
-    mark_review_embed,
 )
 from elo_bot.features.bases.fingerprints.images import attachment_identity, download_base_screenshot
 from elo_bot.db.fingerprint_types import PIPELINE_ID, ExtractionState
@@ -388,19 +387,19 @@ class BaseSubmissionCommands:
                 return
             case unreachable:
                 assert_never(unreachable)
-        user_ids = {submission.submitter_id, resolution.reviewer_id}
-        builder_id = resolution.builder_id if isinstance(resolution, SubmissionAcceptance) else submission.builder_id
-        if builder_id:
-            user_ids.add(builder_id)
-        guild = await member_guild(ctx)
-        members = await asyncio.gather(*(guild.fetch_member(user_id) for user_id in user_ids))
-        names = {user_id: mention_user(member, user_id, mention_type="Builder" if user_id == builder_id else "Player")
-                 for user_id, member in zip(user_ids, members)}
-        await edit_channel_message(
-            ctx.message,
-            embed=mark_review_embed(submission, decision, resolution.reviewer_id, names),
-            components=build_review_components(disabled=True),
-        )
+        try:
+            guild = await member_guild(ctx)
+        except ipy.errors.HTTPException:
+            guild = None
+        published, notified = await deliver_submission_resolution(self.bot, submission, decision, ctx.message, guild)
+        if not (published and notified):
+            pending = " and ".join(
+                name for name, done in (("the review message", published), ("the submitter notice", notified))
+                if not done
+            )
+            await ctx.send(f"{LOADING_EMOJI} The decision was saved as {status}. Updating {pending} "
+                           "is pending and will retry automatically.", ephemeral=True)
+            return
         fingerprint_status = ""
         if status == "accepted":
             try:
@@ -411,10 +410,46 @@ class BaseSubmissionCommands:
                 fingerprint_status = " Fingerprint status is temporarily unavailable."
                 logging.warning("Fingerprint status unavailable for accepted review %s", submission.id)
         if newly_resolved:
-            await self._notify_submitter(submission.submitter_id, build_resolution_embed(submission, decision))
+            if not isinstance(submission.resolution_delivery, SubmissionDelivery):
+                await self._notify_submitter(submission.submitter_id, build_resolution_embed(submission, decision))
             await ctx.send(f"{SUCCESS_EMOJI} This base submission was {status}.{fingerprint_status}", ephemeral=True)
         else:
             await ctx.send(f"{ERROR_EMOJI} This base submission was already {status}.", ephemeral=True)
+
+    async def _recover_submission_deliveries(self) -> None:
+        query = {
+            "resolution.phase": {"$in": ["accepted", "rejected"]},
+            "$or": [{"resolution_delivery.review_published": False},
+                    {"resolution_delivery.review_published": True,
+                     "resolution_delivery.notification_message_id": None}],
+        }
+        if self._review_delivery_cursor:
+            query["_id"] = {"$gt": self._review_delivery_cursor}
+        pending = await PendingBaseSubmission.find(query).sort("_id").limit(25).to_list()
+        for saved in pending:
+            self._review_delivery_cursor = saved.id
+            lock_key = int(saved.id)
+            lock = self._review_locks.setdefault(lock_key, anyio.Lock())
+            try:
+                async with lock:
+                    current = await PendingBaseSubmission.get(saved.id)
+                    if current is None or current.resolution_delivery is None:
+                        continue
+                    match current.resolution:
+                        case SubmissionAcceptance(phase="accepted") as accepted:
+                            decision = AcceptDecision(accepted.quality, accepted.note, accepted.builder_id)
+                        case SubmissionRejection() as rejected:
+                            decision = RejectDecision(rejected.reason)
+                        case _:
+                            continue
+                    await deliver_submission_resolution(self.bot, current, decision)
+            except PyMongoError:
+                logging.warning("Could not read pending base review %s", saved.id, exc_info=True)
+            finally:
+                if not lock.statistics().locked and lock.statistics().tasks_waiting == 0:
+                    self._review_locks.pop(lock_key, None)
+        if len(pending) < 25:
+            self._review_delivery_cursor = None
 
     async def _notify_submitter(self, submitter_id: str, embed: ipy.Embed) -> None:
         submitter = await self.bot.fetch_user(int(submitter_id))

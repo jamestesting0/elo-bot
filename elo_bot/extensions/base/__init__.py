@@ -30,6 +30,8 @@ class BaseCommands(BaseExtractionCommands, BaseSearchCommands, BaseSubmissionCom
         self.helper_api_key = HELPER_API_KEY
         self._review_locks: dict[int, anyio.Lock] = {}
         self._similarity = SearchSessions()
+        self._review_delivery_lock = anyio.Lock()
+        self._review_delivery_cursor: str | None = None
         self._review_refresh_cursor = None
         self._review_refresh_retry_after: dict[str, float] = {}
         self._builder_names_task: asyncio.Task[None] | None = None

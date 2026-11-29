@@ -72,7 +72,25 @@ This is a deployment-specific bot, not a turnkey Discord application. Running it
 
 3. Review `elo_bot/config/` (`ids.py`, `emojis.py`) and the command extensions for the existing server's guild, channel, role, emoji, and other deployment-specific IDs. Configure your Discord bot's permissions and intents for your server before starting it.
 
-4. Start the desired deployment:
+4. Preflight MongoDB. The bot expects a provisioned database, not an empty one. In a `mongosh`
+   session connected to the configured deployment, check the required singleton and the
+   base-link uniqueness constraint without changing either:
+
+   ```javascript
+   // Use "elo_beta" for beta.
+   const deployment = db.getSiblingDB("elo_bot")
+   deployment.server_state.findOne({ _id: "server" }, { _id: 1 })
+   deployment.base_layouts.getIndexes().filter(index =>
+     index.unique && Object.keys(index.key).length === 1 && index.key.link === 1)
+   ```
+
+   A missing singleton blocks startup. Restore or provision it using the deployment's migration
+   procedure before running the bot. Bootstrap does not install the unique base-link index;
+   have the database operator check existing duplicates and the deployed index inventory before
+   adding it. Do not drop or rewrite existing data to make this check pass. Finals and token
+   transactions require a MongoDB replica set or sharded cluster. The bot connects with TLS.
+
+5. Start the desired deployment:
 
    ```bash
    python main.py

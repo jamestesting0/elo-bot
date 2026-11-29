@@ -275,21 +275,21 @@ class TestOptionalBaseScreenshots(unittest.IsolatedAsyncioTestCase):
             document["error"] = "Device could not open layout 123"
         return http_response(document=document)
 
-    async def invoke(self, provided=False):
+    async def invoke(self, provided=False, link=BASE_LINK):
         if self.action == "replace" and self.existing is None:
             self.store_existing()
         screenshot = self.attachment if provided else None
         if self.action == "staff":
-            await self.cog.base_add.callback.func(self.cog, self.ctx, BASE_LINK, screenshot, "Good")
+            await self.cog.base_add.callback.func(self.cog, self.ctx, link, screenshot, "Good")
         elif self.action == "private":
-            await self.cog.base_private_add.callback.func(self.cog, self.ctx, BASE_LINK, screenshot)
+            await self.cog.base_private_add.callback.func(self.cog, self.ctx, link, screenshot)
         elif self.action == "preset":
-            await self.preset.preset_base_add.callback.func(self.preset, self.ctx, BASE_LINK, screenshot)
+            await self.preset.preset_base_add.callback.func(self.preset, self.ctx, link, screenshot)
         elif self.action == "submit":
-            await self.cog.base_submit.callback.func(self.cog, self.ctx, BASE_LINK, screenshot, "Good")
+            await self.cog.base_submit.callback.func(self.cog, self.ctx, link, screenshot, "Good")
         else:
             await self.cog.base_set_image.callback.func(
-                self.cog, self.ctx, BASE_LINK, self.attachment.url if provided else None,
+                self.cog, self.ctx, link, self.attachment.url if provided else None,
             )
 
     def assert_clean(self):
@@ -319,6 +319,21 @@ class TestOptionalBaseScreenshots(unittest.IsolatedAsyncioTestCase):
                         for reply in self.ctx.send.await_args_list:
                             self.assertIs(reply.kwargs.get("ephemeral"), True)
                         self.assert_clean()
+
+    async def test_malformed_links_are_refused_before_capture_upload_or_save(self):
+        # A link without "%" used to pass the staff and private checks, then crash after the upload.
+        prefix = BASE_LINK.split("%")[0]
+        links = (prefix, f"{prefix}%3ACC%3A1", f"{prefix}%3ACC%3A99%3AAAAAA", BASE_LINK.replace(".com", ".com.example"))
+        for action in ("staff", "private", "preset", "submit"):
+            for link in links:
+                with self.subTest(action=action, link=link):
+                    self.reset_case(action)
+                    await self.invoke(link=link)
+                    self.assertIn("does not look like", self.ctx.send.await_args.args[0])
+                    self.session.post.assert_not_called()
+                    self.bot.owner.send.assert_not_awaited()
+                    self.assertEqual((self.rows, self.reviews, self.saved_presets), ({}, {}, {}))
+                    self.assert_failure()
 
     async def test_missing_base_image_reply_is_ephemeral_without_requesting_helper(self):
         self.reset_case("replace")

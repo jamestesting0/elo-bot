@@ -9,10 +9,11 @@ import interactions as ipy
 from elo_bot.config.presentation import FOOTER_TEXT, UNAVAILABLE_IMAGE
 from elo_bot.core.links import format_base_link
 from elo_bot.discord.embeds import embed_color, footer_image
-from elo_bot.config.game import DISTRICT_CHOICES, DISTRICT_CODES_REVERSED
+from elo_bot.config.game import DISTRICT_CHOICES
 from elo_bot.config.emojis import DISTRICT_EMOJI, ERROR_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.ids import GUILD_IDS
 from elo_bot.db import BaseLayout, Player
+from elo_bot.features.base_submission.parsing import parse_base_district
 from elo_bot.features.bases.fingerprints.images import attachment_identity, download_base_screenshot
 from elo_bot.features.bases.fingerprints.ingestion import replace_source
 from elo_bot.db.fingerprint_types import ExtractionState, PIPELINE_ID
@@ -136,11 +137,10 @@ class PresetCommands(ipy.Extension):
 
             return
 
-        if (not base_link.startswith("https://link.clashofclans.com") or
-                "OpenLayout&id" not in base_link.split("=") or base_link.split("%")[1] != "3ACC"):
+        district = parse_base_district(base_link)
+        if district is None:
             await ctx.send(f"{ERROR_EMOJI} The link you have provided does not look like a Clash of "
                            f"Clans base link.", ephemeral=True)
-
             return
 
         is_helper_base = await BaseLayout.find_one(
@@ -203,7 +203,6 @@ class PresetCommands(ipy.Extension):
         base_image_url = file_msg.attachments[0].url if file_msg else UNAVAILABLE_IMAGE
 
         expiration_ts = datetime.now().timestamp() + 15 * 86400
-        district = DISTRICT_CODES_REVERSED[base_link.split('%')[2]]
         existing_base = await BaseLayout.find_one(
             BaseLayout.link == base_link,
             BaseLayout.quality == "Private"

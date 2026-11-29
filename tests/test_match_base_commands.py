@@ -38,6 +38,21 @@ class TestMatchCommands(MatchCommandsCase):
         ctx.send.assert_called()
         self.assertIn("removed", ctx.send.call_args[0][0])
 
+    async def test_host_and_player_base_links_are_parsed_before_the_match_is_read(self):
+        # /match base set indexed link.split("%")[1] and raised IndexError on a link without "%".
+        link = "https://link.clashofclans.com/?action=OpenLayout&id=TH15"
+        with patch("elo_bot.extensions.match.bases.Match") as match_model:
+            match_model.find_one = AsyncMock()
+            for name, invoke in (
+                ("set", lambda ctx: self.cog.match_base_set.callback(ctx, player=0, base_link=link, base_ss=None)),
+                ("submit", lambda ctx: self.cog.match_base_submit.callback(ctx, base_link=link, base_ss=None)),
+            ):
+                with self.subTest(command=name):
+                    ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
+                    await invoke(ctx)
+                    self.assertIn("does not look like", ctx.send.await_args.args[0])
+            match_model.find_one.assert_not_awaited()
+
     @patch('elo_bot.extensions.match.bases.validators')
     @patch_sites(('elo_bot.extensions.match.bases.BaseLayout', 'elo_bot.features.matches.attack_bases.BaseLayout', 'elo_bot.features.results.recording.BaseLayout'))
     @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))

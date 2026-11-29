@@ -8,12 +8,13 @@ import validators
 
 import elo_bot.extensions.base.groups as groups
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
-from elo_bot.config.game import DISTRICT_CHOICES, DISTRICT_CODES_REVERSED
+from elo_bot.config.game import DISTRICT_CHOICES
 from elo_bot.config.presentation import (
     UNAVAILABLE_IMAGE,
 )
 from elo_bot.db import BaseLayout, Player
 from elo_bot.discord.members import member_guild
+from elo_bot.features.base_submission.parsing import parse_base_district
 from elo_bot.features.bases.fingerprints.images import attachment_identity, download_base_screenshot
 from elo_bot.features.bases.fingerprints.ingestion import replace_source
 from elo_bot.db.fingerprint_types import PIPELINE_ID, ExtractionState
@@ -66,9 +67,8 @@ class PrivateBaseCommands:
             await ctx.send(f"{ERROR_EMOJI} The link you have provided is invalid.", ephemeral=True)
             return
 
-        if (not base_link.startswith("https://link.clashofclans.com") or
-                "OpenLayout&id" not in base_link.split("=") or
-                (len(base_link.split("%")) > 1 and base_link.split("%")[1] != "3ACC")):
+        district = parse_base_district(base_link)
+        if district is None:
             await ctx.send(f"{ERROR_EMOJI} The link you have provided does not look like a Clash of "
                            f"Clans base link.", ephemeral=True)
             return
@@ -111,7 +111,6 @@ class PrivateBaseCommands:
 
         # update database
         expiration_ts = datetime.now().timestamp() + 15 * 86400
-        district = DISTRICT_CODES_REVERSED[base_link.split('%')[2]]
 
         # check if base already exists (even if private)
         existing_base = await BaseLayout.find_one(

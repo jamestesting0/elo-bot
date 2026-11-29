@@ -15,7 +15,6 @@ import elo_bot.features.hosting.war.helper_preserve as helper_preserve
 from elo_bot.core.links import extract_base_link, format_base_link
 from elo_bot.discord.message_edits import edit_channel_message
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
-from elo_bot.config.game import DISTRICT_CODES_REVERSED
 from elo_bot.config.ids import (
     BASE_RENEWAL_LOGS_CHANNEL,
     BASE_RENEWAL_THREAD,
@@ -49,6 +48,13 @@ from elo_bot.features.bases.layouts.ui import (
 )
 from elo_bot.features.bases.screenshots import capture_base_screenshot
 from elo_bot.integrations.files import delete_file
+
+
+def missing_base_message(base_link: str) -> str:
+    """Explain a failed lookup. Stored bases are found by exact link first, so an older link stays manageable."""
+    if parse_base_district(base_link) is None:
+        return f"{ERROR_EMOJI} The link you have provided does not look like a Clash of Clans base link."
+    return f"{ERROR_EMOJI} This base is not stored in the helper's base bank."
 
 
 class BaseManagementCommands:
@@ -195,9 +201,8 @@ class BaseManagementCommands:
             await ctx.send(f"{ERROR_EMOJI} The link you have provided is invalid.", ephemeral=True)
             return
 
-        if (not base_link.startswith("https://link.clashofclans.com") or
-                "OpenLayout&id" not in base_link.split("=") or
-                (len(base_link.split("%")) > 1 and base_link.split("%")[1] != "3ACC")):
+        district = parse_base_district(base_link)
+        if district is None:
             await ctx.send(f"{ERROR_EMOJI} The link you have provided does not look like a Clash of "
                            f"Clans base link.", ephemeral=True)
             return
@@ -232,7 +237,6 @@ class BaseManagementCommands:
 
         # update database
         expiration_ts = datetime.now().timestamp() + 15 * 86400
-        district = DISTRICT_CODES_REVERSED[base_link.split('%')[2]]
         existing_base = await BaseLayout.find_one(BaseLayout.link == base_link)
         if existing_base:
             await replace_source(existing_base, file_msg.attachments[0].url, district,
@@ -275,23 +279,14 @@ class BaseManagementCommands:
 
             return
 
-        if (not base_link.startswith("https://link.clashofclans.com") or
-                "OpenLayout&id" not in base_link.split("=") or base_link.split("%")[1] != "3ACC"):
-            await ctx.send(f"{ERROR_EMOJI} The link you have provided does not look like a Clash of "
-                           f"Clans base link.", ephemeral=True)
-
-            return
-
-        district = DISTRICT_CODES_REVERSED[base_link.split('%')[2]]
-
         base = await BaseLayout.find_one(BaseLayout.link == base_link)
         if not base:
-            await ctx.send(f"{ERROR_EMOJI} This base is not stored in the helper's base bank.", ephemeral=True)
+            await ctx.send(missing_base_message(base_link), ephemeral=True)
             return
 
         await base.delete()
 
-        await ctx.send(f"{SUCCESS_EMOJI} You have successfully removed a base for `{district}`.")
+        await ctx.send(f"{SUCCESS_EMOJI} You have successfully removed a base for `{base.district}`.")
 
     @base.subcommand(sub_cmd_name="renew", sub_cmd_description="Preserve a base link and renew its expiration")
     @ipy.max_concurrency(ipy.Buckets.USER, 1)
@@ -327,16 +322,14 @@ class BaseManagementCommands:
 
             return
 
-        if (not new_base_link.startswith("https://link.clashofclans.com") or
-                "OpenLayout&id" not in new_base_link.split("=") or new_base_link.split("%")[1] != "3ACC"):
+        if parse_base_district(new_base_link) is None:
             await ctx.send(f"{ERROR_EMOJI} The link you have provided does not look like a Clash of "
                            f"Clans base link.", ephemeral=True)
-
             return
 
         base = await BaseLayout.find_one(BaseLayout.link == old_base_link)
         if not base:
-            await ctx.send(f"{ERROR_EMOJI} This base is not stored in the helper's base bank.", ephemeral=True)
+            await ctx.send(missing_base_message(old_base_link), ephemeral=True)
             return
 
         base.link = new_base_link
@@ -362,16 +355,9 @@ class BaseManagementCommands:
 
             return
 
-        if (not base_link.startswith("https://link.clashofclans.com") or
-                "OpenLayout&id" not in base_link.split("=") or base_link.split("%")[1] != "3ACC"):
-            await ctx.send(f"{ERROR_EMOJI} The link you have provided does not look like a Clash of "
-                           f"Clans base link.", ephemeral=True)
-
-            return
-
         base = await BaseLayout.find_one(BaseLayout.link == base_link)
         if not base:
-            await ctx.send(f"{ERROR_EMOJI} This base is not stored in the helper's base bank.")
+            await ctx.send(missing_base_message(base_link))
 
             return
 
@@ -403,16 +389,9 @@ class BaseManagementCommands:
 
             return
 
-        if (not base_link.startswith("https://link.clashofclans.com") or
-                "OpenLayout&id" not in base_link.split("=") or base_link.split("%")[1] != "3ACC"):
-            await ctx.send(f"{ERROR_EMOJI} The link you have provided does not look like a Clash of "
-                           f"Clans base link.", ephemeral=True)
-
-            return
-
         base = await BaseLayout.find_one(BaseLayout.link == base_link)
         if not base:
-            await ctx.send(f"{ERROR_EMOJI} This base is not stored in the helper's base bank.")
+            await ctx.send(missing_base_message(base_link))
             return
 
         base.quality = base_quality
@@ -442,16 +421,9 @@ class BaseManagementCommands:
 
             return
 
-        if (not base_link.startswith("https://link.clashofclans.com") or
-                "OpenLayout&id" not in base_link.split("=") or base_link.split("%")[1] != "3ACC"):
-            await ctx.send(f"{ERROR_EMOJI} The link you have provided does not look like a Clash of "
-                           f"Clans base link.", ephemeral=True)
-
-            return
-
         base = await BaseLayout.find_one(BaseLayout.link == base_link)
         if not base:
-            await ctx.send(f"{ERROR_EMOJI} This base is not stored in the helper's base bank.")
+            await ctx.send(missing_base_message(base_link))
             return
 
         await base.set({"builder_id": str(builder.id) if not builder.bot else None})
@@ -480,16 +452,9 @@ class BaseManagementCommands:
 
             return
 
-        if (not base_link.startswith("https://link.clashofclans.com") or
-                "OpenLayout&id" not in base_link.split("=") or base_link.split("%")[1] != "3ACC"):
-            await ctx.send(f"{ERROR_EMOJI} The link you have provided does not look like a Clash of "
-                           f"Clans base link.", ephemeral=True)
-
-            return
-
         base = await BaseLayout.find_one(BaseLayout.link == base_link)
         if not base:
-            await ctx.send(f"{ERROR_EMOJI} This base is not stored in the helper's base bank.", ephemeral=True)
+            await ctx.send(missing_base_message(base_link), ephemeral=True)
             return
 
         if image_link is not None and "ephemeral-attachments" in image_link.split("/"):

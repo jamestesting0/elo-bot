@@ -17,7 +17,6 @@ from elo_bot.config.emojis import (
 )
 from elo_bot.config.game import (
     DISTRICT_CHOICES,
-    DISTRICT_CODES_REVERSED,
     DISTRICT_INDEX,
 )
 from elo_bot.config.ids import (
@@ -38,6 +37,7 @@ from elo_bot.discord.mentions import mention_user
 from elo_bot.extensions.match.groups import base_group
 from elo_bot.core.finals import is_final_match
 from elo_bot.core.links import format_base_link
+from elo_bot.features.base_submission.parsing import parse_base_district
 from elo_bot.features.finals.scout_images import store_scout_image
 from elo_bot.features.finals.scout_ui import scout_opening_text, scout_panel
 from elo_bot.features.finals.scouting import FINAL_BASES_LOCKED, scheduled_scout_opens_at, scout_opens_at
@@ -215,14 +215,12 @@ class MatchBaseCommands:
                                ephemeral=True)
                 return
 
-            if (not base_link.startswith("https://link.clashofclans.com")
-                    or "OpenLayout&id" not in base_link.split("=")
-                    or base_link.split("%")[1] != "3ACC"):
+            district = parse_base_district(base_link)
+            if district is None:
                 await ctx.send(f"{ERROR_EMOJI} The {ORDINAL_REPRESENTATIONS[index]} base link does not look like "
                                f"a Clash of Clans link.", ephemeral=True)
                 return
 
-            district = DISTRICT_CODES_REVERSED.get(base_link.split('%')[2])
             if district != expected_district:
                 await ctx.send(f"{ERROR_EMOJI} Expected district for the {ORDINAL_REPRESENTATIONS[index]} base is "
                                f"**{expected_district}**, but your link is for **{district}**.", ephemeral=True)
@@ -524,9 +522,8 @@ class MatchBaseCommands:
             await ctx.send(f"{ERROR_EMOJI} The link you have provided is invalid.", ephemeral=True)
             return
 
-        if (not base_link.startswith("https://link.clashofclans.com")
-                or "OpenLayout&id" not in base_link.split("=")
-                or base_link.split("%")[1] != "3ACC"):
+        district = parse_base_district(base_link)
+        if district is None:
             await ctx.send(
                 f"{ERROR_EMOJI} The link you have provided does not look like a Clash of Clans base link.",
                 ephemeral=True
@@ -563,8 +560,7 @@ class MatchBaseCommands:
             await ctx.send(f"{ERROR_EMOJI} Please schedule a time for the match first.", ephemeral=True)
             return
 
-        # determine district from a link; ensure it’s part of this match
-        district = DISTRICT_CODES_REVERSED[base_link.split('%')[2]]
+        # ensure the link's district is part of this match
         if district not in (match.final_districts or []):
             await ctx.send(
                 f"{ERROR_EMOJI} **{district}** is not chosen for this match, you cannot submit a base for it.",
@@ -637,11 +633,8 @@ class MatchBaseCommands:
             await ctx.send(f"{ERROR_EMOJI} The link you have provided is invalid.", ephemeral=True)
             return
 
-        link_parts = base_link.split("%")
-        if (not base_link.startswith("https://link.clashofclans.com/")
-                or "OpenLayout&id" not in base_link.split("=")
-                or len(link_parts) < 3 or link_parts[1] != "3ACC"
-                or link_parts[2] not in DISTRICT_CODES_REVERSED):
+        district = parse_base_district(base_link)
+        if district is None:
             await ctx.send(
                 f"{ERROR_EMOJI} The link you have provided does not look like a Clash of Clans base link.",
                 ephemeral=True
@@ -716,8 +709,7 @@ class MatchBaseCommands:
                 )
                 return
 
-        # district from a link; must be one of the assigned districts
-        district = DISTRICT_CODES_REVERSED[base_link.split('%')[2]]
+        # the link's district must be one of the assigned districts
         if district not in (match.final_districts or []):
             await ctx.send(
                 f"{ERROR_EMOJI} The link is for **{district}**, which is not chosen for this match.",

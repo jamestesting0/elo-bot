@@ -166,6 +166,20 @@ class TestMatchBasePermissions(unittest.IsolatedAsyncioTestCase):
         message.edit.assert_awaited_once()
         self.assertIn("submitted", ctx.send.await_args.args[0])
 
+    async def test_submit_modal_refuses_malformed_links_without_saving(self) -> None:
+        # A link without "%" used to raise IndexError; an unknown district reported "your link is for None".
+        for link in (BASE_LINK.split("%")[0], BASE_LINK.replace("%3A1%3AHELPER", "%3A99%3AHELPER")):
+            with self.subTest(link=link):
+                ctx = MagicMock(spec=ipy.ModalContext, custom_id="submit_bases_modal|TOKEN",
+                                defer=AsyncMock(), send=AsyncMock())
+                ctx.author.id = 111
+                match = self._match()
+                with patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match')) as match_model:
+                    match_model.find_one = AsyncMock(return_value=match)
+                    await self.cog.submit_bases_modal.callback.func(self.cog, ctx, **{"Balloon Lagoon": link})
+                match.save_changes.assert_not_awaited()
+                self.assertIn("does not look like", ctx.send.await_args.args[0])
+
     async def test_submit_modal_accepts_recorded_helper_base_without_rechecking_it(self) -> None:
         # Given: the modal is prefilled with a Helper link already recorded for this match slot.
         ctx = MagicMock(spec=ipy.ModalContext)

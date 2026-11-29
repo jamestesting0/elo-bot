@@ -1,4 +1,5 @@
 from copy import deepcopy
+import logging
 import time
 from secrets import token_hex
 
@@ -14,7 +15,9 @@ from elo_bot.features.finals.persistence import transaction
 from elo_bot.core.finals import FINAL_DISTRICTS, FinalError, ROUND_NODES
 from elo_bot.db import EloFinal, Match, Participant, Player
 from elo_bot.db.season_models import EloFinalMatch
-from elo_bot.features.matches.messages import MatchMessagePublicationError, MatchMessageState, publish_match_message
+from elo_bot.features.matches.messages import (
+    MatchMessagePublicationError, MatchMessageState, mark_match_message_ended, publish_match_message,
+)
 from elo_bot.features.matches.message_lock import match_message_lock
 from elo_bot.features.matches.timing import final_hosting_format_is_set, hosting_started
 from elo_bot.features.finals.lifecycle import ongoing_final
@@ -87,6 +90,33 @@ async def refresh_match_names(ctx: ipy.InteractionContext, final: EloFinal, user
                 MessageEditUnconfirmed):
             failed.append(node.id)
     return failed
+
+
+async def end_match_announcement(bot: ipy.Client, match_id: PydanticObjectId | str | None) -> bool:
+    """Mark a decided match's start announcement ended and remove its Spectate button.
+
+    Call it only for the match whose result was just submitted: it takes that match's thread lock. A failed edit
+    returns False and the periodic match-message repair retries it.
+    """
+    source = await Match.get(PydanticObjectId(match_id)) if match_id else None
+    if source is None or not source.msg or not source.thread:
+        return True
+    try:
+        async with match_message_lock(source.thread):
+            current = await Match.get(source.id)
+            if current is None or not current.msg:
+                return True
+            channel = await bot.fetch_channel(current.routing_channel_id)
+            try:
+                message = await channel.fetch_message(int(current.msg))
+            except ipy.errors.NotFound:
+                return True
+            if message is not None and message.author.id == bot.user.id:
+                await mark_match_message_ended(message, clear_controls=True)
+    except (ipy.errors.HTTPException, MessageEditUnconfirmed):
+        logging.exception("Could not end the announcement of Final match %s", match_id)
+        return False
+    return True
 
 
 async def schedule_final_match(source: Match, timestamp: int, *, player: int | None = None) -> Match:

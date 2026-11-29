@@ -67,6 +67,10 @@
   "legendtrophy": {
     "legacy_id": "837969340627550259"
   },
+  "live": {
+    "animated": true,
+    "file": "live.gif"
+  },
   "loading": {
     "animated": true,
     "legacy_id": "823977927732625440"

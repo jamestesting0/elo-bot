@@ -1,11 +1,11 @@
-import os
 import unittest
 from unittest.mock import patch
-from urllib.parse import urlsplit
 from uuid import uuid4
 
 from beanie import init_beanie
 from pymongo import AsyncMongoClient
+
+from tests.integration._mongo import disposable_mongo_uri
 
 from elo_bot.features.finals.persistence import FINAL_DOCUMENT_MODELS, register_final_indexes, require_transactions
 from elo_bot.features.finals import persistence
@@ -15,13 +15,8 @@ from elo_bot.db.sequential_models import HelperSequentialRun
 
 class FinalMongoCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        uri = os.environ.get("FINAL_TEST_MONGO_URI")
-        if not uri:
-            raise RuntimeError("FINAL_TEST_MONGO_URI must explicitly identify a disposable local replica set.")
-        parsed = urlsplit(uri)
-        if parsed.scheme != "mongodb" or parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
-            raise RuntimeError("Final integration tests accept only a disposable loopback MongoDB URI.")
-        self.client = AsyncMongoClient(uri, serverSelectionTimeoutMS=3000)
+        uri = disposable_mongo_uri("FINAL_TEST_MONGO_URI")
+        self.client = AsyncMongoClient(uri, directConnection=True, serverSelectionTimeoutMS=3000)
         self.database = self.client[f"elo_final_it_{uuid4().hex}_main"]
         self.addAsyncCleanup(self.cleanup_database)
         await init_beanie(database=self.database, document_models=[

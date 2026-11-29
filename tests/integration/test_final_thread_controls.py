@@ -1,5 +1,6 @@
+import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import interactions as ipy
 from beanie import init_beanie
@@ -7,6 +8,7 @@ from beanie import init_beanie
 from tests.integration._final_fixture import FinalScenarioCase
 from elo_bot.features.matches.lifecycle import confirm_match
 from elo_bot.config.ids import STAFF_ROLE
+from elo_bot.core.finals import FinalError
 from elo_bot.discord.channel_edits import schedule_channel_name_edit
 from elo_bot.features.finals.lifecycle import confirm_bracket
 from elo_bot.features.finals.matches import prepare_match, schedule_final_match
@@ -31,7 +33,22 @@ class TestFinalThreadControls(FinalScenarioCase):
 
         message.edit = AsyncMock(side_effect=edit)
         thread = MagicMock(id=777, send=AsyncMock(return_value=message), fetch_message=AsyncMock(return_value=message))
-        channel = MagicMock(create_private_thread=AsyncMock(return_value=thread))
+        channel = MagicMock(id=source.routing_channel_id)
+        thread.parent_id, thread.owner_id, thread.type = channel.id, 999, ipy.ChannelType.GUILD_PRIVATE_THREAD
+        created = []
+
+        async def create(*, name, **_payload):
+            thread.name = name
+            created.append(thread)
+            return thread
+
+        async def rename(*, name):
+            self.assertEqual((await Match.get(source.id)).thread, "777")
+            thread.name = name
+
+        thread.edit = AsyncMock(side_effect=rename)
+        channel.create_private_thread = AsyncMock(side_effect=create)
+        channel.fetch_active_threads = AsyncMock(side_effect=lambda: SimpleNamespace(threads=list(created)))
         users = {int(user): MagicMock(id=user, display_name=f"Player {user}", mention=f"<@{user}>") for user in final.entrant_ids}
         for user, view in users.items():
             view.__str__.return_value = f"user{user}"
@@ -60,7 +77,9 @@ class TestFinalThreadControls(FinalScenarioCase):
         self.assertEqual(buttons[0].custom_id, f"submit_button|{source.token}")
         self.assertEqual(len(saved.participants[0].bases), 7)
         self.assertFalse(any(saved.times))
-        name = bot.fetch_channel.return_value.create_private_thread.await_args.kwargs["name"]
+        channel = bot.fetch_channel.return_value
+        self.assertEqual(channel.create_private_thread.await_args.kwargs["name"], f"🟡 Final setup · {source.id}")
+        name = thread.name
         first, second = (participant.user_id for participant in saved.participants)
         self.assertEqual(name, f"🟡 {source.final_node_id} · user{first} vs. user{second}")
         embed = thread.send.await_args.kwargs["embed"]
@@ -79,6 +98,67 @@ class TestFinalThreadControls(FinalScenarioCase):
         thread.name, thread.edit = name, AsyncMock()
         await schedule_channel_name_edit(thread, "🟢")
         self.assertEqual(thread.edit.await_args.kwargs["name"], "🟢 " + name.partition(" ")[2])
+
+    async def test_retry_after_confirmed_refusal_releases_only_the_unbound_claim(self):
+        source, bot, thread, _ = await self.setup_transport()
+        channel = bot.fetch_channel.return_value
+        create = channel.create_private_thread.side_effect
+        forbidden = ipy.errors.Forbidden(MagicMock(status=403, reason="Forbidden"))
+
+        async def fail_once(**kwargs):
+            if channel.create_private_thread.await_count == 1:
+                raise forbidden
+            return await create(**kwargs)
+
+        channel.create_private_thread.side_effect = fail_once
+        with self.assertRaises(ipy.errors.Forbidden):
+            await confirm_match(bot, source.token)
+        saved = await Match.get(source.id)
+        self.assertFalse(saved.final_thread_creation_claimed)
+        self.assertIsNone(saved.thread)
+
+        self.assertEqual(await confirm_match(bot, source.token), "777")
+        self.assertEqual(channel.create_private_thread.await_count, 2)
+        thread.send.assert_awaited_once()
+
+    async def test_ambiguous_post_is_recovered_by_exact_attempt_without_second_create(self):
+        source, bot, thread, _ = await self.setup_transport()
+        channel = bot.fetch_channel.return_value
+        create = channel.create_private_thread.side_effect
+
+        async def commit_without_response(**kwargs):
+            await create(**kwargs)
+            raise TimeoutError("response lost")
+
+        bot.fetch_channel.side_effect = lambda channel_id: thread if str(channel_id) == "777" else channel
+        channel.create_private_thread.side_effect = commit_without_response
+        with self.assertRaises(TimeoutError):
+            await confirm_match(bot, source.token)
+        saved = await Match.get(source.id)
+        self.assertTrue(saved.final_thread_creation_claimed)
+        self.assertIsNone(saved.thread)
+
+        first, second = await asyncio.gather(confirm_match(bot, source.token), confirm_match(bot, source.token))
+        self.assertEqual((first, second), ("777", "777"))
+        channel.create_private_thread.assert_awaited_once()
+        thread.send.assert_awaited_once()
+        self.assertEqual(thread.edit.await_args_list[:1], [call(name=thread.name)])
+
+    async def test_ambiguous_post_with_only_foreign_marker_never_recreates(self):
+        source, bot, thread, _ = await self.setup_transport()
+        channel = bot.fetch_channel.return_value
+        channel.create_private_thread.side_effect = TimeoutError("unknown outcome")
+        channel.fetch_active_threads.side_effect = None
+        channel.fetch_active_threads.return_value = SimpleNamespace(threads=[SimpleNamespace(
+            type=ipy.ChannelType.GUILD_PRIVATE_THREAD, parent_id=channel.id, owner_id=42, name=f"🟡 Final setup · {source.id}",
+        )])
+        with self.assertRaises(TimeoutError):
+            await confirm_match(bot, source.token)
+        with self.assertRaisesRegex(FinalError, "unconfirmed"):
+            await confirm_match(bot, source.token)
+        self.assertTrue((await Match.get(source.id)).final_thread_creation_claimed)
+        channel.create_private_thread.assert_awaited_once()
+        thread.send.assert_not_awaited()
 
     async def test_retry_reuses_bound_thread_without_duplicate_post_or_button(self):
         source, bot, thread, message = await self.setup_transport(existing=True)

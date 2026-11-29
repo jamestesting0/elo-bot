@@ -126,6 +126,41 @@ class TestLiveSpectate(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.requests, [])
         self.assertIn("no longer active", self.trace[-1])
 
+    def final_match(self, **fields: JsonValue) -> None:
+        self.match = Match.model_construct(**{
+            "token": "TOKEN", "matched_time": 1, "thread": "42", "msg": None, "is_war": False,
+            "format": "elo_final_seven", "routing_channel_id": 777, "final_result_id": None, "final_superseded": False,
+            "times": [100, None], "host_clans": ["#CLAN", None], "old_msgs": [43, None],
+            "participants": [Participant(user_id="100"), Participant(user_id="200")], **fields,
+        })
+        self.ctx.channel_id = 777
+        self.ctx.message.id = 5000
+
+    async def test_live_final_match_is_spectated_from_the_private_bracket_view(self) -> None:
+        # The bracket's private match card is its own message; a Final match never needs an announcement for it.
+        self.final_match()
+        await self.invoke()
+        self.assertEqual(self.requests, [{
+            "type": "invite_spectator", "requested_by": "300",
+            "payload": {"host_clan_tag": "#CLAN", "player_tag": "#PLAYER"},
+        }])
+
+    async def test_final_match_card_opened_outside_the_final_channel_still_invites(self) -> None:
+        # `/final bracket view` can run in any channel; the token and start time bind the button to the run.
+        self.final_match()
+        self.ctx.channel_id = 778
+        await self.invoke()
+        self.assertEqual(len(self.requests), 1)
+
+    async def test_decided_replaced_or_restarted_final_match_does_not_invite(self) -> None:
+        for fields in ({"final_result_id": "QF1.1"}, {"final_superseded": True}, {"times": [200, None]}):
+            with self.subTest(fields=fields):
+                self.requests.clear()
+                self.final_match(**fields)
+                await self.invoke()
+                self.assertEqual(self.requests, [])
+                self.assertIn("no longer active", self.trace[-1])
+
     async def test_old_live_thread_button_no_longer_invites(self) -> None:
         self.ctx.channel_id = 42
         self.ctx.message.id = 43

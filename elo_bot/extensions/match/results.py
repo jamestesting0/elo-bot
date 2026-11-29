@@ -77,6 +77,7 @@ from elo_bot.features.finals.result_ui import show_source_result_form
 from elo_bot.core.finals import FinalError
 from elo_bot.db.season_models import EloFinal
 from elo_bot.features.finals.results import FinalResultSubmission, automatic_operation_key, submit_result
+from elo_bot.features.finals.matches import end_match_announcement
 from elo_bot.features.finals.recovery import recover_final
 from beanie import PydanticObjectId
 from pydantic import ValidationError
@@ -245,6 +246,8 @@ class MatchResultCommands:
                 pending = await recover_final(final, bot=self.bot, release_completed=release_final)
             except (FinalError, PyMongoError) as error:
                 pending = [f"Recovery is pending: {error}. Use `/final recover`."]
+            if not await end_match_announcement(self.bot, mongo_match.id):
+                pending.append("Match announcement update is pending.")
             await send_interaction_message("Final result saved." + (" Updates remain pending: " + " ".join(pending) if pending else ""))
             return True
         if not mongo_match or not mongo_match.thread or len(mongo_match.participants) < 2:

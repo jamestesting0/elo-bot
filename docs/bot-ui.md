@@ -282,6 +282,8 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   by their original buttons so they can point to the round board. Deleted posts stay deleted during a header
   refresh. An unfinished publication for an active
   bracket can still retry. Recovery edits a cancelled bracket only if it can find the original post.
+  Recovery edits the existing bracket post only when its fingerprint (`bracket_signature`) changes, so a change
+  to the bracket post's layout or controls must bump that fingerprint's `presentation` number.
 - A nickname set with `/final add nickname:` or `/final nick` belongs to that Final. It survives bracket
   resets and appears in the lineup, bracket, dashboard, match, prediction, betting and result views. The
   bot refreshes the existing Final posts as names change. With no override, Final views use Discord

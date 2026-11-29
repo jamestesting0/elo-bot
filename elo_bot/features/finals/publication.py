@@ -27,7 +27,8 @@ async def bracket_signature(final: EloFinal, submitted: int | None = None,
         submitted = await submitted_predictions(final)
     if activity is None:
         activity = await pairing_activity(final)
-    content = {"presentation": 8, "season": final.season_number, "state": final.state, "champion": final.champion,
+    # Bump "presentation" whenever the post's layout changes so recovery edits existing posts.
+    content = {"presentation": 9, "season": final.season_number, "state": final.state, "champion": final.champion,
                "live": sorted(activity.live), "war": sorted(activity.war),
                "names": final.player_nicknames, "nickname_overrides": sorted(final.nickname_overrides), "active": final.active,
                "predictions": [final.predictions_ever_opened, final.prediction_state, submitted],

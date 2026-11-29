@@ -21,6 +21,16 @@ from elo_bot.features.base_submission.presentation import (
 )
 
 
+def pending_delivery_filter(now: float) -> dict:
+    """Saved decisions whose review edit or submitter notice is unconfirmed and still within the retry window."""
+    return {
+        "resolution.phase": {"$in": ["accepted", "rejected"]},
+        "resolution_delivery.retry_until": {"$gt": now},
+        "$or": [{"resolution_delivery.review_published": False},
+                {"resolution_delivery.notification_message_id": None}],
+    }
+
+
 async def deliver_submission_resolution(
     bot: ipy.Client, submission: PendingBaseSubmission, decision: ResolutionDecision,
     message: ipy.Message | None = None, guild: ipy.Guild | None = None,

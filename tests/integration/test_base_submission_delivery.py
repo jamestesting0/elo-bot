@@ -1,18 +1,21 @@
 import asyncio
-import os
 import unittest
 from uuid import uuid4
 
 from beanie import init_beanie
 from pymongo import AsyncMongoClient
 
+from tests.integration._mongo import disposable_mongo_uri
+
 from elo_bot.db import PendingBaseSubmission
-from elo_bot.db.base_submission_models import SubmissionRejection
+from elo_bot.db.base_submission_models import SubmissionDelivery, SubmissionRejection
+from elo_bot.features.base_submission.delivery import pending_delivery_filter
 
 
 class TestBaseSubmissionDelivery(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
-        client = AsyncMongoClient(os.environ["INTEGRATION_MONGO_URI"], serverSelectionTimeoutMS=2000)
+        uri = disposable_mongo_uri("INTEGRATION_MONGO_URI")
+        client = AsyncMongoClient(uri, directConnection=True, serverSelectionTimeoutMS=2000)
         database = client[f"base_submission_delivery_test_{uuid4().hex}"]
         self.addAsyncCleanup(client.close)
         self.addAsyncCleanup(client.drop_database, database.name)
@@ -58,3 +61,24 @@ class TestBaseSubmissionDelivery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved.resolution_delivery.notification_message_id, "888")
         self.assertEqual(saved.resolution.phase, "rejected")
         self.assertEqual(saved.resolution.reason, "Test")
+
+    async def test_recovery_selects_only_unfinished_deliveries_inside_the_retry_window(self) -> None:
+        now = 1_000_000.0
+        rejection = SubmissionRejection(reviewer_id="456", reason="Test")
+        deliveries = {
+            "1": SubmissionDelivery(retry_until=now + 60),
+            "2": SubmissionDelivery(retry_until=now + 60, review_published=True),
+            "3": SubmissionDelivery(retry_until=now + 60, review_published=True, notification_message_id="777"),
+            "4": SubmissionDelivery(retry_until=now - 60),
+            "5": None,
+        }
+        for row_id, delivery in deliveries.items():
+            await PendingBaseSubmission(
+                id=row_id, link=f"https://example.invalid/base/{row_id}", image_url="https://example.invalid/image",
+                submitter_id="123", submitter_display="Submitter", builder_display="Unknown",
+                district="Capital Peak", proposed_quality="Good", resolution=rejection, resolution_delivery=delivery,
+            ).insert()
+
+        pending = await PendingBaseSubmission.find(pending_delivery_filter(now)).sort("_id").to_list()
+
+        self.assertEqual([row.id for row in pending], ["1", "2"])

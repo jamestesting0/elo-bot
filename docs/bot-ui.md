@@ -260,6 +260,9 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
   ownership and the current match before saving. A played preview also has an Edit a score select (one option
   per player and district) that opens a one-score modal and redraws the preview; only its owner can edit.
   The result form prefills saved scores and shows editable `0.00` values for missing scores.
+- The base submission outcome sent to the submitter (DM, or the command channel when DMs are closed) ends with a
+  **Review ID** field holding the review message ID in inline code. Delivery retries use it to find a notice whose
+  send was unconfirmed instead of sending a second one. Retries stop 24 hours after the decision.
 
 Check layouts at desktop and narrow widths: wrapping, readable numbers, action labels and disabled states.
 Preserve the bot's existing styling rather than adding decorative headings, icons or controls to fill space.

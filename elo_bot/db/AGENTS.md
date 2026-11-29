@@ -21,3 +21,4 @@ Base-submission review delivery uses optional `resolution_delivery` milestones o
 New decisions record them before Discord writes. Older terminal rows without milestones are not
 automatically resent; old unresolved acceptance claims start tracking on completion. The change is
 additive and requires no backfill. Keep the original outcome separate from the notice and edit receipts.
+`retry_until` ends background delivery retries 24 hours after the decision; the decision itself is kept.

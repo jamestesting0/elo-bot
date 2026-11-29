@@ -2,6 +2,7 @@ import logging
 import os
 import secrets
 from datetime import datetime
+from time import time
 from typing import assert_never
 
 import anyio
@@ -27,7 +28,7 @@ from elo_bot.db.base_submission_models import SubmissionAcceptance, SubmissionDe
 from elo_bot.discord.checks import has_any, has_any_id
 from elo_bot.discord.members import member_guild
 from elo_bot.discord.mentions import mention_user
-from elo_bot.features.base_submission.delivery import deliver_submission_resolution
+from elo_bot.features.base_submission.delivery import deliver_submission_resolution, pending_delivery_filter
 from elo_bot.discord.modals import ModalSelectLabel, modal_user_id
 from elo_bot.features.base_submission.models import (
     AcceptDecision,
@@ -428,12 +429,7 @@ class BaseSubmissionCommands:
             await ctx.send(f"{ERROR_EMOJI} This base submission was already {status}.", ephemeral=True)
 
     async def _recover_submission_deliveries(self) -> None:
-        query = {
-            "resolution.phase": {"$in": ["accepted", "rejected"]},
-            "$or": [{"resolution_delivery.review_published": False},
-                    {"resolution_delivery.review_published": True,
-                     "resolution_delivery.notification_message_id": None}],
-        }
+        query = pending_delivery_filter(time())
         if self._review_delivery_cursor:
             query["_id"] = {"$gt": self._review_delivery_cursor}
         pending = await PendingBaseSubmission.find(query).sort("_id").limit(25).to_list()

@@ -1,3 +1,4 @@
+from time import time
 from typing import Annotated, Literal
 
 from beanie import Document, PydanticObjectId
@@ -31,7 +32,12 @@ type SubmissionResolution = Annotated[
 ]
 
 
+# Background recovery stops retrying Discord delivery after this; the saved decision never expires.
+DELIVERY_RETRY_SECONDS = 24 * 60 * 60
+
+
 class SubmissionDelivery(BaseModel):
+    retry_until: float | None = None
     review_published: bool = False
     notification_claim: str | None = None
     notification_claim_expires: float = 0
@@ -57,7 +63,7 @@ class PendingBaseSubmission(Document):
     resolution_delivery: SubmissionDelivery | None = None
 
     async def claim_resolution(self, resolution: SubmissionResolution) -> bool:
-        delivery = SubmissionDelivery()
+        delivery = SubmissionDelivery(retry_until=time() + DELIVERY_RETRY_SECONDS)
         result = await self.get_pymongo_collection().update_one(
             {"_id": self.id, "resolution": None},
             {"$set": {"resolution": resolution.model_dump(), "resolution_delivery": delivery.model_dump()}},
@@ -72,7 +78,7 @@ class PendingBaseSubmission(Document):
         fields = {"resolution.phase": "accepted"}
         delivery = self.resolution_delivery
         if delivery is None:
-            delivery = SubmissionDelivery()
+            delivery = SubmissionDelivery(retry_until=time() + DELIVERY_RETRY_SECONDS)
             fields["resolution_delivery"] = delivery.model_dump()
         result = await self.get_pymongo_collection().update_one(
             {"_id": self.id, "resolution.phase": "accepting", "resolution.base_id": resolution.base_id},

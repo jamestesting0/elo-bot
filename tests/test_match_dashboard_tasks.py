@@ -1,8 +1,10 @@
 import asyncio
 from datetime import datetime
+from types import SimpleNamespace
 from unittest.mock import MagicMock, AsyncMock, patch
 import anyio
 import interactions as ipy
+from elo_bot.config.ids import FINAL_CHANNEL, STAFF_ROLE
 from elo_bot.db import BaseStore, ServerState
 from tests._patch_sites import patch_sites
 from tests._match_commands_case import MatchCommandsCase
@@ -33,6 +35,55 @@ class TestMatchCommands(MatchCommandsCase):
         message.edit.assert_awaited_once()
         self.assertEqual(message.edit.await_args.kwargs["embed"]["description"],
                          f"<#987> **[Player](<https://discordapp.com/users/111?tab=wishlist>)** {timestamp}\n")
+
+    async def test_final_war_queue_keeps_confirmed_time_after_staff_ping(self):
+        # First side is scheduled; the other side only asked for help.
+        match = SimpleNamespace(
+            thread="987", routing_channel_id=FINAL_CHANNEL, format="elo_final_seven",
+            is_war=True, final_superseded=False, final_result_id=None,
+            participants=[SimpleNamespace(user_id="111"), SimpleNamespace(user_id="222")],
+            times=[4000, None], scheduled_times=[4000, None], final_hosting_times=[None, None],
+            final_legacy_hosting_evidence=[False, False], model_fields_set={"final_hosting_times"},
+        )
+        scheduled = MagicMock(thread="987", player_id="111", timestamp=4000, save_changes=AsyncMock())
+        unscheduled = MagicMock(thread="987", player_id="222", timestamp=3500)
+        thread = MagicMock(spec=ipy.ThreadChannel, id=987, parent_id=FINAL_CHANNEL)
+        ping = ipy.events.MessageCreate(message=MagicMock(
+            channel=thread, author=SimpleNamespace(id=111), content=f"<@&{STAFF_ROLE}>",
+        ))
+        message = MagicMock(embeds=[ipy.Embed(title="Hosting Queue")], edit=AsyncMock())
+        queue = MagicMock(fetch_message=AsyncMock(return_value=message))
+        queue.guild.fetch_member = AsyncMock(
+            side_effect=lambda user: SimpleNamespace(id=user, display_name=f"Player {user}"),
+        )
+        self.bot.fetch_channel.side_effect = lambda channel_id: thread if str(channel_id) == "987" else queue
+        state = SimpleNamespace(hosting_queue_embed=SimpleNamespace(channel=123, message=456))
+        with (
+            patch.object(ServerState, "current", new=AsyncMock(return_value=state)),
+            patch("elo_bot.extensions.match.lifecycle.Match") as lifecycle_match,
+            patch("elo_bot.extensions.match.dashboards.Match") as dashboard_match,
+            patch("elo_bot.features.matches.resources.HelperTask") as stored_tasks,
+            patch("elo_bot.features.matches.resources.datetime") as clock,
+            patch("elo_bot.extensions.match.dashboards.HelperTask") as dashboard_tasks,
+        ):
+            lifecycle_match.find_one = dashboard_match.find_one = AsyncMock(return_value=match)
+            stored_tasks.find_one = AsyncMock(return_value=scheduled)
+            clock.now.return_value.timestamp.return_value = 3000
+            dashboard_tasks.find.return_value.sort.return_value.to_list = AsyncMock(
+                return_value=[unscheduled, scheduled],
+            )
+
+            await self.cog.on_message_create.callback(self.cog, ping)
+            await self.cog.update_hosting_queue_embed.callback.func(self.cog)
+
+        scheduled.save_changes.assert_awaited_once()
+        self.assertEqual(scheduled.timestamp, 3000)
+        self.assertEqual(match.scheduled_times, [4000, None])
+        self.assertEqual(
+            message.edit.await_args.kwargs["embed"]["description"],
+            "<#987> **[Player 111](<https://discordapp.com/users/111?tab=wishlist>)** <t:4000:R>\n"
+            "<#987> **[Player 222](<https://discordapp.com/users/222?tab=wishlist>)** <t:3500:R>\n",
+        )
 
     @patch_sites(('elo_bot.extensions.match.dashboards.HelperTask', 'elo_bot.features.matches.resources.HelperTask'))
     @patch.object(ServerState, "current", new_callable=AsyncMock)

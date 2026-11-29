@@ -10,7 +10,7 @@ from pymongo.errors import PyMongoError
 
 from elo_bot.core.finals import FinalError
 from elo_bot.db import EloFinal, Match
-from elo_bot.db.final_models import FinalMatchResult
+from elo_bot.db.final_models import FinalMatchResult, FinalResultSnapshot
 from elo_bot.discord.mentions import member_usernames
 from elo_bot.discord.message_edits import MessageEditUnconfirmed
 from elo_bot.features.finals.labels import final_nickname, final_player_link
@@ -22,6 +22,33 @@ from elo_bot.features.finals.result_ui import result_embed
 
 def _result_nicknames(final: EloFinal, result: FinalMatchResult) -> dict[str, str]:
     return {user: name for user in result.snapshot.contestants if (name := final_nickname(final, user)) is not None}
+
+
+async def scoreboard_members(guild: ipy.Guild, snapshot: FinalResultSnapshot
+                             ) -> tuple[dict[str, ipy.Member | None], dict[str, bytes]]:
+    """Fetch the contestants and, for a played match, the avatars its scoreboard shows; either may be missing."""
+    members, avatars = {}, {}
+    for user in snapshot.contestants:
+        member = None
+        try:
+            with anyio.fail_after(5):
+                member = await guild.fetch_member(user)
+        except (ipy.errors.HTTPException, ClientError, TimeoutError, OSError):
+            member = None
+        members[user] = member
+        match snapshot.outcome:
+            case "Played":
+                if member and member.display_avatar:
+                    try:
+                        with anyio.fail_after(5):
+                            avatars[user] = await member.display_avatar.fetch(extension=".png", size=256)
+                    except (ipy.errors.HTTPException, ClientError, TimeoutError, OSError):
+                        avatars.pop(user, None)
+            case "Forfeit":
+                continue
+            case unreachable:
+                assert_never(unreachable)
+    return members, avatars
 
 
 async def publish_result(bot, final: EloFinal, result: FinalMatchResult) -> None:
@@ -91,27 +118,7 @@ async def publish_result(bot, final: EloFinal, result: FinalMatchResult) -> None
         names, avatars, members = {}, {}, {}
         rendered, render_error = None, None
         if channels:
-            guild = channels[0][1].guild
-            for user in result.snapshot.contestants:
-                member = None
-                try:
-                    with anyio.fail_after(5):
-                        member = await guild.fetch_member(user)
-                except (ipy.errors.HTTPException, ClientError, TimeoutError, OSError):
-                    member = None
-                members[user] = member
-                match result.snapshot.outcome:
-                    case "Played":
-                        if member and member.display_avatar:
-                            try:
-                                with anyio.fail_after(5):
-                                    avatars[user] = await member.display_avatar.fetch(extension=".png", size=256)
-                            except (ipy.errors.HTTPException, ClientError, TimeoutError, OSError):
-                                avatars.pop(user, None)
-                    case "Forfeit":
-                        continue
-                    case unreachable:
-                        assert_never(unreachable)
+            members, avatars = await scoreboard_members(channels[0][1].guild, result.snapshot)
             final = await refresh_display_names(final, members)
             nicknames = _result_nicknames(final, result)
             names = {user: final_player_link(final, user, member) for user, member in members.items()}

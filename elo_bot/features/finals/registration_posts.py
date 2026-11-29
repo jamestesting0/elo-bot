@@ -59,7 +59,7 @@ def _lineup_signature(embed: ipy.Embed) -> str:
     return sha256(f"{embed.author.name}\n{embed.title}\n{embed.description or ''}".encode()).hexdigest()
 
 
-async def _publish_lineup(bot: ipy.Client, final: EloFinal) -> None:
+async def _publish_lineup(bot: ipy.Client, final: EloFinal, *, restore: bool = False) -> None:
     picks = final.opponent_picks
     assert picks is not None
     can_send = _lineup_ready(final)
@@ -67,17 +67,16 @@ async def _publish_lineup(bot: ipy.Client, final: EloFinal) -> None:
         return
     embed = lineup_embed(final)
     signature = _lineup_signature(embed)
-    if final.lineup_message_id and final.lineup_signature == signature:
+    current = bool(final.lineup_message_id and final.lineup_signature == signature)
+    # A manager's `/final recover` still checks a current lineup, so a deleted post is sent again.
+    if current and not (restore and can_send):
         return
     channel = await bot.fetch_channel(final.channel_id)
     if not isinstance(channel, (ipy.GuildText, ipy.GuildNews, ipy.ThreadChannel)):
         raise FinalError("The Final channel is unavailable.")
-    collection = EloFinal.get_pymongo_collection()
-    initial = await collection.update_one({"_id": final.id, "entrant_ids": final.entrant_ids, "state": final.state,
-        "opponent_picks.generation": picks.generation}, {"$set": {"lineup_attempted": True}})
-    if not initial.matched_count:
-        return
-    nonce = sha256(f"final-lineup|{final.id}".encode()).hexdigest()[:24]
+    # A replacement for a deleted lineup needs a new nonce: Discord may answer a repeated one with the old post.
+    replaced = f"|{final.lineup_message_id}" if final.lineup_message_id else ""
+    nonce = sha256(f"final-lineup|{final.id}{replaced}".encode()).hexdigest()[:24]
 
     def matches_lineup(message: ipy.Message) -> bool:
         return any(item.footer is not None and item.footer.icon_url
@@ -85,6 +84,13 @@ async def _publish_lineup(bot: ipy.Client, final: EloFinal) -> None:
                    for item in message.embeds)
 
     reference = PostReference(nonce, bot.user.id, final.lineup_message_id, final.lineup_attempted, matches_lineup)
+    if current and await locate_post(channel, reference) is not None:
+        return
+    collection = EloFinal.get_pymongo_collection()
+    initial = await collection.update_one({"_id": final.id, "entrant_ids": final.entrant_ids, "state": final.state,
+        "opponent_picks.generation": picks.generation}, {"$set": {"lineup_attempted": True}})
+    if not initial.matched_count:
+        return
     if not can_send:
         message = await locate_post(channel, reference)
         if message is None:
@@ -176,7 +182,7 @@ async def _close_pick_prompts(bot: ipy.Client, final: EloFinal) -> bool:
     return pending
 
 
-async def sync_registration_posts(bot: ipy.Client, final: EloFinal) -> list[str]:
+async def sync_registration_posts(bot: ipy.Client, final: EloFinal, *, restore: bool = False) -> list[str]:
     if final.opponent_picks is None or (not registration_posts_pending(final) and not _lineup_ready(final)):
         return []
     async with PUBLICATION_LOCKS.setdefault(f"registration:{final.id}", anyio.Lock()):
@@ -193,7 +199,7 @@ async def sync_registration_posts(bot: ipy.Client, final: EloFinal) -> list[str]
                 final = await reload_final(final)
                 index = pick_turn(final)
         try:
-            await _publish_lineup(bot, final)
+            await _publish_lineup(bot, final, restore=restore)
         except (ipy.errors.HTTPException, FinalError, MessageEditUnconfirmed):
             pending.append("Lineup update pending.")
         dm_pending = False

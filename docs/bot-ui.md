@@ -279,9 +279,13 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   Player cards use the linked player name and avatar in the author row.
 - `/final recover` refreshes the ongoing Final's existing lineup, bracket, result and public match announcements
   in place. It removes old announcement tips without pinging the role again and finds legacy betting cards
-  by their original buttons so they can point to the round board. Deleted posts stay deleted during a header
-  refresh. An unfinished publication for an active
-  bracket can still retry. Recovery edits a cancelled bracket only if it can find the original post.
+  by their original buttons so they can point to the round board. While the Final is ongoing (active and not
+  cancelled), `/final recover` posts a deleted lineup, bracket or round betting board again, even when its saved
+  message ID was already cleared. The new bracket is pinned, and posts that still exist are not resent. Each
+  replacement uses a new send nonce, because Discord may answer a repeated nonce with the deleted message. The
+  2-minute background recovery never reposts a deleted lineup or bracket by itself; only a manager's
+  `/final recover` does. Deleted result posts and match announcements stay deleted. An unfinished publication
+  for an active bracket can still retry. Recovery edits a cancelled bracket only if it can find the original post.
   Recovery edits the existing bracket post only when its fingerprint (`bracket_signature`) changes, so a change
   to the bracket post's layout or controls must bump that fingerprint's `presentation` number.
 - A nickname set with `/final add nickname:` or `/final nick` belongs to that Final. It survives bracket

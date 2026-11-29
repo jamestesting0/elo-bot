@@ -1,4 +1,5 @@
 from hashlib import sha256
+from secrets import token_hex
 from io import BytesIO
 import logging
 
@@ -16,7 +17,7 @@ from elo_bot.db import EloFinal
 from elo_bot.features.finals.bracket_ui import bracket_controls, bracket_embed
 from elo_bot.features.finals.lifecycle import refresh_display_names, reload_final
 from elo_bot.features.finals.labels import PairingActivity, final_player_link, pairing_activity
-from elo_bot.features.finals.posts import PUBLICATION_LOCKS, PostContent, PostReference, publish_post
+from elo_bot.features.finals.posts import PUBLICATION_LOCKS, PostContent, PostReference, locate_post, publish_post
 from elo_bot.features.finals.predictions import submitted_predictions
 
 
@@ -34,6 +35,35 @@ async def bracket_signature(final: EloFinal, submitted: int | None = None,
                "predictions": [final.predictions_ever_opened, final.prediction_state, submitted],
                "nodes": {key: node.model_dump(mode="json") for key, node in final.nodes.items()}}
     return sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
+
+
+def _bracket_reference(bot: ipy.Client, final: EloFinal) -> PostReference:
+    nonce = final.bracket_send_nonce or sha256(f"final-bracket|{final.id}".encode()).hexdigest()[:24]
+    return PostReference(nonce, bot.user.id, final.bracket_message_id, final.bracket_send_attempted)
+
+
+async def release_missing_bracket(bot: ipy.Client, final: EloFinal) -> bool:
+    """Forget an ongoing Final's deleted bracket post so it can be posted again.
+
+    The replacement gets a new send nonce: Discord may answer a repeated nonce with the deleted message.
+    """
+    async with PUBLICATION_LOCKS.setdefault(str(final.id), anyio.Lock()):
+        final = await reload_final(final)
+        if not final.active or final.state in {"CANCELLING", "CANCELLED"} or not final.nodes:
+            return False
+        try:
+            channel = await bot.fetch_channel(final.channel_id)
+            if channel is None:
+                raise FinalError("The Final channel is unavailable.")
+            if await locate_post(channel, _bracket_reference(bot, final)) is not None:
+                return False
+        except ipy.errors.HTTPException as error:
+            raise FinalError("The bracket post could not be checked. Use `/final recover` again.") from error
+        await EloFinal.get_pymongo_collection().update_one({
+            "_id": final.id, "bracket_message_id": final.bracket_message_id,
+            "bracket_send_nonce": final.bracket_send_nonce,
+        }, {"$set": {"bracket_message_id": None, "bracket_send_attempted": False, "bracket_send_nonce": token_hex(12)}})
+        return True
 
 
 async def publish_bracket(bot: ipy.Client, final: EloFinal, *, allow_create: bool = True) -> ipy.Message | None:
@@ -72,13 +102,12 @@ async def publish_bracket(bot: ipy.Client, final: EloFinal, *, allow_create: boo
                 except FinalError as error:
                     render_error = str(error)
                     embed.add_field(name="**Image**", value=render_error)
-            nonce = final.bracket_send_nonce or sha256(f"final-bracket|{final.id}".encode()).hexdigest()[:24]
+            reference = _bracket_reference(bot, final)
             claimed = await collection.update_one(content_filter, {"$set": {
-                "publication_pending": True, "bracket_send_attempted": True, "bracket_send_nonce": nonce,
+                "publication_pending": True, "bracket_send_attempted": True, "bracket_send_nonce": reference.nonce,
             }})
             if not claimed.matched_count:
                 raise FinalError("The bracket changed while rendering. Refresh to publish its current state.")
-            reference = PostReference(nonce, bot.user.id, final.bracket_message_id, final.bracket_send_attempted)
             with BytesIO(rendered or b"") as image:
                 file = ipy.File(image, file_name="bracket.png") if rendered else None
                 message = await publish_post(channel, reference, PostContent(embed, await bracket_controls(final, activity), file),

@@ -8,7 +8,7 @@ from pymongo.errors import PyMongoError
 from elo_bot.features.finals.persistence import transaction
 from elo_bot.features.finals.predictions import rescore_predictions
 from elo_bot.features.finals.profiles import rebuild_profiles
-from elo_bot.features.finals.publication import publish_bracket, bracket_signature
+from elo_bot.features.finals.publication import bracket_signature, publish_bracket, release_missing_bracket
 from elo_bot.core.finals import FinalError, ROUND_NODES
 from elo_bot.features.results.helper_credits import award_helper_once
 from elo_bot.features.hosting.self_hosted.invitations import invite_eligible_players
@@ -82,7 +82,7 @@ async def mark_deleted_attempt(final, node, source) -> None:
 async def recover_final(final: EloFinal, *, bot=None,
                         release_completed: Callable[[Match], Awaitable[None]] | None = None,
                         release_deleted: Callable[[Match], Awaitable[None]] | None = None,
-                        audit_betting_posts: bool = False) -> list[str]:
+                        restore_posts: bool = False) -> list[str]:
     final, markets = await select_financial_work(final.id)
     pending = []
     for market_id in markets:
@@ -162,10 +162,10 @@ async def recover_final(final: EloFinal, *, bot=None,
         round_markets = await FinalBettingMarket.find({"final_id": str(final.id)}).to_list()
         for round_name in ROUND_NODES:
             post = final.betting_posts.get(round_name)
-            audit = audit_betting_posts and bool(post and post.message_id)
+            audit = restore_posts and bool(post and post.message_id)
             if audit or round_post_pending(final, round_name, round_markets):
                 try:
-                    await publish_betting_round(bot, final, round_name, audit=audit_betting_posts)
+                    await publish_betting_round(bot, final, round_name, audit=restore_posts)
                 except FinalError as error:
                     pending.append(str(error))
     for node in final.nodes.values():
@@ -194,13 +194,15 @@ async def recover_final(final: EloFinal, *, bot=None,
         if final.state not in {"CANCELLING", "CANCELLED"} and node.provisioning and not node.thread_id:
             pending.append(f"{node.id}: verify whether its thread was created before retrying.")
     bracket_pending = final.publication_pending or bool(final.publication_error)
-    if bot is not None and (bracket_pending or
-            (final.active and final.bracket_message_id and final.bracket_signature != await bracket_signature(final))):
-        try:
-            await publish_bracket(bot, final, allow_create=bracket_pending and bool(final.nodes)
-                                  and not final.bracket_message_id)
-        except FinalError as error:
-            pending.append(str(error))
+    try:
+        # Only a manager's `/final recover` posts a deleted bracket of an ongoing Final again.
+        restore_bracket = restore_posts and bot is not None and await release_missing_bracket(bot, final)
+        if bot is not None and (bracket_pending or restore_bracket or
+                (final.active and final.bracket_message_id and final.bracket_signature != await bracket_signature(final))):
+            await publish_bracket(bot, final, allow_create=restore_bracket or (
+                bracket_pending and bool(final.nodes) and not final.bracket_message_id))
+    except FinalError as error:
+        pending.append(str(error))
     if bot is not None:
-        pending.extend(await sync_registration_posts(bot, final))
+        pending.extend(await sync_registration_posts(bot, final, restore=restore_posts))
     return pending

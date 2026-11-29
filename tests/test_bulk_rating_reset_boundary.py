@@ -36,6 +36,13 @@ class TestBulkRatingResetBoundary(unittest.IsolatedAsyncioTestCase):
             self.state.events.append("season:insert")
             return InsertOneResult(row["_id"], acknowledged=True)
 
+        async def transaction(action):
+            return await action(self.session)
+
+        self.session = object()
+        self.state.reset_ctx.id = 123
+        self.enterContext(patch.object(season_commands, "transaction", new=transaction))
+        self.enterContext(patch.object(Season, "get", new=AsyncMock(return_value=None)))
         Player.find_all().to_list = AsyncMock(side_effect=load_players)
         seasons = MagicMock()
         seasons.sort.return_value.first_or_none = AsyncMock(return_value=None)

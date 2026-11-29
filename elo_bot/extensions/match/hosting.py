@@ -37,15 +37,13 @@ from elo_bot.config.ids import (
     SEN_ROLE,
     STAFF_ROLE,
 )
-from elo_bot.config.presentation import FOOTER_TEXT
-from elo_bot.discord.embeds import embed_color, footer_image
+from elo_bot.discord.embeds import embed_color
 from elo_bot.core.parsing import future_schedule_timestamp
 from elo_bot.core.raid_weekend import is_raid_weekend
 from elo_bot.db import Match, Player
 from elo_bot.discord.channel_edits import schedule_channel_name_edit
 from elo_bot.discord.concurrency import CHANNEL_USER_CONCURRENCY_BUCKET
 from elo_bot.discord.members import member_guild
-from elo_bot.discord.mentions import mention_user
 from elo_bot.features.base_store.match_adapters import (
     construct_occupied_slots_error, construct_start_slot_instruction, get_start_base_store_slot_availability,
 )
@@ -75,6 +73,10 @@ from elo_bot.features.matches.controls import (
 )
 from elo_bot.features.matches.lifecycle import send_warnings
 from elo_bot.features.matches.message_lock import coordinated_match_message
+from elo_bot.features.finals.publication import refresh_bracket
+from elo_bot.features.matches.announcements import (
+    THREAD_FIELDS, announcement_embed, clan_value, host_value, match_embed, set_fields,
+)
 from elo_bot.features.matches.messages import (
     MatchMessageState,
     publish_match_message,
@@ -536,7 +538,7 @@ class MatchHostingCommands:
                 return
             match.scheduled_host_clans = chosen
             embed = scheduled_thread_embed(match, index, ctx.message)
-            embed.fields[2].value = f"[{clan.name}]({clan.share_link})"
+            set_fields(embed, THREAD_FIELDS, {"**Host Clan**": clan_value(clan)})
             await publish_match_message(
                 ctx, match, expected, embed=embed, existing_message=ctx.message,
                 components=start_components(match, index, show_clan_select=True, scheduled=True),
@@ -573,9 +575,8 @@ class MatchHostingCommands:
             )
             return
 
-        # update the message embed as before
-        ctx.message.embeds[0].fields[2].value = f"[{clan.name}]({clan.share_link})"
         embed = copy.deepcopy(ctx.message.embeds[0])
+        set_fields(embed, THREAD_FIELDS, {"**Host Clan**": clan_value(clan)})
         await publish_match_message(
             ctx, match, MatchMessageState.capture(match, index), embed=embed, existing_message=ctx.message,
         )
@@ -628,17 +629,8 @@ class MatchHostingCommands:
         long_ts = ipy.Timestamp.fromtimestamp(ts).format(ipy.TimestampStyles.LongDateTime)
         relative_ts = ipy.Timestamp.fromtimestamp(ts).format(ipy.TimestampStyles.RelativeTime)
 
-        embed = ipy.Embed(
-            title=title,
-            fields=[
-                ipy.EmbedField(name="**Time**", value=f"{long_ts}\n{relative_ts}"),
-                ipy.EmbedField(name="**Host**", value="Not assigned"),
-                ipy.EmbedField(name="**Host Clan**",
-                               value=f"[{clan.name}]({clan.share_link})" if clan else "Not assigned")
-            ],
-            footer=ipy.EmbedFooter(text=FOOTER_TEXT, icon_url=footer_image()),
-            color=embed_color()
-        )
+        embed = match_embed(title, THREAD_FIELDS, {"**Time**": f"{long_ts}\n{relative_ts}",
+                                                   "**Host Clan**": clan_value(clan)}, color=embed_color())
 
         if is_final_match(match):
             try:
@@ -667,6 +659,8 @@ class MatchHostingCommands:
 
         await ctx.send(f"{SUCCESS_EMOJI} Match scheduled for {player_obj.mention} at {long_ts}.",
                        ephemeral=True)
+        if is_final_match(match):
+            await refresh_bracket(self.bot, match.final_id)
 
         # if both players have scheduled times, flip the channel name style
         if all(match.times):
@@ -801,7 +795,7 @@ class MatchHostingCommands:
         scheduled = awaiting_scheduled_start(match, index)
         embed = (scheduled_thread_embed(match, index, ctx.message) if scheduled
                  else copy.deepcopy(ctx.message.embeds[0]))
-        embed.fields[1].value = mention_user(ctx.author, mention_type="Helper")
+        set_fields(embed, THREAD_FIELDS, {"**Host**": host_value(ctx.author, ctx.author.id)})
         await publish_match_message(
             ctx, match, MatchMessageState.capture(match, index), embed=embed, existing_message=ctx.message,
             components=start_components(match, index, show_clan_select=True, scheduled=True) if scheduled else None,
@@ -1363,20 +1357,9 @@ class MatchHostingCommands:
         p1_id = int(match.participants[0].user_id)
         p2_id = int(match.participants[1].user_id)
 
-        embed = ipy.Embed(
-            title=title,
-            fields=[
-                ipy.EmbedField(name="**Time**", value=f"{long_ts}\n{relative_ts}"),
-                ipy.EmbedField(name="**Host**",
-                               value=mention_user(host_user, mention_type="Helper") if host_user else "Not assigned"),
-                ipy.EmbedField(
-                    name="**Host Clan**",
-                    value=f"[{clan.name}]({clan.share_link})" if clan else "Not assigned"
-                ),
-            ],
-            footer=ipy.EmbedFooter(text=FOOTER_TEXT, icon_url=footer_image()),
-            color=embed_color(),
-        )
+        embed = match_embed(title, THREAD_FIELDS, {"**Time**": f"{long_ts}\n{relative_ts}",
+                                                   "**Host**": host_value(host_user, host_id),
+                                                   "**Host Clan**": clan_value(clan)}, color=embed_color())
 
         await append_helper_task(match.thread, match.participants[0].user_id, ts)
         await append_helper_task(match.thread, match.participants[1].user_id, ts)
@@ -1385,39 +1368,31 @@ class MatchHostingCommands:
             components=start_components(match, 0, show_clan_select=True, scheduled=True),
         )
 
-        # public message in MATCH_CHANNEL
-        channel = await self.bot.fetch_channel(match.routing_channel_id if is_final_match(match)
-                                              else MATCH_CHANNEL)
-        guild = await member_guild(ctx)
-        members = await asyncio.gather(guild.fetch_member(p1_id), guild.fetch_member(p2_id))
-        player1_name, player2_name = await match_player_links(match, members)
-        public_embed = ipy.Embed(
-            title=title,
-            description=("Spectate in the host clan with a TH5 or lower account."
-                         + (f" Host: {mention_user(host_user, mention_type='Helper')}." if host_user else "")),
-            fields=[
-                ipy.EmbedField(name="**Players**",
-                               value=f"{player1_name} vs. {player2_name}"),
-                ipy.EmbedField(name="**Time**", value=f"{long_ts}\n{relative_ts}"),
-                ipy.EmbedField(name="**Host Clan**",
-                               value=f"[{clan.name}]({clan.share_link})" if clan else "Not assigned"),
-            ],
-            footer=ipy.EmbedFooter(text=FOOTER_TEXT, icon_url=footer_image()),
-            color=embed_color(),
-        )
-        if match.msg:
-            pub = await channel.fetch_message(int(match.msg))
-            await publish_match_message(
-                ctx, match, MatchMessageState.capture(match, 0), embed=public_embed,
-                existing_message=pub, public_channel=channel,
+        if not is_final_match(match):  # A Final match is announced only when it starts.
+            channel = await self.bot.fetch_channel(MATCH_CHANNEL)
+            guild = await member_guild(ctx)
+            members = await asyncio.gather(guild.fetch_member(p1_id), guild.fetch_member(p2_id))
+            player1_name, player2_name = await match_player_links(match, members)
+            public_embed = announcement_embed(
+                title, players=f"{player1_name} vs. {player2_name}", host=host_value(host_user, host_id),
+                time=f"{long_ts}\n{relative_ts}",
+                host_clan=clan_value(clan), color=embed_color(),
             )
-        else:
-            await publish_match_message(
-                ctx, match, MatchMessageState.capture(match, 0), embed=public_embed,
-                content=None if is_final_match(match) else await choose_tip(), public_channel=channel,
-            )
+            if match.msg:
+                pub = await channel.fetch_message(int(match.msg))
+                await publish_match_message(
+                    ctx, match, MatchMessageState.capture(match, 0), embed=public_embed,
+                    existing_message=pub, public_channel=channel,
+                )
+            else:
+                await publish_match_message(
+                    ctx, match, MatchMessageState.capture(match, 0), embed=public_embed,
+                    content=await choose_tip(), public_channel=channel,
+                )
 
         await ctx.send(f"{SUCCESS_EMOJI} Match scheduled for {long_ts}.", ephemeral=True)
+        if is_final_match(match):
+            await refresh_bracket(self.bot, match.final_id)
 
         schedule_channel_name_edit(ctx.channel, "🔵")
 

@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from elo_bot.features.bases.fingerprints.evaluation import Fixture, PairEvaluation, legacy_score, load_fixtures, quality_report
+from elo_bot.features.bases.fingerprints.evaluation import Fixture, PairEvaluation, legacy_score, live_ranking_report, load_fixtures, quality_report
 from elo_bot.features.bases.fingerprints.types import ExtractionResult, FingerprintError, LayoutMatch
 from elo_bot.features.bases.fingerprints.types import DISTRICTS
 from tests._relative_geometry_fixture import layout
@@ -83,15 +83,42 @@ class TestFingerprintEvaluation(unittest.TestCase):
                     continue
                 positive = query.layout_id == candidate.layout_id
                 for fuzzy in (False, True):
-                    pairs.append(PairEvaluation(query=q, candidate=c, fuzzy=fuzzy, result=LayoutMatch(
-                        status="matched" if positive else "insufficient", total=30,
-                        matched=30 if positive else 0, similarity=100 if positive else None,
-                        residual=0 if positive else None)))
+                    result = LayoutMatch(status="matched" if positive else "insufficient", total=30,
+                                         matched=30 if positive else 0, similarity=100 if positive else None,
+                                         residual=0 if positive else None)
+                    pairs.append(PairEvaluation(query=q, candidate=c, fuzzy=fuzzy, result=result,
+                                                ranking_result=result))
         report = quality_report(fixtures, extractions, pairs, [])
         self.assertEqual(report["quality_gate"], "passed")
         self.assertEqual(report["modes"]["held_out/strict"]["recall"], 1)
+        negative_index = next(i for i, p in enumerate(pairs)
+                              if fixtures[p.query].layout_id != fixtures[p.candidate].layout_id)
+        estimated = list(pairs)
+        estimated[negative_index] = estimated[negative_index].model_copy(update={
+            "ranking_result": LayoutMatch(status="ambiguous", total=30, matched=28, verified=1)})
+        report = quality_report(fixtures, extractions, estimated, [])
+        different = report["modes"]["calibration/strict"]
+        self.assertEqual(different["accepted_negatives"], 0)
+        self.assertEqual(different["live_ranking"]["estimated_negatives"], 1)
+        self.assertEqual(report["quality_gate"], "blocked")
         rejected = [p.model_copy(update={"result": LayoutMatch(status="insufficient", total=30)}) for p in pairs]
         report = quality_report(fixtures, extractions, rejected, [])
         self.assertEqual(report["quality_gate"], "blocked")
         self.assertEqual(report["modes"]["held_out/strict"]["recall"], 0)
         self.assertEqual(quality_report(fixtures, extractions, pairs[:-1], [])["quality_gate"], "blocked")
+
+
+    def test_live_ranking_orders_estimates_and_verified_results_like_discord(self):
+        fixtures = [Fixture(file=f"{i}.png", district="Barbarian Camp", image_id=i,
+                            layout_id="same" if i != "c" else "other", split="held_out", expected_usable=i == "a")
+                    for i in ("a", "b", "c")]
+        extractions = [ExtractionResult(fingerprint=layout()) for _ in fixtures]
+        verified = LayoutMatch(status="matched", total=30, matched=27, similarity=90, residual=0)
+        estimated = LayoutMatch(status="ambiguous", total=30, matched=28, verified=1)
+        pairs = [PairEvaluation(query=0, candidate=1, fuzzy=False, result=verified, ranking_result=verified),
+                 PairEvaluation(query=0, candidate=2, fuzzy=False, result=estimated, ranking_result=estimated)]
+        live = live_ranking_report(fixtures, extractions, pairs, "held_out")
+        self.assertEqual(live["rankings"][0], {"image_id": "a", "rank1": "c", "rank1_status": "estimated",
+                                              "rank1_correct": False})
+        self.assertEqual(live["accepted_negatives"][0]["score"], 93.3)
+        self.assertFalse(live["passed"])

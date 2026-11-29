@@ -1,18 +1,24 @@
 import difflib
 import logging
 import re
+from hashlib import sha256
 from time import time as unix_time
 from typing import assert_never
 
 import interactions as ipy
-from pymongo.errors import PyMongoError
+from beanie import PydanticObjectId
+from pymongo.asynchronous.client_session import AsyncClientSession
+from pymongo.errors import DuplicateKeyError, PyMongoError
+from pymongo.read_concern import ReadConcern
 
 from elo_bot.config.presentation import FOOTER_TEXT, LB_ENTRIES_PER_PAGE
 from elo_bot.discord.embeds import embed_color, footer_image
 from elo_bot.config.game import DISTRICT_CHOICES
 from elo_bot.config.ids import GUILD_IDS, LVL1_ROLES
-from elo_bot.config.emojis import RANK_EMOJIS, SUCCESS_EMOJI
+from elo_bot.config.emojis import IMPORTANT_EMOJI, RANK_EMOJIS, SUCCESS_EMOJI
 from elo_bot.config.emojis import ERROR_EMOJI
+from elo_bot.core.finals import FinalError
+from elo_bot.features.finals.persistence import transaction
 from elo_bot.features.players.data_boundary import PLAYER_DATA_BOUNDARY, PlayerDataReset
 from elo_bot.db import BaseLayout, Season, Player, DistrictSeasonData, PlayerSeasonData
 from elo_bot.discord.pagination import InvalidPageError, build_page_button, build_page_jump_modal, parse_page_number
@@ -181,86 +187,92 @@ class SeasonCommands(ipy.Extension):
     async def season_reset(self, ctx: ipy.SlashContext, start_date: str = None, end_date: str = None):
         await ctx.defer(ephemeral=True)
 
+        # A replay of the same Discord interaction can only find or create this one archive.
+        archive_id = PydanticObjectId(sha256(f"season-reset:{ctx.id}".encode()).digest()[:12])
+        now = int(datetime.now().timestamp())
+
+        async def reset_ratings(session: AsyncClientSession) -> tuple[int | None, str | None]:
+            archived = await Season.get(archive_id, session=session)
+            if archived is not None:
+                return archived.season_number, None
+
+            last_season = await Season.find_all(session=session).sort("-season_number").first_or_none()
+            start = extract_integer(start_date or (last_season.end if last_season else now))
+            end = extract_integer(end_date or now)
+            if not start or not end:
+                return None, "The timestamps you provided are not valid."
+            if start > 32536799999 or end > 32536799999:
+                return None, "The given timestamps are out of range."
+
+            players = await Player.find_all(session=session).to_list()
+            original_ratings = [PlayerSeasonData(player_id=player.user_id, elo=player.elo) for player in players]
+            for player in players:
+                if player.elo > 1300:
+                    anchor = 1250
+                elif player.highest_elo >= 1200:
+                    anchor = 1150
+                elif player.highest_elo > 1150:
+                    anchor = 1050
+                else:
+                    anchor = 950
+                while player.elo < anchor and anchor > 950:
+                    anchor -= 100
+
+                new_elo = player.elo
+                if player.elo > anchor:
+                    new_elo = min(int(anchor + (player.elo - anchor) * 0.6), player.elo, 1400)
+                new_elo = max(new_elo, 950)
+                if new_elo != player.elo:
+                    player.elo = new_elo
+                    await player.save_changes(session=session)
+
+            season_number = last_season.season_number + 1 if last_season else 1
+            await Season(id=archive_id, season_number=season_number, start=start, end=end,
+                         players=original_ratings, districts={}).insert(session=session)
+            return season_number, None
+
         try:
             async with PLAYER_DATA_BOUNDARY.reset():
-                # Get last season to determine start date if not provided
-                last_season = await Season.find_all().sort("-season_number").first_or_none()
+                try:
+                    new_season_number, error = await transaction(reset_ratings)
+                except FinalError:
+                    await ctx.send(f"{ERROR_EMOJI} Season reset requires a transaction-capable database. "
+                                   "No ratings were reset.", ephemeral=True)
+                    return
+                except PyMongoError as failure:
+                    uncertain = failure.has_error_label("UnknownTransactionCommitResult")
+                    if not uncertain and not isinstance(failure, DuplicateKeyError):
+                        raise
+                    try:
+                        collection = Season.get_pymongo_collection().with_options(read_concern=ReadConcern("majority"))
+                        archived = await collection.find_one({"_id": archive_id}, {"season_number": 1})
+                    except PyMongoError:
+                        logging.exception("Unable to verify the season reset archive %s", archive_id)
+                        archived = None
+                    if archived is None:
+                        if not uncertain:
+                            raise
+                        await ctx.send(f"{IMPORTANT_EMOJI} The season reset could not be verified. "
+                                       "Check the latest season archive before trying again.", ephemeral=True)
+                        return
+                    new_season_number, error = archived["season_number"], None
 
-                if not start_date:
-                    start_date = last_season.end if last_season else int(datetime.now().timestamp())
-
-                if not end_date:
-                    end_date = int(datetime.now().timestamp())
-
-                start_date = extract_integer(start_date)
-                end_date = extract_integer(end_date)
-
-                if not start_date or not end_date:
-                    await ctx.send(f"{ERROR_EMOJI} The timestamps you provided are not valid.", ephemeral=True)
-
+                if error:
+                    await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
                     return
 
-                if start_date > 32536799999 or end_date > 32536799999:
-                    await ctx.send(f"{ERROR_EMOJI} The given timestamps are out of range.", ephemeral=True)
-
-                    return
-
-                # process players
-                players = await Player.find_all().to_list()
-                player_season_data_list = []
-
-                for player in players:
-                    # store current ELO
-                    player_season_data_list.append(PlayerSeasonData(
-                        player_id=player.user_id,
-                        elo=player.elo
-                    ))
-
-                    if player.highest_elo >= 1200:
-                        anchor = 1150
-                    elif player.highest_elo > 1150:
-                        anchor = 1050
-                    else:
-                        anchor = 950
-
-                    decay_rate = 0.6
-
-                    if player.elo > 1300:
-                        anchor = 1250
-
-                    while player.elo < anchor and anchor > 950:
-                        anchor -= 100
-
-                    if player.elo > anchor:
-                        new_elo = int(anchor + (player.elo - anchor) * decay_rate)
-                        new_elo = min(new_elo, player.elo)
-                        new_elo = min(new_elo, 1400)  # post-reset elo capped at 1400
-                        player.elo = new_elo
-
-                        await player.save_changes()
-
-                    if player.elo < 950:
-                        player.elo = 950
-
-                        await player.save_changes()
-
-                # create new season
-                new_season_number = (last_season.season_number + 1) if last_season else 1
-                new_season = Season(
-                    season_number=new_season_number,
-                    start=start_date,
-                    end=end_date,
-                    players=player_season_data_list,
-                    districts={}
-                )
-                await new_season.insert()
-
+                # Cache and interaction I/O must never repeat with the Mongo transaction body.
+                message = (f"{SUCCESS_EMOJI} All player's elo has been reset and "
+                           f"season {new_season_number} is recorded!")
                 leaderboard_ext = self.bot.get_ext("LeaderboardCommands")
                 if leaderboard_ext:
-                    await leaderboard_ext.refresh_cache()
-
-                await ctx.send(f"{SUCCESS_EMOJI} All player's elo has been reset and season {new_season_number} is recorded!",
-                               ephemeral=True)
+                    try:
+                        await leaderboard_ext.refresh_cache()
+                    except PyMongoError:
+                        logging.exception("Season %s committed but its leaderboard cache refresh failed",
+                                          new_season_number)
+                        message += f"\n{IMPORTANT_EMOJI} The leaderboard could not be refreshed."
+                await ctx.send(message, ephemeral=True)
         except PlayerDataReset as error:
             await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
 

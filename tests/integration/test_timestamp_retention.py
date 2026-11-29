@@ -1,12 +1,12 @@
-import os
 import unittest
 from datetime import UTC, datetime, timedelta
-from urllib.parse import urlsplit
 from uuid import uuid4
 from unittest.mock import patch
 
 from beanie import init_beanie
 from pymongo import AsyncMongoClient
+
+from tests.integration._mongo import disposable_mongo_uri
 
 from elo_bot.app.backups import backup_database1, backup_database2, sync_database
 from elo_bot.config.settings import DATA_BASES
@@ -15,9 +15,8 @@ from elo_bot.db.timestamp_models import TIMESTAMP_POST_COLLECTION, TIMESTAMP_POS
 
 class TestTimestampRetention(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        uri = os.environ["INTEGRATION_MONGO_URI"]
-        self.assertIn(urlsplit(uri).hostname, {"localhost", "127.0.0.1", "::1"})
-        self.client = AsyncMongoClient(uri, serverSelectionTimeoutMS=3000)
+        uri = disposable_mongo_uri("INTEGRATION_MONGO_URI")
+        self.client = AsyncMongoClient(uri, directConnection=True, serverSelectionTimeoutMS=3000)
         self.addAsyncCleanup(self.client.close)
         self.source = self.new_database()
         await init_beanie(database=self.source, document_models=[TimestampPost], skip_indexes=True)

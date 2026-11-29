@@ -66,6 +66,18 @@ class PendingBaseSubmission(Document):
         self.resolution = resolution.model_copy(update={"phase": "accepted"})
         return True
 
+    async def reject_duplicate_acceptance(
+        self, resolution: SubmissionAcceptance, rejection: SubmissionRejection,
+    ) -> bool:
+        result = await self.get_pymongo_collection().update_one(
+            {"_id": self.id, "resolution.phase": "accepting", "resolution.base_id": resolution.base_id},
+            {"$set": {"resolution": rejection.model_dump()}},
+        )
+        if result.matched_count == 0:
+            return False
+        self.resolution = rejection
+        return True
+
     class Settings:
         name = "pending_base_submissions"
         use_state_management = True

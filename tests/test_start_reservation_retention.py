@@ -262,6 +262,9 @@ class TestStartReservationRetention(unittest.IsolatedAsyncioTestCase):
             await live_start.complete_live_start(self.case.bot, self.case.ctx, request)
         self.assertEqual(self.messages[80]["embeds"][0]["title"], "**Match Started**")
         self.assertEqual(self.messages[80]["embeds"][0]["color"], 0x9EDE73)
-        self.assertIn("Spectate", self.messages[80]["embeds"][0]["description"])
+        # The restarted announcement drops the abort text and shows the current host details instead.
+        self.assertFalse(self.messages[80]["embeds"][0].get("description"))
+        self.assertEqual([field["name"] for field in self.messages[80]["embeds"][0]["fields"]],
+                         ["**Players**", "**Host**", "**Time**", "**Host Clan**"])
         self.assertEqual(self.messages[80]["components"][0]["components"][0]["custom_id"],
                          "live_spectate|TOKEN|1000")

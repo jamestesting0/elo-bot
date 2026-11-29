@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 from elo_bot.core.timestamp_dates import TimestampInputError
 from elo_bot.core.timestamps import resolve_timestamp
 from elo_bot.features.timestamps.ui import submitted_candidates, timestamp_choices
+from elo_bot.features.timestamps.zones import find_zones, load_zone, pick_zone
 
 
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -48,6 +49,21 @@ class TestTimestampParsing(unittest.TestCase):
             datetime(2026, 11, 17, 6, tzinfo=UTC), datetime(2026, 11, 17, 18, tzinfo=UTC),
         ))
 
+    def test_direct_submission_chooses_next_occurrence_of_an_unambiguous_clock(self):
+        for phrase, expected in (("19", datetime(2026, 11, 16, 18, tzinfo=UTC)),
+                                 ("Friday 11", datetime(2026, 11, 20, 10, tzinfo=UTC))):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(submitted_candidates(phrase, MONDAY, BERLIN, prefer_next=True), (expected,))
+
+    def test_direct_submission_still_requires_a_choice_for_real_ambiguity(self):
+        before_fall_back = datetime(2026, 10, 24, 22, tzinfo=UTC)
+        for phrase, anchor in (("Friday 2", MONDAY), ("next week at 19", MONDAY),
+                               ("03/04/2027 at 19", MONDAY), ("02:30", before_fall_back)):
+            with self.subTest(phrase=phrase):
+                choices = submitted_candidates(phrase, anchor, BERLIN, prefer_next=True)
+                self.assertGreater(len(choices), 1)
+                self.assertEqual(choices, resolve_timestamp(phrase, anchor, BERLIN))
+
     def test_calendar_days_preserve_local_time_across_spring_clock_change(self):
         before_change = datetime(2026, 3, 27, 18, tzinfo=UTC)
         self.assertEqual(resolve_timestamp("in 2 days", before_change, BERLIN), (
@@ -67,8 +83,52 @@ class TestTimestampParsing(unittest.TestCase):
         self.assertEqual(submitted_candidates(str(choices[1].value), MONDAY, BERLIN), (
             datetime(2026, 10, 25, 1, 30, tzinfo=UTC),
         ))
-        with self.assertRaises(TimestampInputError):
-            submitted_candidates(str(choices[1].value), MONDAY, ZoneInfo("America/Los_Angeles"))
+        self.assertEqual(submitted_candidates(str(choices[1].value), MONDAY, ZoneInfo("America/Los_Angeles")), (
+            datetime(2026, 10, 25, 9, 30, tzinfo=UTC),
+        ))
+
+    def test_switching_zone_preserves_wall_time_but_does_not_shift_elapsed_choices(self):
+        new_zone = ZoneInfo("America/Los_Angeles")
+        for phrase, expected in (
+            ("this Friday at 01:00", datetime(2026, 11, 20, 9, tzinfo=UTC)),
+            ("in 2 days", datetime(2026, 11, 18, 23, tzinfo=UTC)),
+            ("in two hours", datetime(2026, 11, 16, 16, tzinfo=UTC)),
+            ("now", MONDAY),
+            ("this Friday", date(2026, 11, 20)),
+        ):
+            with self.subTest(phrase=phrase):
+                choice, = timestamp_choices(phrase, MONDAY, BERLIN)
+                self.assertEqual(submitted_candidates(choice.value, MONDAY, new_zone), (expected,))
+
+    def test_switching_zone_uses_the_destination_daylight_saving_rules(self):
+        for phrase, expected in (
+            ("2026-10-25 at 02:30", (datetime(2026, 10, 25, 0, 30, tzinfo=UTC),
+                                     datetime(2026, 10, 25, 1, 30, tzinfo=UTC))),
+            ("2026-03-29 at 02:30", ()),
+        ):
+            with self.subTest(phrase=phrase):
+                choice, = timestamp_choices(phrase, MONDAY, ZoneInfo("UTC"))
+                if expected:
+                    self.assertEqual(submitted_candidates(choice.value, MONDAY, BERLIN), expected)
+                else:
+                    with self.assertRaisesRegex(TimestampInputError, "does not occur"):
+                        submitted_candidates(choice.value, MONDAY, BERLIN)
+
+    def test_zone_search_accepts_iana_names_abbreviations_and_offsets_without_guessing_bad_offsets(self):
+        for query, key, expected_utc in (
+            ("Tokyo", "Asia/Tokyo", datetime(2026, 7, 17, 2, tzinfo=UTC)),
+            ("Europe/Berlin", "Europe/Berlin", datetime(2026, 7, 17, 9, tzinfo=UTC)),
+            ("UTC", "UTC", datetime(2026, 7, 17, 11, tzinfo=UTC)),
+            ("CET", "UTC+01:00", datetime(2026, 7, 17, 10, tzinfo=UTC)),
+            ("UTC+5:30", "UTC+05:30", datetime(2026, 7, 17, 5, 30, tzinfo=UTC)),
+        ):
+            with self.subTest(query=query):
+                selection, = find_zones(query)
+                self.assertEqual(selection.key, key)
+                self.assertEqual(resolve_timestamp("2026-07-17 at 11:00", MONDAY, load_zone(key)), (expected_utc,))
+        for invalid in ("UTC+", "UTC+24:00", "UTC-00:65"):
+            with self.subTest(invalid=invalid):
+                self.assertIsNone(pick_zone(invalid))
 
     def test_partial_clock_and_duration_offer_resolved_calendar_completions(self):
         choices = timestamp_choices("19 in 2", MONDAY, BERLIN)

@@ -48,17 +48,27 @@ class FingerprintService:
         self.last_publication = {}
 
     def start(self) -> None:
-        if self.loop_task is None:
+        if self.loop_task is None or self.loop_task.done():
             self.loop_task = asyncio.create_task(self.run(), name="base-fingerprint-recovery")
+            self.loop_task.add_done_callback(self._report_recovery_exit)
+
+    @staticmethod
+    def _report_recovery_exit(task: asyncio.Task) -> None:
+        if not task.cancelled() and (error := task.exception()) is not None:
+            logging.error("Fingerprint recovery stopped unexpectedly", exc_info=error)
 
     async def close(self) -> None:
-        if self.loop_task is not None:
-            self.loop_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await self.loop_task
-            self.loop_task = None
-        await self.cpu.close()
-        await self.gpu.close()
+        task, self.loop_task = self.loop_task, None
+        try:
+            if task is not None:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+        finally:
+            try:
+                await self.cpu.close()
+            finally:
+                await self.gpu.close()
 
     async def begin_run(self, requester_id: str, batch_size: int) -> tuple[BaseExtractionRun, bool]:
         device = selected_device(batch_size)
@@ -326,7 +336,10 @@ class FingerprintService:
             await self.publish(run)
 
     async def run(self) -> None:
-        await self.clean_abandoned()
+        try:
+            await self.clean_abandoned()
+        except Exception:
+            logging.exception("Unable to clean abandoned fingerprint scratch files; continuing recovery")
         while True:
             try:
                 await self.tick()

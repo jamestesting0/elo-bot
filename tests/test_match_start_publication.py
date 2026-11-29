@@ -201,6 +201,10 @@ class TestMatchStartPublication(MatchPublicationStateMixin, unittest.IsolatedAsy
         self.assertNotIn("live_spectate|TOKEN|1000", thread_custom_ids)
         self.assertEqual(public.edit.await_args.kwargs["components"][0].components[0].custom_id,
                          "live_spectate|TOKEN|1000")
+        announcement = public.edit.await_args.kwargs["embed"]
+        self.assertEqual([field["name"] for field in announcement["fields"]],
+                         ["**Players**", "**Host**", "**Time**", "**Host Clan**"])
+        self.assertFalse(announcement.get("description"))
 
     async def test_final_match_announces_to_notification_role_on_the_new_public_message(self) -> None:
         self.live_request()
@@ -218,13 +222,16 @@ class TestMatchStartPublication(MatchPublicationStateMixin, unittest.IsolatedAsy
         expected = MatchMessageState.capture(self.match, 0)
         embed = ipy.Embed(title="**Match Started**")
         self.enterContext(patch("elo_bot.features.matches.messages.EloFinal.get",
-                                return_value=MagicMock(season_number=17)))
+                                return_value=MagicMock(season_number=17, bracket_message_id="555")))
 
         message = await publish_match_message(self.ctx, self.match, expected, embed=embed, content="Tip",
                                               public_channel=channel)
 
         sent, sent_channel = self.bot.http.create_message.await_args.args[:2]
         self.assertEqual(sent_channel, FINAL_CHANNEL)
+        # The start announcement replies to the bracket post and still sends if the bracket was deleted.
+        self.assertEqual(sent["message_reference"]["message_id"], 555)
+        self.assertFalse(sent["message_reference"]["fail_if_not_exists"])
         self.assertEqual(sent["content"], f"<@&{FINAL_NOTIFICATION_ROLE}>")
         self.assertEqual(sent["allowed_mentions"]["roles"], [FINAL_NOTIFICATION_ROLE])
         self.assertFalse(sent["allowed_mentions"].get("parse"))

@@ -15,7 +15,9 @@ from elo_bot.features.finals.bracket import lineup_confirmed, seeded_players
 from elo_bot.features.finals.embeds import final_embed
 from elo_bot.features.finals.opponent_picks import pick_prompt_key, pick_turn
 from elo_bot.features.finals.replacement import replaceable_entrants
-from elo_bot.features.finals.labels import market_label, match_line, phase_label, prediction_label
+from elo_bot.features.finals.labels import (
+    NO_ACTIVITY, PairingActivity, market_label, match_line, phase_label, prediction_label,
+)
 from elo_bot.features.tokens.round_betting import BETTING_LINKS, round_post_pending
 
 
@@ -29,6 +31,7 @@ class DashboardState:
     markets: Sequence[FinalBettingMarket] = ()
     submitted: int = 0
     invitations: Sequence[FinalInvitation] = ()
+    activity: PairingActivity = NO_ACTIVITY
 
 
 def next_round(state: DashboardState) -> str | None:
@@ -158,7 +161,8 @@ def dashboard_embed(state: DashboardState, names: dict[str, str], *, manager: bo
     embed = final_embed(final.season_number, "Dashboard", description=description)
     fields = []
     if final.nodes:
-        lines = [match_line(final.nodes[key], names)
+        lines = [match_line(final.nodes[key], names, state.activity,
+                            cancelled=final.state in {"CANCELLING", "CANCELLED"})
                  + (f" · <#{final.nodes[key].thread_id}>" if manager and final.nodes[key].thread_id else "")
                  for key in NODE_IDS if key in final.nodes]
         fields.append(("Matches", lines))

@@ -214,6 +214,9 @@ Test the first, middle and last pages, invalid jumps and another user's click.
   🟢 hosts set or the match is live, 🔴 result submitted.
 - Owner notifications and image uploads to the owner DM use `silent=True`.
 
+Cached leaderboard results are labelled when a player-history refresh fails. The bot retries on its own.
+The refresh button does not report that cached results are up to date.
+
 ## Errors and recovery
 
 `elo_bot/app/errors.py` answers permission check failures, cooldowns (with a relative time), Clash of Clans

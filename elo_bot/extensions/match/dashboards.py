@@ -120,9 +120,18 @@ class MatchDashboardTasks:
                     players = " vs. ".join(await match_player_links(match, list(members.values())))
                     rows.append((match.scheduled_times[0], f"<#{thread_id}> {players}"))
                 else:
+                    scheduled_by_player = {}
+                    if match is not None and match.is_war:
+                        # A staff ping updates the helper task, not the confirmed match schedule.
+                        scheduled_by_player = {
+                            str(player.user_id): match.scheduled_times[side]
+                            for side, player in enumerate(match.participants[:2])
+                            if awaiting_scheduled_start(match, side)
+                        }
                     for task in thread_tasks:
                         member = await channel.guild.fetch_member(task.player_id)
-                        rows.append((task.timestamp, f"<#{thread_id}> {mention_user(member, task.player_id)}"))
+                        timestamp = scheduled_by_player.get(str(task.player_id), task.timestamp)
+                        rows.append((timestamp, f"<#{thread_id}> {mention_user(member, task.player_id)}"))
 
             rows.sort(key=lambda row: row[0], reverse=True)
             tasks_description = "".join(

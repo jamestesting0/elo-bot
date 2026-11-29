@@ -1,14 +1,14 @@
-import os
 import unittest
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from urllib.parse import urlsplit
 from uuid import uuid4
 from unittest.mock import AsyncMock, MagicMock
 
 import interactions as ipy
 from beanie import init_beanie
 from pymongo import AsyncMongoClient
+
+from tests.integration._mongo import disposable_mongo_uri
 
 from elo_bot.db.timestamp_models import (
     TIMESTAMP_DRAFT_INDEXES, TIMESTAMP_POST_INDEXES, TimestampDraft, TimestampPost, TimestampPreference,
@@ -26,10 +26,8 @@ def timestamp(day: int, hour: int, minute: int = 0) -> str:
 
 class TimestampMongoCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        uri = os.environ["INTEGRATION_MONGO_URI"]
-        self.assertIn(urlsplit(uri).hostname, {"localhost", "127.0.0.1", "::1"},
-                      "Timestamp integration tests require disposable loopback MongoDB.")
-        self.mongo = AsyncMongoClient(uri, serverSelectionTimeoutMS=3000)
+        uri = disposable_mongo_uri("INTEGRATION_MONGO_URI")
+        self.mongo = AsyncMongoClient(uri, directConnection=True, serverSelectionTimeoutMS=3000)
         self.database = self.mongo[f"elo_timestamp_it_{uuid4().hex}"]
         self.addAsyncCleanup(self.mongo.close)
         self.addAsyncCleanup(self.mongo.drop_database, self.database.name)

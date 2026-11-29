@@ -1,15 +1,16 @@
 import asyncio
+import logging
 import math
 import re
-import traceback
 from copy import copy
 from datetime import datetime
+from pymongo.errors import PyMongoError
 
 import interactions as ipy
 from elo_bot.discord.message_edits import edit_channel_message
 from elo_bot.config.presentation import FOOTER_TEXT, LB_ENTRIES_PER_PAGE, LB_TYPE_OPTIONS
 from elo_bot.discord.embeds import embed_color, footer_image
-from elo_bot.config.emojis import ERROR_EMOJI, RANK_EMOJIS, RANK_REVERSED_EMOJIS, REFRESH_EMOJI, SUCCESS_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, RANK_EMOJIS, RANK_REVERSED_EMOJIS, REFRESH_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.ids import GUILD_IDS
 from elo_bot.db import RecordedMatch, Player, Season
 from elo_bot.discord.pagination import InvalidPageError, build_page_button, build_page_jump_modal, parse_page_number
@@ -79,17 +80,35 @@ def _ranking_type(lb_type: str, tier: str) -> str:
     return f"{lb_type}|{tier}" if _is_hitrate(lb_type) and tier != "Overall" else lb_type
 
 
+_PLAYER_RELOAD_DELAY = 1
+_PLAYER_RELOAD_MAX_DELAY = 60
+
+
+class _StaleLeaderboardRows(list):
+    """Rows drawn from a previous player snapshot after a failed refresh."""
+
+
+def _empty_board_feedback(players) -> str:
+    if isinstance(players, _StaleLeaderboardRows):
+        return f"{IMPORTANT_EMOJI} No cached rows are available. The leaderboard is retrying its update."
+    return f"{ERROR_EMOJI} There are no players in this leaderboard."
+
+
 async def _board_text(guild, players, lb_type, season_start, season_end, starting_index=0, *, paged=False,
                       tier="Overall"):
     if not players:
-        return "No eligible players in this leaderboard."
-    if _is_hitrate(lb_type) and tier != "Overall":
-        return await construct_leaderboard_string(
+        text = "No eligible players in this leaderboard."
+    elif _is_hitrate(lb_type) and tier != "Overall":
+        text = await construct_leaderboard_string(
             guild, players, lb_type, season_start, season_end, starting_index, paged=paged, tier=tier
         )
-    return await construct_leaderboard_string(
-        guild, players, lb_type, season_start, season_end, starting_index, paged=paged
-    )
+    else:
+        text = await construct_leaderboard_string(
+            guild, players, lb_type, season_start, season_end, starting_index, paged=paged
+        )
+    if isinstance(players, _StaleLeaderboardRows):
+        return f"{IMPORTANT_EMOJI} Cached results. The leaderboard is retrying its update.\n\n{text}"
+    return text
 
 
 def _normalize_season(lb_type: str, season: str | None) -> str:
@@ -398,6 +417,8 @@ class LeaderboardCommands(ipy.Extension):
         self._reload_done = asyncio.Event()
         self._reload_done.set()
         self._ranking_task: asyncio.Task | None = None
+        self._reload_retry: asyncio.TimerHandle | None = None
+        self._reload_backoff = _PLAYER_RELOAD_DELAY
         self._board_stats: dict[str, dict[str, _SeasonStats]] = {}
         self._stats_dirty: set[str] | None = None
 
@@ -407,16 +428,17 @@ class LeaderboardCommands(ipy.Extension):
 
     def _schedule_ranking_refresh(self) -> None:
         task = self._ranking_task
-        if task is not None and not task.done():
+        if self._reload_retry is not None or (task is not None and not task.done()):
             return
         self._ranking_task = asyncio.create_task(self._refresh_rankings())
 
     def request_player_reload(self) -> None:
         """Mongo changed match history outside the in-memory player objects."""
+        if not self._players_reload:
+            self._reload_done.clear()
         self._players_reload = True
         self._stats_dirty = None
         self._board_stats = {}
-        self._reload_done.clear()
         self._discard_rankings()
         self._schedule_ranking_refresh()
 
@@ -426,7 +448,11 @@ class LeaderboardCommands(ipy.Extension):
         self._stats_dirty = None
         self._discard_rankings()
         self._seasons_cache = None
-        self._player_cache = await Player.find_all(fetch_links=True).to_list()
+        try:
+            self._player_cache = await Player.find_all(fetch_links=True).to_list()
+        except PyMongoError:
+            self.request_player_reload()
+            raise
         self._discard_rankings()
         self._schedule_ranking_refresh()
 
@@ -442,21 +468,41 @@ class LeaderboardCommands(ipy.Extension):
         self._schedule_ranking_refresh()
 
     async def get_players(self, force_refresh: bool = False) -> list[Player]:
-        if force_refresh:
+        if force_refresh and not self._players_reload:
             await self.refresh_cache()
         await self._reload_done.wait()
         return self._player_cache
+
+    def _retry_player_reload(self) -> None:
+        self._reload_retry = None
+        self._schedule_ranking_refresh()
+
+    def drop(self) -> None:
+        if self._reload_retry is not None:
+            self._reload_retry.cancel()
+        if self._ranking_task is not None:
+            self._ranking_task.cancel()
+        super().drop()
 
     async def _refresh_rankings(self) -> None:
         try:
             while True:
                 generation = self._ranking_generation
                 if self._players_reload:
-                    self._players_reload = False
-                    loaded = await Player.find_all(fetch_links=True).to_list()
-                    if self._ranking_generation != generation or self._players_reload:
-                        self._players_reload = True
+                    try:
+                        loaded = await Player.find_all(fetch_links=True).to_list()
+                    except PyMongoError:
+                        logging.exception("Leaderboard player reload failed; retrying in %s seconds",
+                                          self._reload_backoff)
+                        self._reload_done.set()
+                        loop = asyncio.get_running_loop()
+                        self._reload_retry = loop.call_later(self._reload_backoff, self._retry_player_reload)
+                        self._reload_backoff = min(2 * self._reload_backoff, _PLAYER_RELOAD_MAX_DELAY)
+                        return
+                    if self._ranking_generation != generation:
                         continue
+                    self._players_reload = False
+                    self._reload_backoff = _PLAYER_RELOAD_DELAY
                     self._player_cache = loaded
                     self._board_stats = {}
                     self._stats_dirty = None
@@ -465,7 +511,7 @@ class LeaderboardCommands(ipy.Extension):
                 if await self._warm_rankings() and self._ranking_generation == generation and not self._players_reload:
                     return
         except Exception:
-            traceback.print_exc()
+            logging.exception("Unable to update leaderboard rankings")
             self._reload_done.set()
 
     async def _seasons(self) -> list[Season]:
@@ -485,7 +531,7 @@ class LeaderboardCommands(ipy.Extension):
 
     async def _ranked_players(self, players: list[Player], lb_type: str, season_key: str,
                               season_start: int | float, season_end: int | float) -> list:
-        if players is not self._player_cache:
+        if self._players_reload or players is not self._player_cache:
             return await sort_players(players, lb_type, season_start, season_end)
 
         key = (lb_type, season_key, season_start)
@@ -575,6 +621,7 @@ class LeaderboardCommands(ipy.Extension):
             page, total = await _live_elo_page(lb_type, starting_index)
             return page, total, True
 
+        stale = False
         if lb_type in ["Elo", "Elo Reversed"] and season.isdigit():
             season_doc = get_season_by_number(seasons, int(season))
             if season_doc is not None:
@@ -586,8 +633,11 @@ class LeaderboardCommands(ipy.Extension):
                 players = []
         else:
             players = await self.get_players()
+            stale = self._players_reload
 
         ranked = await self._ranked_players(players, _ranking_type(lb_type, tier), season, season_start, season_end)
+        if stale:
+            ranked = _StaleLeaderboardRows(ranked)
         return ranked, len(ranked), False
 
     async def _initial_board(self, lb_type: str, season: str | None, seasons: list[Season],
@@ -673,20 +723,18 @@ class LeaderboardCommands(ipy.Extension):
         embed.add_field(name="**Scope**", value=scope)
 
         if (board_size <= 0 or not players_sorted) and not _is_hitrate(lb_type):
-            await ctx.send(f"{ERROR_EMOJI} There are no players in this leaderboard.", ephemeral=True)
+            await ctx.send(_empty_board_feedback(players_sorted), ephemeral=True)
 
             return
 
-        leaderboard = (
-            await construct_leaderboard_string(ctx.guild, players_sorted, lb_type, season_start, season_end, paged=paged)
-            if players_sorted else "No eligible players in this leaderboard."
-        )
+        leaderboard = await _board_text(ctx.guild, players_sorted, lb_type, season_start, season_end, paged=paged)
 
         if live:
             components = _live_board_controls(lb_type)
             hidden = False
             timestamp = ipy.Timestamp.fromdatetime(datetime.now()).format(style=ipy.TimestampStyles.RelativeTime)
-            embed.description = f"Last refreshed: {timestamp}\n\n{leaderboard}"
+            embed.description = (leaderboard if isinstance(players_sorted, _StaleLeaderboardRows)
+                                 else f"Last refreshed: {timestamp}\n\n{leaderboard}")
         else:
             lb_type_select = ipy.StringSelectMenu(
                 *_selected_options(LB_TYPE_OPTIONS, lb_type),
@@ -760,7 +808,7 @@ class LeaderboardCommands(ipy.Extension):
             lb_type, season, season_start, season_end, starting_index, seasons, tier
         )
         if board_size <= 0:
-            await ctx.send(f"{ERROR_EMOJI} There are no players in this leaderboard.", ephemeral=True)
+            await ctx.send(_empty_board_feedback(players_sorted), ephemeral=True)
             return
         if not players_sorted:
             await ctx.send(f"{ERROR_EMOJI} This page no longer exists.", ephemeral=True)
@@ -835,7 +883,7 @@ class LeaderboardCommands(ipy.Extension):
         if _is_live_elo_board(lb_type, season):
             total = await Player.find_all().count()
             if total <= 0:
-                await ctx.send(f"{ERROR_EMOJI} There are no players in this leaderboard.", ephemeral=True)
+                await ctx.send(_empty_board_feedback([]), ephemeral=True)
                 return
             total_pages = math.ceil(total / LB_ENTRIES_PER_PAGE)
             try:
@@ -854,7 +902,7 @@ class LeaderboardCommands(ipy.Extension):
                 lb_type, season, season_start, season_end, 0, seasons, tier
             )
             if not players_sorted:
-                await ctx.send(f"{ERROR_EMOJI} There are no players in this leaderboard.", ephemeral=True)
+                await ctx.send(_empty_board_feedback(players_sorted), ephemeral=True)
                 return
             total_pages = math.ceil(board_size / LB_ENTRIES_PER_PAGE)
             try:
@@ -909,7 +957,7 @@ class LeaderboardCommands(ipy.Extension):
             lb_type, None, seasons, tier
         )
         if (board_size <= 0 or not players_sorted) and not _is_hitrate(lb_type):
-            await ctx.send(f"{ERROR_EMOJI} There are no players in this leaderboard.", ephemeral=True)
+            await ctx.send(_empty_board_feedback(players_sorted), ephemeral=True)
 
             return
 
@@ -991,7 +1039,7 @@ class LeaderboardCommands(ipy.Extension):
             if lb_type == "Predictions":
                 season = scope.removeprefix("Season ").removesuffix(" Final")
         if (board_size <= 0 or not players_sorted) and not _is_hitrate(lb_type):
-            await ctx.send(f"{ERROR_EMOJI} There are no players in this leaderboard.", ephemeral=True)
+            await ctx.send(_empty_board_feedback(players_sorted), ephemeral=True)
 
             return
 
@@ -1090,7 +1138,7 @@ class LeaderboardCommands(ipy.Extension):
         if lb_type in {"Tokens", "Predictions", "Betting"} and players_sorted:
             scope = players_sorted[0].scope
         if not players_sorted and not _is_hitrate(lb_type):
-            await ctx.send(f"{ERROR_EMOJI} There are no players in this leaderboard.", ephemeral=True)
+            await ctx.send(_empty_board_feedback(players_sorted), ephemeral=True)
 
             return
 
@@ -1101,7 +1149,8 @@ class LeaderboardCommands(ipy.Extension):
         )
 
         timestamp = ipy.Timestamp.fromdatetime(datetime.now()).format(style=ipy.TimestampStyles.RelativeTime)
-        ctx.message.embeds[0].description = f"Last refreshed: {timestamp}\n\n{leaderboard}"
+        ctx.message.embeds[0].description = (leaderboard if isinstance(players_sorted, _StaleLeaderboardRows)
+                                            else f"Last refreshed: {timestamp}\n\n{leaderboard}")
         ctx.message.embeds[0].fields[0].value = scope
         if (lb_type in {"Elo", "Elo Reversed"} and isinstance(ctx.message.components, list)
                 and len(ctx.message.components) > 1):
@@ -1127,7 +1176,10 @@ class LeaderboardCommands(ipy.Extension):
             await edit_channel_message(ctx.message, embeds=ctx.message.embeds, components=ctx.message.components)
         else:
             await edit_channel_message(ctx.message, embeds=ctx.message.embeds)
-        await ctx.send(f"{SUCCESS_EMOJI} The leaderboard is now up to date.", ephemeral=True)
+        if isinstance(players_sorted, _StaleLeaderboardRows):
+            await ctx.send(f"{IMPORTANT_EMOJI} The leaderboard is showing cached results while it retries.", ephemeral=True)
+        else:
+            await ctx.send(f"{SUCCESS_EMOJI} The leaderboard is now up to date.", ephemeral=True)
 
     @ipy.listen(ipy.events.Startup)
     async def on_start(self):

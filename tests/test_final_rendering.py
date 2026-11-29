@@ -17,12 +17,12 @@ from elo_bot.db.final_models import FinalPrediction
 
 
 NAME_PLATES = (
-    (132, 502, 315, 536), (132, 551, 315, 585), (132, 600, 315, 635), (132, 650, 315, 684),
-    (132, 700, 315, 735), (132, 752, 315, 786), (132, 800, 315, 834), (132, 849, 315, 883),
-    (421, 535, 601, 572), (421, 632, 600, 669), (421, 725, 601, 761), (421, 820, 600, 856),
-    (705, 594, 883, 630), (705, 766, 883, 802), (977, 636, 1180, 691),
+    (154, 560, 442, 592), (154, 606, 442, 638), (154, 660, 442, 692), (154, 706, 442, 738),
+    (154, 759, 442, 792), (154, 805, 442, 838), (154, 859, 442, 892), (154, 905, 442, 938),
+    (528, 581, 798, 617), (528, 681, 798, 717), (528, 781, 798, 817), (528, 881, 798, 917),
+    (896, 631, 1160, 667), (896, 831, 1160, 867), (1256, 728, 1531, 771),
 )
-PLATE_MIDLINES = (520, 569, 619, 668, 719, 770, 818, 867, 555, 652, 744, 839, 613, 785, 666)
+PLATE_MIDLINES = (576, 622, 676, 722, 776, 822, 876, 922, 599, 699, 799, 900, 650, 849, 749)
 
 
 class TestFinalRendering(unittest.TestCase):
@@ -51,8 +51,8 @@ class TestFinalRendering(unittest.TestCase):
                     patch.object(Image.Image, "save", partialmethod(Image.Image.save, compress_level=0)), \
                     Image.open("assets/finals/elo_final_bracket.png") as template, \
                     Image.open(BytesIO(render_bracket(final))) as rendered:
-                self.assertEqual(rendered.size, (1312, 941))
-                difference = ImageChops.difference(template.crop((180, 0, 1492, 941)).convert("RGB"), rendered).convert("L")
+                self.assertEqual(rendered.size, (1672, 1033))
+                difference = ImageChops.difference(template.convert("RGB"), rendered).convert("L")
                 remaining = difference.copy()
                 for index, (plate, center_y) in enumerate(zip(NAME_PLATES, PLATE_MIDLINES, strict=True)):
                     with self.subTest(plate=plate):
@@ -113,7 +113,7 @@ class TestFinalRendering(unittest.TestCase):
         self.assertEqual(labels[8:], ["Player 0", "Player 3", "Player 1", "Player 2",
                                       "Player 3", "Player 2", "Player 2"])
         with Image.open(BytesIO(render_bracket(final, picks))) as rendered:
-            self.assertEqual(rendered.size, (1312, 941))
+            self.assertEqual(rendered.size, (1672, 1033))
         self.assertEqual(final.model_dump(), before)
 
     def test_prediction_markers_follow_submitted_picks_without_changing_official_image(self):
@@ -130,9 +130,9 @@ class TestFinalRendering(unittest.TestCase):
         with Image.open(BytesIO(render_bracket(final, picks))) as plain, \
                 Image.open(BytesIO(render_bracket(final, picks, statuses))) as marked:
             diff = ImageChops.difference(plain, marked)
-            for x, y in ((613, 554), (613, 651), (613, 743)):
+            for x, y in ((809, 599), (809, 699), (809, 799)):
                 self.assertIsNotNone(diff.crop((x - 15, y - 15, x + 16, y + 16)).getbbox())
-            self.assertIsNone(diff.crop((598, 823, 629, 854)).getbbox())
+            self.assertIsNone(diff.crop((794, 885, 825, 916)).getbbox())
         self.assertEqual(official, render_bracket(final))
 
     def test_measured_long_name_is_shortened_to_box_width(self):

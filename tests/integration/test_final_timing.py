@@ -4,12 +4,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import anyio
 import interactions as ipy
 
-from elo_bot.config.ids import FINAL_CHANNEL, FINAL_NOTIFICATION_ROLE
-from elo_bot.discord.embeds import embed_color
+from elo_bot.config.emojis import SUCCESS_EMOJI
+from elo_bot.config.ids import FINAL_CHANNEL, FINAL_NOTIFICATION_ROLE, STAFF_ROLE
 from elo_bot.features.hosting.live.live_start import LiveStart, ManualLiveStartReply, start_live_match
 from elo_bot.extensions.match import MatchCommands
 from elo_bot.features.finals.hosting import accept_final_start
-from elo_bot.features.finals.lifecycle import confirm_bracket, final_for_view
+from elo_bot.features.finals.bracket_ui import bracket_embed
+from elo_bot.features.finals.labels import pairing_activity
+from elo_bot.features.finals.lifecycle import confirm_bracket, final_for_view, request_cancellation
 from elo_bot.features.finals.matches import bind_thread, prepare_match, schedule_final_match
 from elo_bot.features.finals.recovery import mark_deleted_attempt, recover_final
 from elo_bot.features.finals.results import FinalResultSubmission, submit_result
@@ -53,6 +55,23 @@ class TestFinalTiming(FinalScenarioCase):
                 for index, action in enumerate(actions):
                     group.start_soon(run, index, action)
         return results
+
+    async def test_one_side_war_schedule_reads_war_style_until_cancellation_hides_it(self):
+        await schedule_final_match(self.source, 1_700_000_000, player=0)
+        final = await final_for_view()
+        activity = await pairing_activity(final)
+        self.assertEqual(activity.war, {"QF1"})
+        row = bracket_embed(final, activity=activity).fields[0].value.splitlines()[0]
+        self.assertTrue(row.endswith(" · War-style"))
+        self.assertNotIn("<t:", row)
+        # A replaced or cancelled match no longer reads war-style itself, but the pairing still does.
+        await Match.get_pymongo_collection().update_one({"_id": self.source.id}, {"$set": {"final_superseded": True}})
+        self.assertEqual((await pairing_activity(await final_for_view())).war, {"QF1"})
+        await request_cancellation(await final_for_view(), "Fixture cancelled")
+        final = await final_for_view()
+        row = bracket_embed(final, activity=await pairing_activity(final)).fields[0].value.splitlines()[0]
+        self.assertTrue(row.endswith(")**"), row)  # the second player's link, with no status after it
+        self.assertNotIn("<t:", row)
 
     async def test_live_reschedule_survives_source_cleanup_and_keeps_both_slots(self):
         source = await schedule_final_match(self.source, 1700000000)
@@ -283,16 +302,16 @@ class TestFinalTiming(FinalScenarioCase):
                             await cog.match_war_schedule_message.callback.func(cog, ctx)
                 ctx.send.assert_not_awaited()
 
-    async def test_live_schedule_pings_the_final_role_when_creating_its_public_announcement(self):
+    async def test_live_schedule_posts_no_public_announcement_until_the_match_starts(self):
+        # The bracket shows the schedule; the Final channel only gets the start announcement.
         await self.source.set({"thread": "777"})
-        thread_message = MagicMock(id=51, edit=AsyncMock(), pin=AsyncMock())
-        thread = MagicMock(id=777, send=AsyncMock(return_value=thread_message))
-        announcement = MagicMock(id=52, _channel_id=FINAL_CHANNEL, components=[], edit=AsyncMock())
-        channel = MagicMock(id=FINAL_CHANNEL, send=AsyncMock(return_value=announcement),
-                            fetch_message=AsyncMock(return_value=announcement))
+        thread_message = MagicMock(id=51, _channel_id=777, embeds=[], edit=AsyncMock(), pin=AsyncMock())
+        thread = MagicMock(id=777, send=AsyncMock(return_value=thread_message),
+                           fetch_message=AsyncMock(return_value=thread_message))
+        channel = MagicMock(id=FINAL_CHANNEL, send=AsyncMock(), fetch_message=AsyncMock())
         bot = MagicMock(ext={}, fetch_channel=AsyncMock(return_value=channel))
         cog = MatchCommands(bot)
-        ctx = MagicMock(spec=ipy.SlashContext, channel=thread, send=AsyncMock(), defer=AsyncMock())
+        ctx = MagicMock(spec=ipy.SlashContext, channel=thread, channel_id=777, send=AsyncMock(), defer=AsyncMock())
         ctx.guild.fetch_member = AsyncMock(return_value=None)
         role_mention = f"<@&{FINAL_NOTIFICATION_ROLE}>"
 
@@ -301,35 +320,36 @@ class TestFinalTiming(FinalScenarioCase):
             patch("elo_bot.extensions.match.hosting.append_helper_task", new_callable=AsyncMock),
             patch("elo_bot.extensions.match.hosting.choose_tip", new=AsyncMock(return_value="Tip")) as choose_tip,
             patch("elo_bot.extensions.match.hosting.schedule_channel_name_edit"),
+            patch("elo_bot.extensions.match.hosting.refresh_bracket", new_callable=AsyncMock) as refresh,
         ):
             await cog.match_schedule.callback.func(cog, ctx, timestamp="1700000000")
+            refresh.assert_awaited_once_with(bot, str(self.final.id))
             first = await Match.get(self.source.id)
-            self.assertEqual(first.public_message_publication.embeds[0]["title"], "**QF1 · Match Scheduled**")
-            self.assertEqual(first.public_message_publication.embeds[0]["author"]["name"], "Season 7 Final")
-            self.assertEqual(first.public_message_publication.embeds[0]["color"], embed_color())
+            self.assertIsNone(first.msg)
+            self.assertIsNone(first.public_message_publication)
             scout = MagicMock(spec=ipy.SlashContext, channel=thread, send=AsyncMock(), defer=AsyncMock())
             scout.author.id = int(first.participants[0].user_id)
             scout.author.has_role.return_value = False
             with patch("elo_bot.extensions.match.bases.time.time", return_value=1_699_997_000):
                 await cog.match_base_scout.callback.func(cog, scout)
             self.assertIn("<t:1699998200:R>", scout.send.await_args.args[0])
-            announcement.content = f'{role_mention}\n💡 **TIP:** "An old tip."'
             await cog.match_schedule.callback.func(cog, ctx, timestamp="1700003600")
+            self.assertEqual(ctx.send.await_args.args[0], f"{SUCCESS_EMOJI} Match scheduled for <t:1700003600:F>.")
+            self.assertIsNone((await Match.get(self.source.id)).msg)
+            # Setting the host leaves the Final channel alone too, including an earlier aborted announcement.
+            await Match.get_pymongo_collection().update_one({"_id": self.source.id}, {"$set": {"msg": "52"}})
+            host = MagicMock(spec=ipy.Member, id=4242, mention="<@4242>", roles=[MagicMock(id=STAFF_ROLE)])
+            with patch("elo_bot.extensions.match.settings.schedule_channel_name_edit"):
+                await cog.match_set_host.callback.func(cog, ctx, host)
+            self.assertEqual((await Match.get(self.source.id)).hosts, ["4242", "4242"])
+            self.assertEqual(ctx.send.await_args.args[0], f"{SUCCESS_EMOJI} Successfully set the host of the match!")
 
-        bot.fetch_channel.assert_awaited_with(FINAL_CHANNEL)
-        channel.send.assert_awaited_once()
+        channel.send.assert_not_awaited()
+        channel.fetch_message.assert_not_awaited()
         choose_tip.assert_not_awaited()
-        self.assertEqual(channel.send.await_args.args[0], role_mention)
-        self.assertEqual(channel.send.await_args.kwargs["allowed_mentions"].roles, [FINAL_NOTIFICATION_ROLE])
         self.assertNotIn(role_mention, thread.send.await_args_list[0].args[0])
-        self.assertEqual(announcement.edit.await_args.kwargs["content"], role_mention)
-        self.assertEqual(announcement.edit.await_args.kwargs["allowed_mentions"], {"parse": []})
         rescheduled = await Match.get(self.source.id)
-        self.assertEqual(rescheduled.msg, first.msg)
         self.assertEqual(rescheduled.scheduled_times, [1_700_003_600] * 2)
-        self.assertEqual(rescheduled.public_message_publication.embeds[0]["title"], "**QF1 · Match Rescheduled**")
-        self.assertEqual(rescheduled.public_message_publication.embeds[0]["author"]["name"], "Season 7 Final")
-        self.assertEqual(rescheduled.public_message_publication.embeds[0]["color"], embed_color())
 
     async def test_live_final_announcement_keeps_match_code_through_recovery_and_end(self):
         await self.source.set({"thread": "777"})

@@ -73,7 +73,7 @@ class TestLeaderboardCommands(unittest.IsolatedAsyncioTestCase):
             player_query.sort.return_value.skip.assert_called_once_with(0)
             player_query.sort.return_value.skip.return_value.limit.assert_called_once_with(LB_ENTRIES_PER_PAGE)
             mock_construct_leaderboard.assert_awaited_once_with(
-                ctx.guild, [player], "Elo", 0, float("inf"), paged=True
+                ctx.guild, [player], "Elo", 0, float("inf"), 0, paged=True
             )
         self.assertEqual(cog._player_cache, [])
         ctx.send.assert_awaited_once()

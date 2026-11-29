@@ -297,6 +297,7 @@ class TestQueueCore(unittest.IsolatedAsyncioTestCase):
         lock = asyncio.Lock()
         with patch_sites(('elo_bot.extensions.match.queue.QUEUE_OPERATION_LOCK', 'elo_bot.extensions.match.lifecycle.QUEUE_OPERATION_LOCK', 'elo_bot.features.queue.policy.QUEUE_OPERATION_LOCK', 'elo_bot.features.queue.matching.QUEUE_OPERATION_LOCK', 'elo_bot.features.matches.lifecycle.QUEUE_OPERATION_LOCK'), lock), \
                 patch_sites(('elo_bot.extensions.match.queue.run_queue_matching_trigger', 'elo_bot.features.queue.matching.run_queue_matching_trigger'), new=AsyncMock()) as trigger, \
+                patch.object(ServerState, "current", new=AsyncMock(return_value=MagicMock(queue_disabled=False))), \
                 patch.object(ServerState, "update_fields", new=AsyncMock()):
             async with lock:
                 callback = self.unbound_callback(MatchCommands.create_matches.callback)

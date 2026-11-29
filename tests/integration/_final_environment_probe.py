@@ -6,6 +6,8 @@ import sys
 from beanie import init_beanie, PydanticObjectId
 from pymongo import AsyncMongoClient
 
+from tests.integration._mongo import disposable_mongo_uri
+
 from elo_bot.config.settings import DATA_BASES
 from elo_bot.config.ids import FINAL_CHANNEL, MAIN_GUILD
 from elo_bot.features.finals.lifecycle import add_entrant, confirm_bracket, confirm_lineup, final_for_view, start_final
@@ -25,7 +27,7 @@ async def run():
         raise ValueError("Only run-specific disposable environment databases are accepted.")
     if os.environ.get("MONGO_DB_URL") or os.environ.get("BOT_MAIN_TOKEN") or os.environ.get("BOT_BETA_TOKEN"):
         raise ValueError("Production credentials must not enter the isolation probe.")
-    client = AsyncMongoClient(os.environ["FINAL_TEST_MONGO_URI"], serverSelectionTimeoutMS=3000)
+    client = AsyncMongoClient(disposable_mongo_uri("FINAL_TEST_MONGO_URI"), directConnection=True, serverSelectionTimeoutMS=3000)
     try:
         database = client[database_name]
         await init_beanie(database=database, document_models=[Match, Player, Season, EloFinal, Helper, BaseLayout,

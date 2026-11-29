@@ -361,6 +361,7 @@ class TestMatchCommands(MatchCommandsCase):
         # Verify
         ctx.send.assert_called_with(f"{ERROR_EMOJI} You are not currently in the match-making queue.", ephemeral=True)
 
+    @patch.object(ServerState, "current", new=AsyncMock(return_value=MagicMock(queue_disabled=False)))
     @patch.object(ServerState, "update_fields", new_callable=AsyncMock)
     @patch('elo_bot.features.queue.matching.match_players')
     @patch_sites(('elo_bot.features.queue.state.get_match_queue', 'elo_bot.features.queue.matching.get_match_queue'))
@@ -398,6 +399,7 @@ class TestMatchCommands(MatchCommandsCase):
         mock_match_players.assert_any_await(ANY, QUEUE_TIER_AGED, 250, queue=tier0)
         mock_update_fields.assert_awaited_once_with(last_matching=ANY)
 
+    @patch.object(ServerState, "current", new=AsyncMock(return_value=MagicMock(queue_disabled=False)))
     @patch.object(ServerState, "update_fields", new_callable=AsyncMock)
     @patch('elo_bot.features.queue.matching.match_players')
     @patch_sites(('elo_bot.features.queue.state.get_match_queue', 'elo_bot.features.queue.matching.get_match_queue'))

@@ -336,6 +336,7 @@ class BaseSubmissionCommands:
                                 pass
                             case unreachable:
                                 assert_never(unreachable)
+                        rejection = None
                         stored_base = await BaseLayout.get(resolution.base_id)
                         if stored_base is None:
                             try:
@@ -349,8 +350,18 @@ class BaseSubmissionCommands:
                                 ).insert()
                             except DuplicateKeyError:
                                 if await BaseLayout.get(resolution.base_id) is None:
-                                    raise
-                        newly_resolved = await submission.complete_acceptance(resolution)
+                                    competing = await BaseLayout.find_one(BaseLayout.link == submission.link)
+                                    if competing is None:
+                                        raise
+                                    if competing.id != resolution.base_id:
+                                        rejection = SubmissionRejection(
+                                            reviewer_id=resolution.reviewer_id,
+                                            reason="This base link already exists in the base bank.",
+                                        )
+                        newly_resolved = (
+                            await submission.reject_duplicate_acceptance(resolution, rejection)
+                            if rejection is not None else await submission.complete_acceptance(resolution)
+                        )
                         if not newly_resolved:
                             submission = await PendingBaseSubmission.get(message_id)
                             if submission is None:

@@ -108,7 +108,9 @@ class BaseCommands(BaseExtractionCommands, BaseSearchCommands, BaseSubmissionCom
         self.bot.base_fingerprints.start()
         self.refresh_similarity_buttons.start()
 
-        if int(self.bot.user.id) == BOT_ID:
-            await self.base_expiration_warning()
-
         self.base_expiration_warning.start()
+        if int(self.bot.user.id) == BOT_ID:
+            try:
+                await self.base_expiration_warning()
+            except Exception:
+                logging.exception("Initial base expiration warning failed; periodic warnings remain scheduled")

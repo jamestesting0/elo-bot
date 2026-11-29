@@ -224,6 +224,9 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
 
 ## Screen-specific choices
 
+- `/match list` shows up to 12 upcoming starts for ranked matches and challenges, earliest first.
+  A live match appears once; war sides appear separately. Use the Final views for tournament pairings.
+
 - `/player profile`, `/player hitrates`, `/player matches view`, and `/player matches search` default to the caller.
   Select `user` to view another player. Match ID suggestions follow the selected player.
 - The `/player profile` description lists `**Elo:**`, `**Highest Elo:**`, `**League:**`, `**Rank:**` and

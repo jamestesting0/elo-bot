@@ -64,6 +64,13 @@ extract contiguous statements only; an extracted block containing `return` retur
 the same point; never move an `await` across another `await`, a lock boundary, a `try`/`finally` or a `ctx`
 response; keep exception types and messages; pass locals explicitly.
 
+## Season reset
+
+`/season reset` requires a MongoDB replica set or sharded cluster, the same prerequisite as Elo Finals.
+One transaction updates live ratings and archives the original ratings; a standalone server is refused before
+any ratings change. If the bot says it could not verify a reset, check the latest season archive before issuing
+a fresh command. A fresh command is a new reset request, even if it uses the same dates.
+
 ## Token item activations
 
 Token item activations persist one record per copy. `activation_order` follows the wallet's version counter.

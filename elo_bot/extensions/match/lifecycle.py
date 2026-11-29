@@ -26,12 +26,13 @@ from elo_bot.config.ids import (
     STAFF_ROLE,
 )
 from elo_bot.config.presentation import (
+    CLAN_LINK_PREFIX,
     FOOTER_TEXT,
 )
 from elo_bot.discord.embeds import embed_color, footer_image
 from elo_bot.db import Match, Participant, Player
 from elo_bot.discord.members import member_guild
-from elo_bot.discord.mentions import mention_user
+from elo_bot.discord.mentions import mention_user, member_names
 from elo_bot.extensions.match.groups import base
 from elo_bot.features.base_store.preparation import BASE_STORE_RESERVATION_LOCK
 from elo_bot.features.base_store.storage import BaseStoreReleaseConflict, BaseStoreReleaseDenied
@@ -61,6 +62,7 @@ from elo_bot.features.matches.thread_cleanup import (
 from elo_bot.features.matches.thread_messages import (
     ThreadMessageBindingError,
 )
+from elo_bot.features.matches.timing import awaiting_scheduled_start
 from elo_bot.features.queue.policy import QUEUE_OPERATION_LOCK
 from elo_bot.features.queue.state import remove_matched_queue_attempts
 from elo_bot.features.results.operations import (
@@ -537,47 +539,52 @@ class MatchLifecycleCommands:
     async def match_list(self, ctx: ipy.SlashContext, hidden: bool = False):
         await ctx.defer(ephemeral=hidden)
 
-        guild = await member_guild(ctx)
-        matches: list[Match] = await Match.find_all().to_list()
-        # sort by scheduled time (fall back to 0 if missing)
-        matches_sorted = sorted(matches, key=lambda m: m.matched_time or 0)
-
         now = int(datetime.now().timestamp())
-        description = ""
-
-        for match in matches_sorted:
-            # skip if scheduled time already passed
-            if not match.matched_time or match.matched_time < now:
+        matches = await Match.find({"scheduled_times": {"$gte": now}, "thread": {"$ne": None}}).to_list()
+        rows: list[tuple[int, tuple[str, ...], str | None]] = []
+        for match in matches:
+            if (is_final_match(match) or not match.thread or len(match.participants) != 2
+                    or match.is_autowin or match.autowin_winner_id or match.result_operation or match.recorded_match_id):
                 continue
+            players = tuple(participant.user_id for participant in match.participants)
+            for side in (range(2) if match.is_war else (0,)):
+                scheduled = match.scheduled_times[side]
+                if scheduled is None or scheduled < now or not awaiting_scheduled_start(match, side):
+                    continue
+                clan = match.scheduled_host_clans[side] or match.host_clans[side]
+                rows.append((scheduled, (players[side],) if match.is_war else players, clan))
+        rows.sort(key=lambda row: (row[0], row[1]))
 
-            if len(match.participants) < 2:
-                continue
-            player1 = match.participants[0].user_id
-            player2 = match.participants[1].user_id
-
-            timestamp = match.matched_time
-            long_ts = ipy.Timestamp.fromtimestamp(timestamp).format(ipy.TimestampStyles.LongDateTime)
-            relative_ts = ipy.Timestamp.fromtimestamp(timestamp).format(ipy.TimestampStyles.RelativeTime)
-
-            members = await asyncio.gather(guild.fetch_member(player1), guild.fetch_member(player2))
-            description += (f"{mention_user(members[0], player1)} vs. {mention_user(members[1], player2)}\n"
-                            f"{long_ts}\n{relative_ts}\n")
-
-            # host_clans field replaces old "hostClan"
-            if match.host_clans and match.host_clans[0]:
-                clan = await self.coc_client.get_clan(match.host_clans[0])
-                description += f"[{clan.name} ({clan.tag})]({clan.share_link})\n\n"
-            else:
-                description += "\n"
+        descriptions = []
+        if rows:
+            # Keep the listing within Discord's embed limit without making overflow member lookups.
+            visible = rows[:12]
+            guild = await member_guild(ctx)
+            names = await member_names(guild, dict.fromkeys(player for _, players, _ in visible for player in players))
+            display_length = 0
+            for scheduled, players, clan in visible:
+                ts = ipy.Timestamp.fromtimestamp(scheduled)
+                participants = " vs. ".join(names[player] for player in players)
+                kind = " (War)" if len(players) == 1 else ""
+                row = (f"{participants}{kind}\n"
+                       f"{ts.format(ipy.TimestampStyles.LongDateTime)} · {ts.format(ipy.TimestampStyles.RelativeTime)}")
+                if clan:
+                    row += f" · [Host Clan]({CLAN_LINK_PREFIX}{clan.lstrip('#')})"
+                row_length = len(row.encode("utf-16-le")) // 2
+                if display_length + row_length > 4000:
+                    break
+                descriptions.append(row)
+                display_length += row_length + 2
+            if len(rows) > len(descriptions):
+                descriptions.append(f"{len(rows) - len(descriptions)} more upcoming starts.")
 
         embed = ipy.Embed(
             title="**Upcoming Elo Matches**",
-            description=description if description else "No upcoming matches.",
+            description="\n\n".join(descriptions) if descriptions else "No upcoming matches.",
             footer=ipy.EmbedFooter(text=FOOTER_TEXT, icon_url=footer_image()),
             color=embed_color()
         )
-
-        await ctx.send(embed=embed, hidden=hidden)
+        await ctx.send(embed=embed, ephemeral=hidden, allowed_mentions=ipy.AllowedMentions.none())
 
     @ipy.Task.create(ipy.IntervalTrigger(hours=3))
     async def inactive_threads_delete(self):

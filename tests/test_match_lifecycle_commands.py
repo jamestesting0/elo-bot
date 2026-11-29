@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from tests._thread_cleanup_fakes import stub_thread_cleanup_journal
-from unittest.mock import MagicMock, AsyncMock, patch, PropertyMock, call
+from unittest.mock import MagicMock, AsyncMock, patch, call
 import interactions as ipy
 from elo_bot.extensions.challenge import ChallengeCommands
 from elo_bot.core.match_results import is_match_finished
@@ -461,39 +461,23 @@ class TestMatchCommands(MatchCommandsCase):
             id=int(user_id), display_name=f"Player {user_id}",
         ))
 
-        # Mock matches
-        mock_match1 = MagicMock(spec=Match)
-        mock_match1.matched_time = 3000000000
-        mock_match1.participants = [
-            MagicMock(user_id="111"),
-            MagicMock(user_id="222")
-        ]
-        mock_match1.host_clans = ["#CLAN1", "#CLAN2"]
+        def upcoming(users, scheduled, clan=None):
+            return MagicMock(
+                thread="123", format="ordinary_three", is_autowin=False, autowin_winner_id=None,
+                result_operation=None, recorded_match_id=None, is_war=False,
+                participants=[MagicMock(user_id=user) for user in users],
+                scheduled_times=[scheduled, scheduled], times=[scheduled, scheduled],
+                scheduled_host_clans=[clan, None], host_clans=[None, None],
+            )
 
-        mock_match2 = MagicMock(spec=Match)
-        mock_match2.matched_time = 3000000100
-        mock_match2.participants = [
-            MagicMock(user_id="333"),
-            MagicMock(user_id="444")
-        ]
-        mock_match2.host_clans = [None]
+        matches = [upcoming(("111", "222"), 3000000000, "#CLAN1"),
+                   upcoming(("333", "444"), 3000000100)]
+        mock_match.find.return_value.to_list = AsyncMock(return_value=matches)
 
-        mock_match.find_all.return_value.to_list = AsyncMock(return_value=[mock_match1, mock_match2])
+        await self.cog.match_list.callback(ctx, hidden=False)
 
-        # Mock clan fetch
-        mock_clan = MagicMock()
-        mock_clan.name = "Test Clan"
-        mock_clan.tag = "#CLAN1"
-        mock_clan.share_link = "http://link"
-
-        # Execute
-        with patch("elo_bot.extensions.match.MatchCommands.coc_client", new_callable=PropertyMock) as mock_coc_client_prop:
-             mock_coc_client_prop.return_value.get_clan = AsyncMock(return_value=mock_clan)
-             await self.cog.match_list.callback(ctx, hidden=False)
-
-        # Verify
         ctx.defer.assert_called_once_with(ephemeral=False)
-        mock_match.find_all.assert_called_once()
+        mock_match.find.assert_called_once()
         ctx.send.assert_called_once()
 
         # Check embed content
@@ -505,7 +489,8 @@ class TestMatchCommands(MatchCommandsCase):
                       "**[Player 222](<https://discordapp.com/users/222?tab=wishlist>)**", embed.description)
         self.assertIn("**[Player 333](<https://discordapp.com/users/333?tab=wishlist>)** vs. "
                       "**[Player 444](<https://discordapp.com/users/444?tab=wishlist>)**", embed.description)
-        self.assertIn("[Test Clan (#CLAN1)]", embed.description)
+        self.assertIn("[Host Clan](https://link.clashofclans.com/en?action=OpenClanProfile&tag=%23CLAN1)",
+                      embed.description)
 
     @patch_sites(('elo_bot.extensions.match.sync_base_store_slots', 'elo_bot.extensions.match.base_store.sync_base_store_slots', 'elo_bot.extensions.match.dashboards.sync_base_store_slots'), new_callable=AsyncMock)
     async def test_on_start_reconciles_base_store_slots_before_other_tasks(self, mock_sync_slots):

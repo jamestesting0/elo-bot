@@ -33,6 +33,19 @@ bot fields (`coc_client`, `file_locks`, `coc_client_lock`, `match_id_choices`, `
 `base_fingerprints`), load `EXTENSIONS` in order, register the root callbacks (`elo_bot.app.root_callbacks`) and
 start the client. The order is part of the behavior; change it only deliberately.
 
+## Database copies and restore limits
+
+Main mirrors application collections to `elo_backup1` and `elo_backup2`. These are rolling
+copies, not immutable backups or atomic point-in-time snapshots. A sync copies collections
+sequentially and can overlap live writes. If it fails, its destination can contain a mix of
+old and new data. The sync skips MongoDB system collections and timestamp posts and does not
+copy collection/index definitions. A copy cannot supply the required startup singleton if it was absent in the source.
+
+Do not restore directly from a possibly interrupted mirror. For a recoverable restore point,
+use a separately verified database snapshot and rehearse recovery into an isolated database.
+Check required indexes, the server singleton and cross-collection relationships before
+switching over. Routine mirror jobs are not proof that restoration will succeed.
+
 ## Where new code goes
 
 | You are adding | Put it in |

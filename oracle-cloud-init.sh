@@ -257,7 +257,20 @@ echo "[git] Repository: ${repository_url}"
 echo "[git] Branch: ${repository_branch}"
 echo "[git] Fetching origin/${repository_branch}..."
 "${git_command[@]}" remote set-url origin "${repository_url}"
-"${git_command[@]}" fetch --prune origin "${repository_branch}"
+# A failed fetch has not changed the checkout or environment. Only fall back when
+# the existing branch is unchanged and its requirements were verified by a prior run.
+if ! timeout 90 "${git_command[@]}" fetch --prune origin "${repository_branch}"; then
+    current_branch="$(git -C "${APP_DIR}" symbolic-ref --quiet --short HEAD || true)"
+    if [[ "${current_branch}" == "${repository_branch}" && -f "${REQUIREMENTS_STAMP}" ]] &&
+        checkout_status="$(git -C "${APP_DIR}" status --porcelain --untracked-files=normal)" &&
+        [[ -z "${checkout_status}" &&
+           "$(<"${REQUIREMENTS_STAMP}")" == "$(sha256sum "${REQUIREMENTS_FILE}" | awk '{print $1}')" ]]; then
+        echo "[git] Fetch unavailable; starting existing checkout ${commit_before} with its previously checked dependencies." >&2
+        exit 0
+    fi
+    echo "[git] Fetch unavailable and no verified local checkout can start." >&2
+    exit 1
+fi
 
 if git -C "${APP_DIR}" show-ref --verify --quiet "refs/heads/${repository_branch}"; then
     git -C "${APP_DIR}" checkout --quiet "${repository_branch}"

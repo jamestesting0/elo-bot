@@ -16,6 +16,7 @@ from elo_bot.features.finals.results import FinalResultSubmission, submit_result
 from elo_bot.features.tokens.bets import BetAction, apply_bet, open_market
 from elo_bot.features.tokens.wallets import ensure_wallet
 from elo_bot.db import BaseLayout, EloFinal, Helper, Match, Player, PlayerSeasonData, RecordedMatch, Season
+from elo_bot.db.sequential_models import HelperSequentialRun
 
 
 async def run():
@@ -28,7 +29,7 @@ async def run():
     try:
         database = client[database_name]
         await init_beanie(database=database, document_models=[Match, Player, Season, EloFinal, Helper, BaseLayout,
-            RecordedMatch, *FINAL_DOCUMENT_MODELS], skip_indexes=True)
+            RecordedMatch, HelperSequentialRun, *FINAL_DOCUMENT_MODELS], skip_indexes=True)
         await register_final_indexes()
         if action == "seed":
             await Season(id=PydanticObjectId("000000000000000000000007"), season_number=7, start=1, end=2,
@@ -66,7 +67,7 @@ async def run():
         elif action != "snapshot":
             raise ValueError("Unknown isolation probe action.")
         snapshot = {}
-        for model in (Player, Season, EloFinal, Match, RecordedMatch, *FINAL_DOCUMENT_MODELS):
+        for model in (Player, Season, EloFinal, Match, RecordedMatch, HelperSequentialRun, *FINAL_DOCUMENT_MODELS):
             snapshot[model.Settings.name] = await model.get_pymongo_collection().find().sort("_id", 1).to_list()
         print(json.dumps({"selected_environment": DATA_BASES[version], "database": database.name,
                           "snapshot": snapshot}, sort_keys=True, default=str))

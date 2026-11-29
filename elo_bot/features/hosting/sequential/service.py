@@ -640,9 +640,7 @@ async def finish_stored_sides(bot: ipy.Client, run: HelperSequentialRun) -> None
             != (run.final_id, run.final_node_id, run.final_contestant_revision, run.final_attempt)
             or match.host_clans[side] != run.host_clan_tag or match.old_msgs[side] != run.start_message_id):
         return
-    match_commands = bot.get_ext("MatchCommands")
-    if match_commands is None:
-        raise PyMongoError("The match extension is not ready for Helper cleanup.")
+    match_commands = None
     preserve_live_clan = run.replay_baseline is not None and run.side == LIVE_SIDE and not sides_stored(match, LIVE_SIDE)
     for side in result_sides(run.side):
         if run.replay_baseline is not None:
@@ -650,6 +648,10 @@ async def finish_stored_sides(bot: ipy.Client, run: HelperSequentialRun) -> None
             if all(scores[index] for scores in run.replay_baseline.values()):
                 continue
         if all(match.participants[side].result):
+            if match_commands is None:
+                match_commands = bot.get_ext("MatchCommands")
+                if match_commands is None:
+                    raise TerminalCleanupPending("The match extension is not ready for Helper cleanup.")
             await match_commands._finish_stored_result_side(
                 match, side, **({"release_clan": False} if preserve_live_clan else {}),
             )

@@ -32,7 +32,7 @@ class TestFinalConfirmations(FinalUICase):
         thread = MagicMock(id=777, delete=AsyncMock(), edit=AsyncMock())
         fetch_public = self.bot.fetch_channel.side_effect
 
-        async def channel(channel_id):
+        async def channel(channel_id, *, force=False):
             return thread if channel_id == 777 else self.channel
 
         self.bot.fetch_channel.side_effect = channel

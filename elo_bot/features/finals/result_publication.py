@@ -11,6 +11,7 @@ from pymongo.errors import PyMongoError
 from elo_bot.core.finals import FinalError
 from elo_bot.db import EloFinal, Match
 from elo_bot.db.final_models import FinalMatchResult
+from elo_bot.discord.channels import ChannelLookupUnverified, fetch_existing_channel
 from elo_bot.discord.mentions import member_usernames
 from elo_bot.discord.message_edits import MessageEditUnconfirmed
 from elo_bot.features.finals.labels import final_nickname, final_player_link
@@ -71,22 +72,29 @@ async def publish_result(bot, final: EloFinal, result: FinalMatchResult) -> None
         shared = channel_id == str(final.channel_id)
         if not shared:
             try:
-                channels.append(("thread", await bot.fetch_channel(int(channel_id))))
-            except ipy.errors.NotFound:
-                progress.message_id = None
-                progress.send_attempted = False
-                progress.published_repair_pending = None
-                progress.thread_deleted = True
-                channel_id = str(final.channel_id)
-                shared = True
-                await collection.update_one({"_id": final.id}, {"$set": {f"{path}.thread_deleted": True,
-                    f"{path}.message_id": None, f"{path}.send_attempted": False, f"{path}.channel_id": channel_id,
-                    f"{path}.published_repair_pending": None}})
-            except ipy.errors.HTTPException as error:
+                thread = await fetch_existing_channel(bot, int(channel_id))
+            except (ipy.errors.HTTPException, ChannelLookupUnverified, ClientError, TimeoutError, OSError) as error:
                 failures.append(str(error))
+            else:
+                if thread is not None:
+                    channels.append(("thread", thread))
+                else:
+                    progress.message_id = None
+                    progress.send_attempted = False
+                    progress.published_repair_pending = None
+                    progress.thread_deleted = True
+                    channel_id = str(final.channel_id)
+                    shared = True
+                    await collection.update_one({"_id": final.id}, {"$set": {f"{path}.thread_deleted": True,
+                        f"{path}.message_id": None, f"{path}.send_attempted": False, f"{path}.channel_id": channel_id,
+                        f"{path}.published_repair_pending": None}})
         try:
-            channels.append(("shared" if shared else "public", await bot.fetch_channel(final.channel_id)))
-        except ipy.errors.HTTPException as error:
+            public_channel = await fetch_existing_channel(bot, final.channel_id)
+            if public_channel is None:
+                failures.append("The public Final channel is unavailable.")
+            else:
+                channels.append(("shared" if shared else "public", public_channel))
+        except (ipy.errors.HTTPException, ChannelLookupUnverified, ClientError, TimeoutError, OSError) as error:
             failures.append(str(error))
         names, avatars, members = {}, {}, {}
         rendered, render_error = None, None

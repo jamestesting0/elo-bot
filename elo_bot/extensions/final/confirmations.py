@@ -8,6 +8,7 @@ from pymongo.errors import PyMongoError
 from elo_bot.config.emojis import CROSS_EMOJI, IMPORTANT_EMOJI, SUCCESS_EMOJI, TICK_EMOJI
 from elo_bot.config.ids import LVL1_ROLES
 from elo_bot.config.presentation import FOOTER_TEXT
+from elo_bot.discord.channels import fetch_existing_channel
 from elo_bot.discord.embeds import footer_image
 from elo_bot.core.finals import FinalError
 from elo_bot.db import EloFinal, Match
@@ -28,11 +29,8 @@ class Confirmations:
         for source in sources:
             if source.thread in threads:
                 continue
-            try:
-                threads[source.thread] = await self.bot.fetch_channel(int(source.thread))
-            except ipy.errors.NotFound:
-                continue
-        return list(threads.values())
+            threads[source.thread] = await fetch_existing_channel(self.bot, int(source.thread))
+        return [thread for thread in threads.values() if thread is not None]
 
     async def _archive_threads(self, threads, cleanup_at: int) -> str:
         """Archive and lock the threads; returns the note for the end or cancel reply."""

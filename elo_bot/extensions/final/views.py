@@ -14,11 +14,12 @@ from elo_bot.discord.members import fetch_member_otherwise_user, member_guild
 from elo_bot.discord.mentions import fetch_members, member_usernames
 from elo_bot.extensions.final.checks import final_action
 from elo_bot.extensions.final.groups import bracket_group, final
-from elo_bot.features.finals.bracket_ui import bracket_controls, bracket_embed
-from elo_bot.features.finals.labels import final_member_names, final_player_link
+from elo_bot.features.finals.bracket_ui import bracket_controls, bracket_embed, match_view
+from elo_bot.features.finals.labels import final_player_link, pairing_activity
 from elo_bot.features.finals.predictions import submitted_predictions
 from elo_bot.features.finals.profile_ui import profile_view
-from elo_bot.features.finals.rendering import render_bracket
+from elo_bot.features.finals.rendering import render_bracket, render_scoreboard
+from elo_bot.features.finals.result_publication import scoreboard_members
 from elo_bot.features.finals.result_ui import result_embed
 
 
@@ -65,8 +66,9 @@ class Views:
         guild = await member_guild(ctx)
         members = await fetch_members(guild, user_ids)
         names = {user: final_player_link(edition, user, member) for user, member in members.items()}
-        embed = bracket_embed(edition, names, await submitted_predictions(edition))
-        controls = await bracket_controls(edition)
+        activity = await pairing_activity(edition)
+        embed = bracket_embed(edition, names, await submitted_predictions(edition), activity)
+        controls = await bracket_controls(edition, activity)
         if not edition.nodes:
             await ctx.send(embed=embed, components=controls)
             return
@@ -80,9 +82,10 @@ class Views:
         with BytesIO(rendered) as image:
             await ctx.send(embed=embed, components=controls, file=ipy.File(image, file_name="bracket.png"))
 
-    @ipy.component_callback(re.compile(r"^finalresult\|.+$"))
+    # Brackets of Finals that ended before this select was renamed keep their `finalresult` custom ID.
+    @ipy.component_callback(re.compile(r"^final(?:match|result)\|.+$"))
     @final_action
-    async def final_result_select(self, ctx: ipy.ComponentContext):
+    async def final_match_select(self, ctx: ipy.ComponentContext):
         await ctx.defer(ephemeral=True)
         try:
             final_id = PydanticObjectId(ctx.custom_id.split("|")[1])
@@ -93,11 +96,36 @@ class Views:
             raise FinalError("This Final is unavailable.")
         await self._access(ctx, edition)
         node = edition.nodes.get(ctx.values[0])
-        if node is None or node.bye or not node.winner:
-            raise FinalError("This match has no decided result.")
+        if node is None or node.bye or not all(node.contestants):
+            raise FinalError("This match is unavailable. Use `/final bracket view`.")
+        guild = await member_guild(ctx)
+        if not node.winner:
+            embed, controls, matchup_file = await match_view(edition, node, guild)
+            try:
+                await ctx.send(embed=embed, components=controls, file=matchup_file, ephemeral=True)
+            finally:
+                if matchup_file is not None:
+                    matchup_file.file.close()
+            return
         result = await FinalMatchResult.get(node.result_id) if node.result_id else None
         if result is None:
             raise FinalError("This match result is unavailable.")
-        guild = await member_guild(ctx)
-        names = await final_member_names(edition, guild, result.snapshot.contestants)
-        await ctx.send(embed=result_embed(edition, result, names), ephemeral=True)
+        members, avatars = await scoreboard_members(guild, result.snapshot)
+        names = {user: final_player_link(edition, user, member) for user, member in members.items()}
+        rendered = None
+        image_error = None
+        if result.snapshot.outcome == "Played":
+            try:
+                rendered = await anyio.to_thread.run_sync(render_scoreboard, edition, result.snapshot, avatars,
+                                                          member_usernames(members))
+            except FinalError as error:
+                image_error = str(error)
+        embed = result_embed(edition, result, names, scoreboard=rendered is not None)
+        if rendered is None:
+            if image_error:
+                embed.add_field(name="**Image**", value=image_error)
+            await ctx.send(embed=embed, ephemeral=True)
+            return
+        embed.set_image(url="attachment://scoreboard.png")
+        with BytesIO(rendered) as image:
+            await ctx.send(embed=embed, file=ipy.File(image, file_name="scoreboard.png"), ephemeral=True)

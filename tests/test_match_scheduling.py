@@ -68,7 +68,15 @@ class TestMatchScheduling(unittest.IsolatedAsyncioTestCase):
         clan, actions = [row.components for row in thread_post["components"]]
         self.assertEqual(clan[0].custom_id, "host_clan_select|TOKEN|0")
         self.assertEqual([button.label for button in actions], ["Host", "Start Match", "Abort"])
-        self.assertIn("<t:1800000200:F>", self.publications.await_args.kwargs["embed"].fields[1].value)
+        public = self.publications.await_args.kwargs
+        self.assertEqual(public["public_channel"], self.bot.fetch_channel.return_value)
+        self.assertIsNone(public["embed"].description)
+        # No host or host clan yet, so those fields stay hidden until they are set.
+        self.assertEqual([(field.name, field.value) for field in public["embed"].fields], [
+            ("**Players**", public["embed"].fields[0].value), ("**Time**", "<t:1800000200:F>\n<t:1800000200:R>"),
+        ])
+        self.assertEqual([field.name for field in thread_post["embed"].fields], ["**Time**"])
+        self.assertIn(" vs. ", public["embed"].fields[0].value)
         ctx.send.assert_awaited_once_with(f"{SUCCESS_EMOJI} Match scheduled for <t:1800000200:F>.", ephemeral=True)
 
     async def test_message_war_schedule_updates_only_the_authors_side(self) -> None:
@@ -118,8 +126,8 @@ class TestMatchScheduling(unittest.IsolatedAsyncioTestCase):
         match.times[player] = match.scheduled_times[player] = self.now + 100
         match.old_msgs[player] = 55
         embed = ipy.Embed(title="**Match Scheduled**", fields=[
-            ipy.EmbedField(name="Time", value="Soon"), ipy.EmbedField(name="Host", value="Not assigned"),
-            ipy.EmbedField(name="Host Clan", value="Not assigned"),
+            ipy.EmbedField(name="**Time**", value="Soon"), ipy.EmbedField(name="**Host**", value="Not assigned"),
+            ipy.EmbedField(name="**Host Clan**", value="Not assigned"),
         ])
         ctx = MagicMock(spec=ipy.ComponentContext)
         ctx.channel.id = 777
@@ -153,6 +161,7 @@ class TestMatchScheduling(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.match.host_clans, [None, None])
         self.assertIs(self.publications.await_args.kwargs["existing_message"], ctx.message)
         fields = self.publications.await_args.kwargs["embed"].fields
+        self.assertEqual([field.name for field in fields], ["**Time**", "**Host**", "**Host Clan**"])
         self.assertEqual(fields[1].value, "Previously assigned host")
         self.assertIn("Selected Clan", fields[2].value)
 

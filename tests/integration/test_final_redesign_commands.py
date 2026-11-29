@@ -63,11 +63,14 @@ class TestFinalRedesignCommands(FinalScenarioCase):
         before = final.model_dump()
         ctx.custom_id = controls[0].components[0].custom_id
         ctx.values = [node.id]
-        await cog.final_result_select.callback.func(cog, ctx)
+        await cog.final_match_select.callback.func(cog, ctx)
         payload = ctx.send.await_args.kwargs
         self.assertTrue(payload["ephemeral"])
-        self.assertIn("embed", payload)
-        self.assertEqual(payload["embed"].fields[0].value.count("700%"), 1)
+        self.assertEqual(payload["embed"].title, f"**{node.id} · Result**")
+        # The scoreboard image carries the district scores and totals, so the embed does not repeat them.
+        self.assertEqual(payload["file"].file_name, "scoreboard.png")
+        self.assertEqual(payload["embed"].image.url, "attachment://scoreboard.png")
+        self.assertNotIn("700%", payload["embed"].description)
         self.assertEqual((await EloFinal.get(final.id)).model_dump(), before)
         self.assertEqual(await FinalMatchResult.count(), 1)
         self.assertEqual((await FinalMatchResult.get(result.id)).version, 1)

@@ -32,10 +32,14 @@ from elo_bot.features.matches.messages import (
     MatchMessagePublicationError, MatchMessageState, match_message_embeds, match_title, match_title_parts,
     publish_match_message,
 )
+from elo_bot.features.matches.announcements import (
+    announcement_embed, clan_value, field_value, host_value, update_announcement,
+)
 from elo_bot.features.matches.message_lock import coordinated_match_message, match_message_lock
 from elo_bot.db import Match
 from elo_bot.features.finals.hosting import accept_final_start
 from elo_bot.features.finals.labels import match_player_links
+from elo_bot.features.finals.publication import refresh_bracket
 from elo_bot.features.tokens.stake_publication import sync_stake_notes
 from elo_bot.core.finals import FinalError
 from elo_bot.config.emojis import ERROR_EMOJI
@@ -219,10 +223,12 @@ async def start_live_match(
             return LiveStartClanUnavailable()
         message = await complete_live_start(bot, ctx, ClaimedLiveStart(start=start, timestamp=timestamp))
         await sync_stake_notes(bot, fresh_match)
-        return LiveStartSucceeded(message=message)
     finally:
         if owns_reservations:
             reservations.release()
+    if is_final_match(fresh_match):
+        await refresh_bracket(bot, fresh_match.final_id)
+    return LiveStartSucceeded(message=message)
 
 
 @coordinated_match_message
@@ -279,22 +285,9 @@ async def complete_live_start(
 
     channel = await bot.fetch_channel(match_doc.routing_channel_id if is_final_match(match_doc)
                                      else MATCH_CHANNEL)
-    public_embed = ipy.Embed(
-        title=title,
-        description=(
-            "Spectate in the host clan with a TH5 or lower account. "
-            f"Host: {mention_user(start.host)}."
-        ),
-        fields=[
-            ipy.EmbedField(name="**Players**", value=f"{player1_name} vs. {player2_name}"),
-            ipy.EmbedField(name="**Time**", value=f"{long_ts}\n{relative_ts}"),
-            ipy.EmbedField(
-                name="**Host Clan**",
-                value=f"[{start.clan.name}]({start.clan.share_link})",
-            ),
-        ],
-        footer=ipy.EmbedFooter(text=FOOTER_TEXT, icon_url=footer_image()),
-        color=GREEN_COLOR,
+    public_embed = announcement_embed(
+        title, players=f"{player1_name} vs. {player2_name}", host=host_value(start.host, start.host.id),
+        time=f"{long_ts}\n{relative_ts}", host_clan=clan_value(start.clan), color=GREEN_COLOR,
     )
     if match_doc.msg:
         public = await channel.fetch_message(int(match_doc.msg))
@@ -358,11 +351,8 @@ async def publish_live_host_details(ctx: ipy.ComponentContext, match: Match, thr
         channel = await ctx.bot.fetch_channel(match.routing_channel_id if is_final_match(match) else MATCH_CHANNEL)
         message = await channel.fetch_message(int(match.msg))
         embed = deepcopy(message.embeds[0])
-        embed.description = (
-            "Spectate in the host clan with a TH5 or lower account. "
-            f"Host: {thread_embed.fields[1].value}."
-        )
-        embed.fields[2].value = thread_embed.fields[2].value
+        update_announcement(embed, host=field_value(thread_embed, "**Host**"),
+                            host_clan=field_value(thread_embed, "**Host Clan**"))
         await publish_match_message(
             ctx, match, MatchMessageState.capture(match, 0), embed=embed, existing_message=message,
             public_channel=channel,
@@ -380,7 +370,10 @@ async def abort_live_start(
         abort: LiveAbort,
 ) -> bool:
     async with match_message_lock(abort.match.thread):
-        return await _abort_live_start_locked(ctx, abort)
+        aborted = await _abort_live_start_locked(ctx, abort)
+    if aborted and is_final_match(abort.match):
+        await refresh_bracket(ctx.bot, abort.match.final_id)
+    return aborted
 
 
 async def _abort_live_start_locked(

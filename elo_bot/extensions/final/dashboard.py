@@ -15,7 +15,7 @@ from elo_bot.features.finals.dashboard import (
     FINAL_CHANGED, DashboardState, available_actions, dashboard_controls, dashboard_embed,
 )
 from elo_bot.features.finals.invitations import pending_invitations
-from elo_bot.features.finals.labels import final_member_names
+from elo_bot.features.finals.labels import final_member_names, pairing_activity
 from elo_bot.features.finals.lifecycle import confirm_lineup, refresh_display_names, reload_final
 from elo_bot.features.finals.registration_posts import sync_registration_posts
 
@@ -25,7 +25,7 @@ class Dashboard:
         markets = await FinalBettingMarket.find({"final_id": str(edition.id)}).to_list()
         submitted = await FinalPrediction.find({"final_id": str(edition.id), "submitted_at": {"$ne": None}}).count()
         invitations = await pending_invitations(edition.id) if edition.state == "REGISTRATION" else []
-        return DashboardState(edition, markets, submitted, invitations)
+        return DashboardState(edition, markets, submitted, invitations, await pairing_activity(edition))
 
     async def _show_dashboard(self, ctx, edition, *, outcome=None, edit=False):
         if outcome:

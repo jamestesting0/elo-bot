@@ -1,8 +1,7 @@
 import re
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Final
-from zoneinfo import ZoneInfo
 
 from elo_bot.core.timestamp_dates import (
     CALENDAR_OFFSETS, WEEKDAYS, Duration, TimestampInputError, calendar_dates, date_literals, parse_duration, weekday_number,
@@ -56,7 +55,7 @@ def parse_clock(text: str) -> tuple[time, ...]:
     return (time(hour, minute, second),)
 
 
-def local_instants(local: datetime, zone: ZoneInfo) -> tuple[datetime, ...]:
+def local_instants(local: datetime, zone: tzinfo) -> tuple[datetime, ...]:
     instants = {local.replace(tzinfo=zone, fold=fold).astimezone(UTC) for fold in (0, 1)}
     return tuple(sorted(value for value in instants if value.astimezone(zone).replace(tzinfo=None) == local))
 
@@ -70,7 +69,14 @@ class DateChoices:
 @dataclass(frozen=True, slots=True)
 class LocalReference:
     now: datetime
-    zone: ZoneInfo
+    zone: tzinfo
+
+
+@dataclass(frozen=True, slots=True)
+class TimestampChoices:
+    candidates: tuple[Candidate, ...]
+    elapsed: bool = False
+    next_occurrence: datetime | None = None
 
 
 def _recurring_dates(day: date, spacing: int) -> DateChoices:
@@ -118,10 +124,11 @@ def _date_choices(text: str, today: date) -> DateChoices | None:
     return None
 
 
-def _combine(dates: DateChoices, clocks: tuple[time, ...], reference: LocalReference) -> tuple[Candidate, ...]:
+def _combine(dates: DateChoices, clocks: tuple[time, ...], reference: LocalReference) -> TimestampChoices:
     if not clocks:
-        return dates.days[:CHOICE_COUNT if dates.recurring else MAX_CHOICES]
+        return TimestampChoices(dates.days[:CHOICE_COUNT if dates.recurring else MAX_CHOICES])
     results: set[datetime] = set()
+    next_occurrence = None
     now_utc = reference.now.astimezone(UTC)
     for clock in clocks:
         days = 0
@@ -130,16 +137,18 @@ def _combine(dates: DateChoices, clocks: tuple[time, ...], reference: LocalRefer
             if dates.recurring:
                 instants = tuple(value for value in instants if value > now_utc)
             if instants:
+                if dates.recurring and len(clocks) == 1 and days == 0 and len(instants) == 1:
+                    next_occurrence = instants[0]
                 results.update(instants)
                 days += 1
                 if dates.recurring and days == CHOICE_COUNT:
                     break
     if not results:
         raise TimestampInputError("That time does not occur on that date in this time zone. Choose another time.")
-    return tuple(sorted(results)[:MAX_CHOICES])
+    return TimestampChoices(tuple(sorted(results)[:MAX_CHOICES]), next_occurrence=next_occurrence)
 
 
-def _date_and_time(day_text: str, clock_text: str, reference: LocalReference) -> tuple[Candidate, ...]:
+def _date_and_time(day_text: str, clock_text: str, reference: LocalReference) -> TimestampChoices:
     clocks = parse_clock(clock_text)
     dates = _date_choices(day_text, reference.now.date())
     if dates and clocks:
@@ -147,11 +156,11 @@ def _date_and_time(day_text: str, clock_text: str, reference: LocalReference) ->
     raise TimestampInputError("Enter a date and time such as `Thursday at 19:00` or `19:00 in 2 days`.")
 
 
-def _resolve(text: str, reference: LocalReference) -> tuple[Candidate, ...]:
+def _resolve(text: str, reference: LocalReference) -> TimestampChoices:
     now = reference.now
     text = normalize_timestamp_text(text).removeprefix("at ")
     if text == "now":
-        return (now.astimezone(UTC),)
+        return TimestampChoices((now.astimezone(UTC),), elapsed=True)
     if clock := parse_clock(text):
         return _combine(_recurring_dates(now.date(), 1), clock, reference)
     if " at " in text:
@@ -168,8 +177,9 @@ def _resolve(text: str, reference: LocalReference) -> tuple[Candidate, ...]:
             if not instants:
                 raise TimestampInputError("That local time does not occur on the target date. Include a clock time.")
         else:
-            instants = (now.astimezone(UTC),)
-        return tuple(value + timedelta(seconds=duration.seconds) for value in instants)
+            instant = now.astimezone(UTC) + timedelta(seconds=duration.seconds)
+            return TimestampChoices((instant,), elapsed=True)
+        return TimestampChoices(tuple(value + timedelta(seconds=duration.seconds) for value in instants))
     if (leading := _LEADING_CLOCK.fullmatch(text)) and (dates := _date_choices(leading[2], now.date())) is not None:
         return _combine(dates, parse_clock(leading[1]), reference)
     if dates := _date_choices(text.removeprefix("on "), now.date()):
@@ -179,11 +189,15 @@ def _resolve(text: str, reference: LocalReference) -> tuple[Candidate, ...]:
     raise TimestampInputError("Try `in two hours`, `Thursday at 19:00`, or `19:00 in 2 days`.")
 
 
-def resolve_timestamp(text: str, anchor: datetime, zone: ZoneInfo) -> tuple[Candidate, ...]:
+def resolve_timestamp_choices(text: str, anchor: datetime, zone: tzinfo) -> TimestampChoices:
     try:
         return _resolve(text, LocalReference(anchor.astimezone(zone), zone))
     except (ValueError, OverflowError) as error:
         raise TimestampInputError("That date is out of range. Choose a closer date.") from error
+
+
+def resolve_timestamp(text: str, anchor: datetime, zone: tzinfo) -> tuple[Candidate, ...]:
+    return resolve_timestamp_choices(text, anchor, zone).candidates
 
 
 def autocomplete_expressions(text: str) -> tuple[str, ...]:

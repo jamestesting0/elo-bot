@@ -3,10 +3,14 @@ from copy import deepcopy
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
+from types import SimpleNamespace
 from beanie.odm.settings.document import DocumentSettings
+from pymongo.errors import OperationFailure
+from pymongo.read_concern import ReadConcern
 
 from elo_bot.extensions.season import SeasonCommands
-from elo_bot.config.emojis import SUCCESS_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
+from elo_bot.core.finals import FinalError
 from elo_bot.db import Player, Season
 
 
@@ -81,13 +85,17 @@ class TestSeasonResetRatings(unittest.IsolatedAsyncioTestCase):
         archives = []
         events = []
 
-        async def write(query, update, **_kwargs):
+        async def write(query, update, **kwargs):
+            self.assertIs(kwargs["session"], session)
             row = rows[query["_id"]]
             row.update(deepcopy(update["$set"]))
             events.append("player")
             return deepcopy(row)
 
-        async def insert_season(document):
+        session = object()
+
+        async def insert_season(document, **kwargs):
+            self.assertIs(kwargs["session"], session)
             archives.append(document)
             events.append("archive")
             return document
@@ -99,17 +107,26 @@ class TestSeasonResetRatings(unittest.IsolatedAsyncioTestCase):
         season_query = MagicMock()
         season_query.sort.return_value.first_or_none = AsyncMock(return_value=None)
         collection = MagicMock(find_one_and_update=AsyncMock(side_effect=write))
-        ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock(side_effect=send))
+        ctx = MagicMock(spec=ipy.SlashContext, id=123, defer=AsyncMock(), send=AsyncMock(side_effect=send))
         cog = SeasonCommands(MagicMock(ext={}, get_ext=MagicMock(return_value=None)))
+
+        async def transaction(action):
+            return await action(session)
 
         # When: the actual command persists the reset and archives the completed season.
         with (
-            patch.object(Player, "find_all", return_value=player_query),
+            patch("elo_bot.extensions.season.transaction", new=transaction),
+            patch.object(Player, "find_all", return_value=player_query) as find_players,
             patch.object(Player, "get_pymongo_collection", return_value=collection),
-            patch.object(Season, "find_all", return_value=season_query),
+            patch.object(Season, "find_all", return_value=season_query) as find_seasons,
+            patch.object(Season, "get", new=AsyncMock(return_value=None)) as get_archive,
             patch.object(Season, "insert", new=insert_season),
         ):
             await cog.season_reset.callback.func(cog, ctx, start_date="1", end_date="2")
+
+        self.assertIs(get_archive.await_args.kwargs["session"], session)
+        find_players.assert_called_once_with(session=session)
+        find_seasons.assert_called_once_with(session=session)
 
         # Then: committed ratings obey the ceiling without rewriting peaks or historical ratings.
         for index, (elo, peak, expected) in enumerate(cases):
@@ -124,3 +141,49 @@ class TestSeasonResetRatings(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events[-2:], ["archive", "success"])
         ctx.send.assert_awaited_once()
         self.assertTrue(ctx.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
+
+
+class TestSeasonResetFeedback(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.leaderboard = SimpleNamespace(refresh_cache=AsyncMock())
+        self.cog = SeasonCommands(MagicMock(ext={}, get_ext=MagicMock(return_value=self.leaderboard)))
+        self.ctx = MagicMock(spec=ipy.SlashContext, id=123, defer=AsyncMock(), send=AsyncMock())
+
+    async def invoke(self):
+        await self.cog.season_reset.callback.func(self.cog, self.ctx, start_date="1", end_date="2")
+
+    async def test_standalone_mongo_is_refused_without_any_rating_write(self):
+        with (
+            patch("elo_bot.extensions.season.transaction",
+                  new=AsyncMock(side_effect=FinalError("Transactions required"))),
+            patch.object(Player, "find_all") as players,
+        ):
+            await self.invoke()
+
+        players.assert_not_called()
+        self.leaderboard.refresh_cache.assert_not_awaited()
+        self.assertTrue(self.ctx.send.await_args.args[0].startswith(str(ERROR_EMOJI)))
+        self.assertIn("No ratings were reset", self.ctx.send.await_args.args[0])
+
+    async def test_exhausted_commit_retries_require_majority_receipt(self):
+        failure = OperationFailure("commit unknown", details={"errorLabels": ["UnknownTransactionCommitResult"]})
+        for archive in (None, {"season_number": 1}):
+            with self.subTest(archived=archive is not None):
+                self.ctx.send.reset_mock()
+                self.leaderboard.refresh_cache.reset_mock()
+                find_one = AsyncMock(return_value=archive)
+                collection = MagicMock()
+                collection.with_options.return_value.find_one = find_one
+                with (
+                    patch("elo_bot.extensions.season.transaction", new=AsyncMock(side_effect=failure)),
+                    patch.object(Season, "get_pymongo_collection", return_value=collection),
+                ):
+                    await self.invoke()
+                collection.with_options.assert_called_once_with(read_concern=ReadConcern("majority"))
+                find_one.assert_awaited_once()
+                if archive is None:
+                    self.leaderboard.refresh_cache.assert_not_awaited()
+                    self.assertIn("Check the latest season archive", self.ctx.send.await_args.args[0])
+                else:
+                    self.leaderboard.refresh_cache.assert_awaited_once()
+                    self.assertIn("season 1 is recorded", self.ctx.send.await_args.args[0])

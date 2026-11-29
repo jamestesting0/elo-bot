@@ -16,7 +16,7 @@ from elo_bot.features.finals.labels import final_member_names
 from elo_bot.extensions.final.checks import final_action
 from elo_bot.extensions.final.groups import final, match_group
 from elo_bot.features.finals import lifecycle
-from elo_bot.features.finals.matches import require_current_match
+from elo_bot.features.finals.matches import end_match_announcement, require_current_match
 from elo_bot.features.finals.result_drafts import (
     ResultDraftExpired,
     create_result_draft,
@@ -197,6 +197,8 @@ class Results:
         except (FinalError, PyMongoError) as error:
             edition.repair_pending = True
             pending = [str(error)]
+        if not await end_match_announcement(self.bot, result.source_match_id):
+            pending.append("Match announcement update is pending.")
         guild = await member_guild(ctx)
         names = await final_member_names(edition, guild, result.snapshot.contestants)
         await ctx.edit_origin(content=result_receipt(edition, result, names, pending=bool(pending),

@@ -43,7 +43,9 @@ The score is `100 * matched detected defenses / max(detected defenses in either 
 to one decimal. It is not a probability that the bases are identical. Missing/extra defenses
 reduce the score; hall-only changes do not. A score requires at least 20 matches across four
 classes, sufficient spatial coverage in both images, two-dimensional support, low residuals
-and an unambiguous alignment. Lowering the search threshold cannot bypass those checks.
+and an unambiguous alignment. Lowering the threshold cannot turn an unverified fit into a
+verified score. Ranked search can show an explicitly labeled estimate from an ambiguous or
+insufficient fit. Estimates share the ranked list but do not certify an alignment.
 No reliable match is distinct from failed extraction. Undetected details cannot be compared.
 
 The defaults in the verified manifest are **proposed, uncalibrated settings**: tolerance 0.35
@@ -257,7 +259,9 @@ Controlled removal supplements those natural cases. The checker reports each mis
 Settings are frozen by verified manifest digest before either split runs. Tune only using
 calibration data, then freeze a new matcher revision before inspecting held-out results.
 Every designated usable query must rank a correct candidate first at 80%, and no negative pair
-may pass 80%. Reports separate strict/fuzzy precision and recall, abstentions, missed positives,
+may pass 80%, in both the verified matcher and live ranking modes. The latter includes estimates
+as Discord does, counts them separately, and uses fixture IDs as the deterministic tie-breaker
+in place of database IDs. Reports separate strict/fuzzy precision and recall, abstentions, missed positives,
 accepted negatives, rankings, hall availability, counts, residuals, proposal truncation and batch
 timings. An offline comparison uses the old scorer on the same hall-present detections and reports
 ranking losses; it does not recreate the old extraction pipeline. This is a regression gate,

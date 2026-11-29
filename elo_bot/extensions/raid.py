@@ -6,6 +6,7 @@ from elo_bot.discord.embeds import embed_color, footer_image
 from elo_bot.config.ids import GUILD_IDS, LVL1_ROLES, RAID_CHANNEL
 from elo_bot.core.raid_weekend import is_raid_weekend
 from elo_bot.discord.mentions import mention_user
+from elo_bot.features.raid import RAID_POST_COMMAND, RAID_POST_FOOTER, raid_post_interaction
 
 
 class RaidCommands(ipy.Extension):
@@ -16,7 +17,7 @@ class RaidCommands(ipy.Extension):
     def coc_client(self) -> coc.Client:
         return self.bot.coc_client
 
-    @ipy.slash_command(name="open-raid-post", description="Create a post to advertise your clan")
+    @ipy.slash_command(name=RAID_POST_COMMAND, description="Create a post to advertise your clan")
     @ipy.slash_option(
         name="clan_tag",
         description="The tag of the clan you want to advertise",
@@ -109,7 +110,7 @@ class RaidCommands(ipy.Extension):
         if extra_info:
             embed.add_field(name="**Extra Information**", value=f"{extra_info}")
         embed.set_author(name=ctx.author.username, icon_url=ctx.author.avatar.url)
-        embed.set_footer(text="Report any scammers via support tickets.", icon_url=footer_image())
+        embed.set_footer(text=RAID_POST_FOOTER, icon_url=footer_image())
         if clan.badge:
             embed.set_thumbnail(url=clan.badge.url)
 
@@ -131,12 +132,13 @@ class RaidCommands(ipy.Extension):
             return
 
         message = ctx.target
-        if not message.interaction or int(message.interaction.bot.user.id) != int(self.bot.user.id):
+        interaction = raid_post_interaction(message, self.bot.user.id)
+        if interaction is None:
             await ctx.send(f"{ERROR_EMOJI} This is not a raid post.", ephemeral=True)
 
             return
 
-        if str(message.interaction.user.id) != str(ctx.author.id):
+        if interaction.user is None or interaction.user.id != ctx.author.id:
             await ctx.respond("You are not the author of this post.", ephemeral=True)
 
             return
@@ -158,7 +160,7 @@ class RaidCommands(ipy.Extension):
         if message.author.has_any_role(LVL1_ROLES):
             return
 
-        if message.interaction and int(message.interaction.bot.user.id) == int(self.bot.user.id):
+        if raid_post_interaction(message, self.bot.user.id) is not None:
             return
 
         await message.delete()

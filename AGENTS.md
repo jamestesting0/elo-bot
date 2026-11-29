@@ -48,6 +48,7 @@ temp/                    # Disposable command/download scratch space
 | UI and copy conventions | [docs/bot-ui.md](docs/bot-ui.md), [docs/copy-style.md](docs/copy-style.md) | Embeds, emojis, pagination, controls and concise messages |
 | Base finder operation | [docs/base-fingerprints.md](docs/base-fingerprints.md) | Search, matching, installation, regeneration and validation |
 | CI contract | `.github/workflows/python-tests.yml` | Python 3.12.10, ruff, import-linter, unit and integration tests |
+| Test speed | [docs/fast-tests.md](docs/fast-tests.md) | Fake clocks, shared fixtures, order independence, parallel runner |
 
 ## CONVENTIONS
 
@@ -110,6 +111,7 @@ The stored-base reservation lifecycle rules live in
 ```bash
 python -m pip install -r requirements-dev.txt
 python -m unittest discover -v tests
+python -m tests._parallel                    # same suite across all CPUs (CI)
 ruff check .
 lint-imports
 python scripts/commands_index.py --check     # docs/commands.md is current

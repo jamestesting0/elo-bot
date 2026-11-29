@@ -16,7 +16,7 @@ JOB_ID = "0123456789abcdef0123456789abcdef"
 RETRY_JOB_ID = "abcdef0123456789abcdef0123456789"
 REQUESTER_ID = "123456789012345678"
 BASE_LINK = "https://link.clashofclans.com/en?action=OpenLayout&id=TH5%3ACC%3A0%3AAAAA"
-BASE_RENEW_CALLBACK = BaseCommands.base_renew.callback
+BASE_RENEW_CALLBACK = getattr(BaseCommands.base_renew.callback, "func", BaseCommands.base_renew.callback)
 type JSONValue = None | bool | int | float | str | list[JSONValue] | dict[str, JSONValue]
 type JobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 

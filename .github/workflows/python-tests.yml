@@ -38,8 +38,9 @@ jobs:
       - name: Check import layers
         run: uvx --from import-linter==2.16 lint-imports
 
+      # Same modules and outcome as `python -m unittest discover tests`, one worker per CPU.
       - name: Run unit tests
-        run: python -m unittest discover tests
+        run: python -m tests._parallel --durations 10
 
   integration:
     name: Integration tests
@@ -70,6 +71,7 @@ jobs:
             rs.initiate({_id: "rs0", members: [{_id: 0, host: "127.0.0.1:27017"}]});
             while (!db.hello().isWritablePrimary) sleep(500);'
 
+      # Serial: failpoints (configureFailPoint) are server-wide and would hit tests running in parallel.
       - name: Run integration tests
         run: python -m unittest discover -s tests/integration
 

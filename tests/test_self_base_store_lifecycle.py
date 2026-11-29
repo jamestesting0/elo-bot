@@ -26,6 +26,7 @@ from tests._stored_start_fixture import (
     BASE_LINKS, DISTRICTS, FIRST_CLAN_TAG, PLAYER_ID, SECOND_CLAN_TAG, TOKEN,
     StoredStartFixture, terminal_job,
 )
+from tests._edit_clock import FakeEditClock
 from tests._patch_sites import patch_sites
 import elo_bot.features.matches.resources as resources_module
 import elo_bot.features.base_store.match_adapters as match_adapters_module
@@ -263,6 +264,7 @@ class TestSelfBaseStoreLifecycle(StoredStartFixture):
         preparation.assert_not_awaited()
 
     async def test_unsuccessful_store_outcomes_preserve_slot_with_undo(self) -> None:
+        FakeEditClock(self)
         outcomes = [
             terminal_job("store_bases", "failed"),
             terminal_job("store_bases", "cancelled"),

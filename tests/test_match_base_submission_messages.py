@@ -10,6 +10,7 @@ from pymongo.errors import PyMongoError
 from elo_bot.extensions.match import MatchCommands
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from elo_bot.db import BaseStore, Match, Participant
+from tests._edit_clock import FakeEditClock
 from tests._patch_sites import patch_sites
 
 BASE_LINK = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3ASUBMITTED"
@@ -17,6 +18,7 @@ BASE_LINK = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1
 
 class TestMatchBaseSubmissionMessages(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
+        FakeEditClock(self)
         settings = patch.object(
             Match, "_document_settings", DocumentSettings(name="matches", use_state_management=True),
         )

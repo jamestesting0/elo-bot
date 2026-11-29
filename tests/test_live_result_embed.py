@@ -11,12 +11,14 @@ from elo_bot.features.results.operations import ResultOperationConflict
 from elo_bot.db import Match, Participant
 from elo_bot.db.result_models import MatchResultOperation
 from tests._result_retry_store import apply_operations, matches
+from tests._edit_clock import FakeEditClock
 from tests._patch_sites import patch_sites
 import elo_bot.extensions.match as match_module
 
 
 class TestLiveResultEmbed(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
+        FakeEditClock(self)
         self.match = Match.model_construct(
             id=PydanticObjectId(), token="LIVE", thread="321", msg="42", is_war=False,
             participants=[Participant(user_id="111"), Participant(user_id="222")],

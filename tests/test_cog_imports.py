@@ -39,14 +39,23 @@ class TestCogImports(unittest.TestCase):
                 name.split(".")[0] in {"cogs", "common", "elo_bot"}
                 for name in sys.modules
             )
-            for name in sys.argv[1:]:
-                child = os.fork()
-                if child == 0:
-                    importlib.import_module(name)
-                    os._exit(0)
-                _, status = os.waitpid(child, 0)
+            # Each fork imports one module from the same clean state; forks run concurrently.
+            running, failed = {}, []
+            names = sys.argv[1:]
+            while names or running:
+                while names and len(running) < (os.cpu_count() or 1):
+                    name = names.pop()
+                    child = os.fork()
+                    if child == 0:
+                        importlib.import_module(name)
+                        os._exit(0)
+                    running[child] = name
+                child, status = os.wait()
+                name = running.pop(child)
                 if status:
-                    raise SystemExit(f"Fresh import failed: {name} ({status})")
+                    failed.append(f"{name} ({status})")
+            if failed:
+                raise SystemExit(f"Fresh import failed: {', '.join(sorted(failed))}")
         """)
         result = subprocess.run(
             [sys.executable, "-c", script, *modules],

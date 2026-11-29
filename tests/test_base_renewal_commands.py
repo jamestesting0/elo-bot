@@ -10,7 +10,7 @@ from elo_bot.discord.embeds import embed_color
 from tests._patch_sites import patch_sites
 
 
-BASE_RENEW_MODAL_CALLBACK = BaseCommands.base_renew_modal.callback
+BASE_RENEW_MODAL_CALLBACK = getattr(BaseCommands.base_renew_modal.callback, "func", BaseCommands.base_renew_modal.callback)
 
 
 class TestBaseRenewalCommands(unittest.IsolatedAsyncioTestCase):

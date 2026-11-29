@@ -11,7 +11,7 @@ from elo_bot.extensions.base import BaseCommands
 from elo_bot.config.emojis import SUCCESS_EMOJI
 from tests._patch_sites import patch_sites
 
-BASE_SET_LINK_CALLBACK = BaseCommands.base_set_link.callback
+BASE_SET_LINK_CALLBACK = getattr(BaseCommands.base_set_link.callback, "func", BaseCommands.base_set_link.callback)
 
 
 class TestBaseCommands(unittest.IsolatedAsyncioTestCase):

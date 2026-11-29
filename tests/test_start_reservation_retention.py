@@ -11,6 +11,7 @@ from elo_bot.features.hosting.war import war_start
 from elo_bot.config.ids import MATCH_CHANNEL
 from elo_bot.db import BaseStore
 from tests import _match_publication_fixture as publication_tests
+from tests._edit_clock import FakeEditClock
 from tests._patch_sites import patch_sites
 import elo_bot.features.base_store.match_adapters as match_adapters_module
 import elo_bot.extensions.match.lifecycle as match_lifecycle_module
@@ -18,6 +19,7 @@ import elo_bot.extensions.match.lifecycle as match_lifecycle_module
 
 class TestStartReservationRetention(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
+        FakeEditClock(self)
         self.case = publication_tests.MatchPublicationState(self)
         self.case.setUp()
         self.messages = {}

@@ -15,7 +15,7 @@ BOT_USER_ID = "1212767017917218876"
 BASE_LINK = "https://link.clashofclans.com/en?action=OpenLayout&id=TH5%3ACC%3A0%3AAAAA"
 IMAGE_URL = "https://example.com/capital-peak.png"
 NOW = 2_000_000_000.25
-BASE_EXPIRATION_WARNING_CALLBACK = BaseCommands.base_expiration_warning.callback
+BASE_EXPIRATION_WARNING_CALLBACK = getattr(BaseCommands.base_expiration_warning.callback, "func", BaseCommands.base_expiration_warning.callback)
 type JSONValue = None | bool | int | float | str | list[JSONValue] | dict[str, JSONValue]
 type JobStatus = Literal["succeeded", "failed"]
 

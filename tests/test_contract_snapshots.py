@@ -30,12 +30,22 @@ def first_difference(expected, actual, path="$"):
 
 
 class TestContractSnapshots(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        # Both snapshots import the whole bot in a fresh interpreter; collect them concurrently.
+        cls.collectors = {
+            kind: subprocess.Popen([sys.executable, "-m", "tests._contract_snapshots", kind], cwd=REPO,
+                                   env=snapshot_env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            for kind in SNAPSHOTS
+        }
+        for collector in cls.collectors.values():
+            cls.addClassCleanup(collector.kill)
+
     def assert_matches_snapshot(self, kind: str) -> None:
-        result = subprocess.run([sys.executable, "-m", "tests._contract_snapshots", kind], cwd=REPO, env=snapshot_env(),
-                                capture_output=True, text=True, timeout=300)
-        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+        stdout, stderr = self.collectors[kind].communicate(timeout=300)
+        self.assertEqual(self.collectors[kind].returncode, 0, stderr[-2000:])
         expected = json.loads((SNAPSHOT_DIR / SNAPSHOTS[kind]).read_text())
-        actual = json.loads(result.stdout)
+        actual = json.loads(stdout)
         self.assertTrue(expected == actual, f"{kind} changed at {first_difference(expected, actual)}; if intended, run "
                                             "`python -m tests._contract_snapshots --update` and review the diff")
 

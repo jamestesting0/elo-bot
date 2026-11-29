@@ -29,7 +29,14 @@ class TestFinalConfirmations(FinalUICase):
         await source.set({"thread": "777", "participants.0.base_store": store.model_dump(),
                           "participants.0.opponent_bases_stored": True})
         await bind_thread(self.final, source, "777")
-        thread = MagicMock(id=777, delete=AsyncMock(), edit=AsyncMock())
+        thread = MagicMock(spec=ipy.GuildPrivateThread, id=777, owner_id=self.bot.user.id,
+                           parent_id=self.final.channel_id, archived=False, locked=False, delete=AsyncMock())
+
+        async def lock_thread(*, archived, locked):
+            thread.archived, thread.locked = archived, locked
+            return thread
+
+        thread.edit = AsyncMock(side_effect=lock_thread)
         fetch_public = self.bot.fetch_channel.side_effect
 
         async def channel(channel_id, *, force=False):

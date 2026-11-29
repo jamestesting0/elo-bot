@@ -24,7 +24,9 @@ class TestFinalGateJourney(FinalUICase):
         dm = MagicMock(spec=ipy.DM, id=78, send=self.channel.send, fetch_message=self.channel.fetch_message,
                        fetch_messages=self.channel.fetch_messages)
         self.bot.cache.fetch_dm_channel = AsyncMock(return_value=dm)
-        self.bot.fetch_channel.side_effect = lambda channel_id, **_: dm if channel_id == dm.id else self.channel
+        self.match_threads = {}
+        self.bot.fetch_channel.side_effect = lambda channel_id, **_: (
+            dm if channel_id == dm.id else self.match_threads.get(int(channel_id), self.channel))
         for user in range(1, 9):
             await self.cog.final_player_add.callback.func(self.cog, self.context(),
                 player=MagicMock(id=user), nickname=f"Player {user}")
@@ -113,6 +115,17 @@ class TestFinalGateJourney(FinalUICase):
             source = await Match.find_one({"token": token})
             next_thread += 1
             await source.set({"thread": str(next_thread)})
+            thread = MagicMock(spec=ipy.GuildPrivateThread, id=next_thread, owner_id=bot.user.id,
+                               parent_id=source.routing_channel_id, archived=False, locked=False)
+            for name in ("guild", "send", "fetch_message", "fetch_messages"):
+                setattr(thread, name, getattr(self.channel, name))
+
+            async def archive(*, archived, locked):
+                thread.archived, thread.locked = archived, locked
+                return thread
+
+            thread.edit = AsyncMock(side_effect=archive)
+            self.match_threads[next_thread] = thread
             return source.thread
 
         with patch("elo_bot.extensions.final.rounds.lifecycle_module.confirm_match", new=AsyncMock(side_effect=create_thread)):

@@ -321,8 +321,9 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   by their current Elo. A pairing whose round started keeps its thread: it is renamed, its opening message mentions
   the replacement, they join it (pinged once) and the leaving player is removed. Bets on the old pairing are refunded
   and a new market opens. Stored bases must be undone first. Started matches use `/final match forfeit`.
-- Ending or cancelling a Final archives and locks its match threads; the reply states when they are deleted,
-  7 days later, by the recovery task. `/thread delete` removes one sooner once the Final is no longer running.
+- Ending or cancelling a Final archives and locks its match threads. If Discord cannot confirm the archive,
+  the reply reports it as pending and the recovery task retries it. Threads are due for deletion 7 days after
+  closing the Final. `/thread delete` removes one sooner once the Final is no longer running.
 - Bets show `**Won:** `x/y` → `%`` and `**Profit:** +1,250 🪙 · `+41.67%``, counting settled bets only: per Final
   on the Final profile, overall on `/tokens balance` (Available, Debt when owed, Bets, Open Bets while in play) and
   on the Betting leaderboard (ranked by profit). `/tokens history` labels are inline code (`` `Bet switched` ``).

@@ -37,6 +37,69 @@ class TestLiveBaseCleanup(unittest.IsolatedAsyncioTestCase):
             await repository.clear_expired_base_store_reservations([await self.f.find({})], bot=self.f.bot)
         self.assert_only_older_slot_released()
 
+    async def test_expiry_edit_failure_recovers_retained_undo_from_fresh_match(self):
+        initial_edit = self.message.edit.side_effect
+
+        async def edit(**kwargs):
+            if self.message.edit.await_count == 2:
+                raise ipy.errors.HTTPException(MagicMock(status=503, reason="Unavailable"))
+            return await initial_edit(**kwargs)
+
+        self.message.edit.side_effect = edit
+        async def matches():
+            return [await self.f.find({})]
+        with (
+            patch.object(repository, "latest_completed_raid_weekend_end_timestamp", return_value=1000),
+            patch.object(Match, "find", return_value=MagicMock(to_list=AsyncMock(side_effect=matches))),
+        ):
+            with self.assertLogs(level="ERROR"):
+                await repository.fetch_reconciled_base_store_matches(bot=self.f.bot)
+            self.assertIsNone(self.f.document["participants"][0]["base_store"])
+            self.assertIn(str(self.message.id), self.f.document["base_store_retirements"])
+            self.assertEqual(self.message.embeds[0].title, "**Releasing Base Storage**")
+            self.assertEqual(self.message.components, [])
+            await repository.fetch_reconciled_base_store_matches(bot=self.f.bot)
+
+        self.assert_only_older_slot_released()
+        self.assertFalse(self.f.document["base_store_retirements"])
+
+    async def test_stale_expiry_edit_does_not_replace_newer_reservation_controls(self):
+        initial_edit = self.message.edit.side_effect
+        async def edit(**kwargs):
+            if self.message.edit.await_count == 2:
+                raise ipy.errors.HTTPException(MagicMock(status=503, reason="Unavailable"))
+            return await initial_edit(**kwargs)
+
+        self.message.edit.side_effect = edit
+        with patch.object(repository, "latest_completed_raid_weekend_end_timestamp", return_value=1000):
+            with self.assertLogs(level="ERROR"):
+                await repository.clear_expired_base_store_reservations([await self.f.find({})], bot=self.f.bot)
+            self.f.document["participants"][1]["base_store"]["reservation_id"] = "replacement"
+            await repository.clear_expired_base_store_reservations([await self.f.find({})], bot=self.f.bot)
+
+        self.assertEqual(self.message.edit.await_count, 2)
+        self.assertEqual(self.f.document["participants"][1]["base_store"]["reservation_id"], "replacement")
+        self.assertFalse(self.f.document["base_store_retirements"])
+
+    async def test_refused_expiry_edit_is_not_retried(self):
+        initial_edit = self.message.edit.side_effect
+
+        async def edit(**kwargs):
+            if self.message.edit.await_count == 2:
+                raise ipy.errors.Forbidden(MagicMock(status=403, reason="Forbidden"))
+            return await initial_edit(**kwargs)
+
+        self.message.edit.side_effect = edit
+        with patch.object(repository, "latest_completed_raid_weekend_end_timestamp", return_value=1000):
+            with self.assertLogs(level="ERROR"):
+                await repository.clear_expired_base_store_reservations([await self.f.find({})], bot=self.f.bot)
+            await repository.clear_expired_base_store_reservations([await self.f.find({})], bot=self.f.bot)
+
+        self.assertEqual(self.message.edit.await_count, 2)
+        self.assertIsNone(self.f.document["participants"][0]["base_store"])
+        self.assertIsNotNone(self.f.document["participants"][1]["base_store"])
+        self.assertFalse(self.f.document["base_store_retirements"])
+
     async def test_weekend_task_keeps_newer_slot_and_shared_recovery_control(self):
         self.f.channel.guild.fetch_member.side_effect = None
         self.f.channel.guild.fetch_member.return_value = None

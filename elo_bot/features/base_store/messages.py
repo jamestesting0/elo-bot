@@ -27,6 +27,8 @@ class StoredBaseMessageRetirement:
 async def retire_stored_base_message(
         bot: ipy.Client | None,
         request: StoredBaseMessageRetirement,
+        *,
+        require_confirmation: bool = False,
 ) -> None:
     if bot is None or not request.thread_id or request.message_id is None:
         return
@@ -74,6 +76,8 @@ async def retire_stored_base_message(
         payload = embed_edit_payload(embeds[0])
         payloads = payload if isinstance(payload, list) else [payload]
         payloads.extend(embeds[1:])
-        await edit_channel_message(message, embeds=payloads, components=components)
+        await edit_channel_message(
+            message, embeds=payloads, components=components, require_confirmation=require_confirmation,
+        )
     except ipy.errors.NotFound:
         return

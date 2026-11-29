@@ -162,12 +162,14 @@ an `unsupported_pipeline` error. They keep their IDs and membership.
 After deployment is separately authorized:
 
 1. Install the compatible reader/runtime and run the model check. Confirm the quality gate below.
-2. Existing valid fingerprints remain searchable; forced backfill is unnecessary. For explicit
-   regeneration, use `/base extract` or `/base extract_all batch_size:1`. Use a larger requested batch only after CUDA
-   validation. The command uses `/base add` staff checks and preflights before creating work.
-3. Repeat the command while active to retrieve status. It resumes the existing run. After a
-   completed run, another invocation creates fresh regeneration work and reports the previous
-   run's final counts. Private and expired bases are included in regeneration.
+2. Existing valid fingerprints remain searchable. Use `/base extract` to refresh an individual
+   base, including a private base you are allowed to manage. Use `/base extract_all batch_size:1`
+   to backfill non-private bases that have no saved fingerprint. Existing fingerprints and private
+   bases are skipped even if the base is expired; expiration itself does not exclude a base. Use a
+   larger batch only after CUDA validation. The command uses `/base add` staff checks and
+   preflights before creating work.
+3. Repeat the command while active to retrieve the existing run. After completion, another
+   invocation reports the previous run's final counts and starts a fresh backfill of eligible bases.
 4. Inspect succeeded, failed, superseded and deleted counts. Replace unavailable screenshots,
    correct setup failures, then run regeneration again. An error is not a successful extraction.
 
@@ -178,7 +180,8 @@ status. `/base info` includes the latest pending/running/ready/failed state.
 
 Enrollment uses an ObjectId cutoff at the start of the run's UTC second and a saved keyset
 cursor. Bases created in that second or later use automatic ingestion. A partial unique index
-prevents duplicate enrollment; another permits only one active run per deployment. Startup
+prevents duplicate enrollment; another permits only one active run per database. Main and beta
+use separate databases. Startup
 explicitly installs the new indexes despite the existing Beanie `skip_indexes=True` setting.
 Backups already enumerate all non-system collections, including the two new job collections.
 

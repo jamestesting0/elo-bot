@@ -11,6 +11,7 @@ from elo_bot.features.finals.persistence import FINAL_DOCUMENT_MODELS, register_
 from elo_bot.features.finals import persistence
 from elo_bot.db import BaseLayout, Clan, EloFinal, Helper, Match, Player, PlayerSeasonData, RecordedMatch, Season
 from elo_bot.db.sequential_models import HelperSequentialRun
+from elo_bot.db.thread_cleanup_models import DeletedThreadCleanup
 
 
 class FinalMongoCase(unittest.IsolatedAsyncioTestCase):
@@ -26,7 +27,7 @@ class FinalMongoCase(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.cleanup_database)
         await init_beanie(database=self.database, document_models=[
             Match, Player, Season, EloFinal, BaseLayout, RecordedMatch, Helper, Clan, HelperSequentialRun,
-            *FINAL_DOCUMENT_MODELS,
+            DeletedThreadCleanup, *FINAL_DOCUMENT_MODELS,
         ], skip_indexes=True)
         await register_final_indexes()
         self.enterContext(patch.object(persistence, "_TRANSACTIONS_SUPPORTED", False))

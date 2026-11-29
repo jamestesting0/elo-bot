@@ -78,10 +78,10 @@ class TestFinalConfirmations(FinalUICase):
             await Match.get_pymongo_collection().update_one({"_id": match.id}, {"$set": {
                 "participants.0.base_store": None, "participants.0.opponent_bases_stored": False}})
 
-        with patch("elo_bot.extensions.thread.clear_match_base_stores", new=AsyncMock(side_effect=release)), patch(
-                "elo_bot.extensions.thread.close_runs_for_thread", new=AsyncMock()), patch(
-                "elo_bot.extensions.thread.free_match_clans", new=AsyncMock()), patch(
-                "elo_bot.extensions.thread.remove_helper_task", new=AsyncMock()):
+        with patch("elo_bot.features.matches.thread_cleanup.clear_match_base_stores", new=AsyncMock(side_effect=release)), patch(
+                "elo_bot.features.matches.thread_cleanup.close_runs_for_thread", new=AsyncMock(return_value=True)), patch(
+                "elo_bot.features.matches.thread_cleanup.free_clan", new=AsyncMock()), patch(
+                "elo_bot.features.matches.thread_cleanup.remove_helper_task", new=AsyncMock()):
             await listener.on_thread_delete.callback(listener, ipy.events.ThreadDelete(thread=thread))
         self.assertIsNone(await Match.get(source.id))
         self.bot.fetch_channel.side_effect = fetch_public

@@ -16,7 +16,7 @@ from elo_bot.features.base_store.slots import (
 )
 from elo_bot.features.embeds.clan_availability import clan_availability_entry, set_clan_availability_entries
 from elo_bot.features.finals.labels import match_player_links
-from elo_bot.features.matches.resources import free_clan
+from elo_bot.features.matches.resources import free_clan, has_unresolved_thread_job
 from elo_bot.features.matches.timing import awaiting_scheduled_start
 
 
@@ -65,7 +65,7 @@ class MatchDashboardTasks:
                 if thread_id_match:
                     thread_id = thread_id_match.group(1)
                     thread = await self.bot.fetch_channel(thread_id)
-                    if not thread:
+                    if not thread and not await has_unresolved_thread_job(thread_id, clan_tag):
                         await free_clan(clan_tag, expected_thread=thread_id)
                         clan = await Clan.find_one(Clan.tag == clan_tag)
                         status = format_clan_availability_status(clan, slot_owners)

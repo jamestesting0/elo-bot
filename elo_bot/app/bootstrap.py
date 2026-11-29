@@ -46,6 +46,7 @@ from elo_bot.db.final_invitation_models import FinalInvitation
 from elo_bot.db.final_models import FinalMatchResult, FinalPlayerProfile, FinalPrediction
 from elo_bot.db.fingerprint_models import BASE_FINGERPRINT_INDEXES, EXTRACTION_RUN_INDEXES, FINGERPRINT_TASK_INDEXES
 from elo_bot.db.sequential_models import SEQUENTIAL_RUN_INDEXES, HelperSequentialRun
+from elo_bot.db.thread_cleanup_models import DeletedThreadCleanup
 from elo_bot.db.timestamp_models import (
     TIMESTAMP_DRAFT_INDEXES, TIMESTAMP_POST_INDEXES, TimestampDraft, TimestampPost, TimestampPreference,
 )
@@ -125,6 +126,7 @@ async def main():
             FinalBettingMarket,
             FinalBet,
             HelperSequentialRun,
+            DeletedThreadCleanup,
             TimestampPreference,
             TimestampDraft,
             TimestampPost,

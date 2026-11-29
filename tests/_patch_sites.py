@@ -29,6 +29,7 @@ MATCH_MODULE_FAMILY = (
     "elo_bot.features.matches.occupancy",
     "elo_bot.features.matches.resources",
     "elo_bot.features.matches.lifecycle",
+    "elo_bot.features.matches.thread_cleanup",
     "elo_bot.features.matches.attack_bases",
     "elo_bot.features.matches.tips",
     "elo_bot.features.results.recording",

@@ -13,7 +13,7 @@ from elo_bot.db import BaseStore
 from tests import _match_publication_fixture as publication_tests
 from tests._patch_sites import patch_sites
 import elo_bot.features.base_store.match_adapters as match_adapters_module
-import elo_bot.extensions.match.lifecycle as match_lifecycle_module
+from elo_bot.features.matches import thread_cleanup
 
 
 class TestStartReservationRetention(unittest.IsolatedAsyncioTestCase):
@@ -75,7 +75,7 @@ class TestStartReservationRetention(unittest.IsolatedAsyncioTestCase):
         self.assert_store_retained(0, store, "helper_stored_undo")
         self.assertEqual(self.case.match.times, [1000, None])
         self.assertEqual(self.case.match.old_msgs, [43, None])
-        match_lifecycle_module.remove_helper_task.assert_awaited_once()
+        thread_cleanup.remove_helper_task.assert_awaited_once()
 
     async def complete_live(self) -> None:
         request = self.case.live_request()

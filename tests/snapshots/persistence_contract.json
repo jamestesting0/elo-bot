@@ -922,6 +922,67 @@
     "use_state_management": true
    }
   },
+  "DeletedThreadCleanup": {
+   "schema": {
+    "$defs": {
+     "PydanticObjectId": {
+      "example": "5eb7cf5a86d9755df3a6c593",
+      "maxLength": 24,
+      "minLength": 24,
+      "pattern": "^[0-9a-f]{24}$",
+      "type": "string"
+     }
+    },
+    "description": "Post-deletion effects for the Match whose id keys this record.",
+    "properties": {
+     "_id": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/PydanticObjectId"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "MongoDB document ObjectID"
+     },
+     "clan_tags": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Clan Tags",
+      "type": "array"
+     },
+     "is_final": {
+      "title": "Is Final",
+      "type": "boolean"
+     },
+     "player_ids": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Player Ids",
+      "type": "array"
+     },
+     "thread_id": {
+      "title": "Thread Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "thread_id",
+     "is_final",
+     "clan_tags",
+     "player_ids"
+    ],
+    "title": "DeletedThreadCleanup",
+    "type": "object"
+   },
+   "settings": {
+    "name": "deleted_thread_cleanup"
+   }
+  },
   "EloFinal": {
    "schema": {
     "$defs": {

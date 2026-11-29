@@ -1,5 +1,3 @@
-import logging
-
 import anyio
 
 import interactions as ipy
@@ -8,13 +6,12 @@ from elo_bot.config.emojis import CROSS_EMOJI, ERROR_EMOJI, LOADING_EMOJI, SUCCE
 from elo_bot.config.ids import FINAL_CHANNEL, GUILD_IDS, LVL1_ROLES, MATCH_CHANNEL
 from elo_bot.db import EloFinal, Match
 import asyncio
-from elo_bot.features.matches.cleanup import delete_unreserved_match, has_pending_match_operation, has_reserved_match_slots
+from elo_bot.features.matches.cleanup import has_pending_match_operation, has_reserved_match_slots
 from elo_bot.features.base_store.preparation import BASE_STORE_RESERVATION_LOCK
-from elo_bot.features.base_store.storage import clear_match_base_stores
-from elo_bot.core.finals import is_final_match
-from elo_bot.features.hosting.sequential.service import close_runs_for_thread
 from elo_bot.features.hosting.war import result_store
-from elo_bot.features.matches.resources import free_match_clans, remove_helper_task
+from elo_bot.features.matches.thread_cleanup import (
+    finish_deleted_thread, prepare_deleted_thread_locked, reconcile_deleted_thread,
+)
 
 
 class ThreadCommands(ipy.Extension):
@@ -109,15 +106,8 @@ class ThreadCommands(ipy.Extension):
                         )
                         return
                     await ctx.channel.delete(reason=f"Deleted by: {ctx.author} ({ctx.author.id})")
-                    if match and is_final_match(match):
-                        await close_runs_for_thread(str(match.thread))
-                    if match and not await delete_unreserved_match(match):
-                        logging.warning("Match %s changed before deleted-thread cleanup could finish", match.token)
-                        return
-                if match:
-                    await free_match_clans(match)
-                    for participant in match.participants:
-                        await remove_helper_task(match.thread, participant.user_id)
+                    effects = await prepare_deleted_thread_locked(self.bot, str(match.thread)) if match else None
+                await finish_deleted_thread(effects)
 
         if res.custom_id == "cancel":
             await res.edit_origin(components=ipy.utils.misc_utils.disable_components(button_actionrow))
@@ -130,22 +120,7 @@ class ThreadCommands(ipy.Extension):
         if not thread_id:
             return
 
-        async with BASE_STORE_RESERVATION_LOCK:
-            match = await Match.find_one(Match.thread == str(thread_id))
-            if not match:
-                return
-            if is_final_match(match):
-                await close_runs_for_thread(str(thread_id))
-            await clear_match_base_stores(match, reset_stored_flags=True, bot=self.bot, reason="thread_deleted")
-            await self._delete_match_record(match)
-
-    async def _delete_match_record(self, match: Match) -> None:
-        if not await delete_unreserved_match(match):
-            logging.warning("Match %s changed before deleted-thread cleanup could finish", match.token)
-            return
-        await free_match_clans(match)
-        for participant in match.participants:
-            await remove_helper_task(match.thread, participant.user_id)
+        await reconcile_deleted_thread(self.bot, str(thread_id))
 
     @ipy.listen(ipy.events.Startup)
     async def on_start(self):

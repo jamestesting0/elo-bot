@@ -127,6 +127,14 @@ class TestFinalPresentation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([option.value for option in options], ["QF1"])
         self.assertEqual(await bracket_controls(self.full_edition()), [])
 
+    async def test_predict_button_sits_below_the_match_select(self):
+        final = self.full_edition()
+        final.active, final.prediction_state = True, "OPEN"
+        self.statuses(final)
+        controls = await bracket_controls(final)
+        self.assertEqual([row.components[0].custom_id for row in controls],
+                         [f"finalmatch|{final.id}", f"finalpredict|{final.id}"])
+
     async def test_forfeit_option_names_the_winner_without_scores(self):
         final = self.full_edition()
         result = self.decide(final, "QF1")

@@ -74,23 +74,25 @@ def match_option_description(node: EloFinalMatch, result: FinalMatchResult | Non
 
 async def bracket_controls(final: EloFinal, activity: PairingActivity = NO_ACTIVITY) -> list[ipy.ActionRow]:
     controls = []
-    if final.active and final.prediction_state == "OPEN":
-        controls.append(ipy.ActionRow(ipy.Button(label="Predict", emoji="🔮", style=ipy.ButtonStyle.PRIMARY,
-                                                 custom_id=f"finalpredict|{final.id}")))
     # A pairing is listed once its round started; a cancelled Final keeps only its results.
     playing = final.state not in {"CANCELLING", "CANCELLED"}
     nodes = [node for key in NODE_IDS if (node := final.nodes.get(key)) and not node.bye and all(node.contestants)
              and ((node.result_id and node.winner) or (playing and node.thread_id))]
-    if not nodes:
-        return controls
-    result_ids = [node.result_id for node in nodes if node.result_id and node.winner]
-    results = ({result.id: result for result in await FinalMatchResult.find({"_id": {"$in": result_ids}}).to_list()}
-               if result_ids else {})
-    options = [ipy.StringSelectOption(label=match_option_label(final, node), value=node.id,
-                                      description=match_option_description(node, results.get(node.result_id), activity))
-               for node in nodes]
-    controls.append(ipy.ActionRow(ipy.StringSelectMenu(*options, custom_id=f"finalmatch|{final.id}",
-                                                      placeholder="🔍 View a match")))
+    if nodes:
+        result_ids = [node.result_id for node in nodes if node.result_id and node.winner]
+        results = ({result.id: result
+                    for result in await FinalMatchResult.find({"_id": {"$in": result_ids}}).to_list()}
+                   if result_ids else {})
+        options = [ipy.StringSelectOption(label=match_option_label(final, node), value=node.id,
+                                          description=match_option_description(node, results.get(node.result_id),
+                                                                               activity))
+                   for node in nodes]
+        controls.append(ipy.ActionRow(ipy.StringSelectMenu(*options, custom_id=f"finalmatch|{final.id}",
+                                                          placeholder="🔍 View a match")))
+    # Buttons go below the select menu.
+    if final.active and final.prediction_state == "OPEN":
+        controls.append(ipy.ActionRow(ipy.Button(label="Predict", emoji="🔮", style=ipy.ButtonStyle.PRIMARY,
+                                                 custom_id=f"finalpredict|{final.id}")))
     return controls
 
 

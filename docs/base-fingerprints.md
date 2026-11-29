@@ -217,11 +217,9 @@ Routine offline tests:
 cmp main.py beta.py
 ```
 
-The separately invoked integration suite uses **only** an isolated MongoDB at
-`mongodb://127.0.0.1:27028` and random `fingerprint_test_*` databases, dropped on teardown.
-Do not map this port to a real database. Start a disposable Mongo container, run
-`.venv/bin/python -m unittest discover -s tests/integration -v`, then remove that container.
-The worker tests also exercise actual subprocess shutdown and GPU lock contention.
+Run the separate [MongoDB integration suite](../README.md#mongodb-integration-tests) against
+a disposable local replica set. The worker tests also exercise actual subprocess shutdown and
+GPU lock contention.
 
 For smoke checks, prepare a directory with `fixtures.json`:
 

@@ -101,12 +101,9 @@ class TestLiveScoreboardRefresh(unittest.IsolatedAsyncioTestCase):
         self.message.author.id = 42
 
         async def edit(**payload):
-            # Discord serves the attachment's CDN URL back in place of attachment://.
-            attachment = MagicMock(id=7001, filename="scoreboard.png")
-            self.message.attachments = [attachment]
-            embed = deepcopy(payload["embeds"][0])
-            embed.set_image(url="https://cdn.discordapp.com/attachments/999/7001/scoreboard.png")
-            self.message.embeds = [embed]
+            # Discord may echo the image as attachment://scoreboard.png rather than the attachment's CDN URL.
+            self.message.attachments = [MagicMock(id=7001, filename="scoreboard.png")]
+            self.message.embeds = [deepcopy(payload["embeds"][0])]
             return self.message
 
         self.message.edit = AsyncMock(side_effect=edit)
@@ -135,8 +132,10 @@ class TestLiveScoreboardRefresh(unittest.IsolatedAsyncioTestCase):
     async def test_unchanged_scores_are_not_rendered_again_until_they_change(self):
         await self.refresh()
         await self.refresh()
-        await self.refresh(verify=True)
+        for _ in range(3):  # The 15-second sweep checks with verify.
+            await self.refresh(verify=True)
         self.assertEqual(self.message.edit.await_count, 1)
+        self.render.assert_called_once()
         self.match.participants[0].result[1] = "1.40"
         await self.refresh()
         self.assertEqual(self.message.edit.await_count, 2)

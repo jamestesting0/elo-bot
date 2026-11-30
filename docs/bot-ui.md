@@ -320,8 +320,9 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   button. Scheduling and hosting post nothing; later updates (abort, restart, end) reuse that post, and ending
   or aborting it removes the button. While the match is live, the post's image is the scoreboard
   (`attachment://scoreboard.png`): stored scores, plus Helper's unverified values (destruction, and stars once
-  known) for districts it is still hosting; unplayed districts stay blank. It refreshes after each Helper check
-  and every 15 seconds, so manually stored results appear too. When the result is saved, the post becomes
+  known) for districts it is still hosting; unplayed districts stay blank. It is checked after each Helper
+  check and every 15 seconds, so manually stored results appear too, and edited only when the board changes or
+  another edit removed it. When the result is saved, the post becomes
   **QF1 · Match Ended** with the final scoreboard and no score text. When no final board is shown there (a
   forfeit, or a failed render that falls back to a text result post), ending the match removes the live board.
   The public Final match announcement leaves out tips and Elo facts.
@@ -466,9 +467,12 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   starts Helper hosting immediately in the selected clan and uses ready stored bases when available. Finals
   start sequentially. The same post shows **Match Started** and **Store Result** after hosting starts.
 - The sequential progress message (`**QF4 · Sequential Hosting**`) has no fields: a status line with the
-  current phase and a relative timestamp, followed by one row per district. A row shows when a challenge
+  current phase and `updated` with a relative timestamp, followed by one row per district. It is edited only
+  when its content changes, so the timestamp is the last change, not the last Helper check
+  (`Helper status unavailable · since …` while checks fail). A row shows when a challenge
   was sent, an attack finished, or scores were stored. Until scores are stored, a row shows Helper's live
-  values per player: `1 attack · 35%` while attacks come in, then `2⭐ 73%` once Helper verifies the score.
+  values per player, in match order without P1/P2 labels: `1 attack · 35%` while attacks come in, then
+  `2⭐ 73%` once Helper verifies the score.
   Job IDs and run details stay in `/match helper status`.
 - Continue opens a private district picker with the first unfinished district selected. Starting later
   leaves earlier unfinished districts available for another run.

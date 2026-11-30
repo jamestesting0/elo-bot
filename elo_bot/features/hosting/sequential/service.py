@@ -91,6 +91,8 @@ from elo_bot.integrations.helper_api import (
 TERMINAL_JOB_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
 _WATCHERS: dict[PydanticObjectId, asyncio.Task[None]] = {}
 _RUN_LOCKS: WeakValueDictionary[PydanticObjectId, anyio.Lock] = WeakValueDictionary()
+# The progress view each run's message last showed, so a poll that changed nothing costs no edit.
+_PROGRESS_SHOWN: dict[PydanticObjectId, str] = {}
 
 
 class TerminalCleanupPending(RuntimeError):
@@ -463,9 +465,17 @@ def progress_components(run: HelperSequentialRun, match: Match | None) -> list[i
     return [ipy.ActionRow(*buttons)] if buttons else []
 
 
+def progress_view_key(run: HelperSequentialRun, match: Match | None, components: list[ipy.ActionRow]) -> str:
+    # The status line's check time changes on every poll; on its own it is no reason to edit the message.
+    embed = ui.progress_embed(run.model_copy(update={"last_polled_at": None}), match)
+    return repr((embed.to_dict(), [row.to_dict() for row in components]))
+
+
 async def publish_progress(bot: ipy.Client, run: HelperSequentialRun, channel: ipy.TYPE_MESSAGEABLE_CHANNEL) -> None:
     match = await Match.get(run.match_id)
-    message = await channel.send(embed=ui.progress_embed(run, match), components=progress_components(run, match))
+    components = progress_components(run, match)
+    message = await channel.send(embed=ui.progress_embed(run, match), components=components)
+    _PROGRESS_SHOWN[run.id] = progress_view_key(run, match, components)
     await HelperSequentialRun.get_pymongo_collection().update_one(
         {"_id": run.id}, {"$set": {"progress_channel_id": int(channel.id), "progress_message_id": int(message.id)}},
     )
@@ -482,15 +492,22 @@ async def progress_message(bot: ipy.Client, run: HelperSequentialRun) -> ipy.Mes
 
 
 async def refresh_progress(bot: ipy.Client, run: HelperSequentialRun, *, retire: bool = False) -> None:
+    if run.progress_channel_id is None or run.progress_message_id is None:
+        return
+    match = await Match.get(run.match_id)
+    components = [] if retire else progress_components(run, match)
+    shown = progress_view_key(run, match, components)
+    if _PROGRESS_SHOWN.get(run.id) == shown:
+        return
     message = await progress_message(bot, run)
     if message is None:
         return
-    match = await Match.get(run.match_id)
     try:
-        await edit_channel_message(message, embed=ui.progress_embed(run, match),
-                                   components=[] if retire else progress_components(run, match))
+        await edit_channel_message(message, embed=ui.progress_embed(run, match), components=components)
     except ipy.errors.HTTPException:
         logging.exception("Unable to publish Helper sequential progress for run %s", run.id)
+        return
+    _PROGRESS_SHOWN[run.id] = shown
 
 
 async def stale_reason(run: HelperSequentialRun, match: Match | None) -> str | None:
@@ -598,7 +615,7 @@ async def apply_read(
                     if result := job.result or run_result(run):
                         await store_replay_scores(run, result)
                 elif job.result is not None:
-                    for stored in await store_verified_scores(run, job.result):
+                    for stored in await store_verified_scores(run, job.result, match):
                         await record_event(run, "score_stored", stored)
             if job.status in TERMINAL_JOB_STATUSES:
                 detail = f": {job.error}" if job.error else ""

@@ -28,6 +28,7 @@ from elo_bot.features.hosting.sequential.runs import latest_run, run_result
 from elo_bot.features.hosting.sequential.scores import outcome_side
 from elo_bot.integrations.helper_api import HelperSequentialScore
 
+_AVATARS: dict[str, bytes] = {}
 # Errors a render or edit can end with; the next refresh retries.
 REFRESH_ERRORS = (ipy.errors.HTTPException, MessageEditUnconfirmed, FinalError, PyMongoError, ClientError, OSError)
 
@@ -44,12 +45,17 @@ async def scoreboard_members(guild: ipy.Guild, contestants: Sequence[str], *, wi
         except (ipy.errors.HTTPException, ClientError, TimeoutError, OSError):
             member = None
         members[user] = member
-        if with_avatars and member and member.display_avatar:
+        if not (with_avatars and member and member.display_avatar):
+            continue
+        # A live board re-renders on every score change; an avatar is downloaded again only when it changes.
+        url = member.display_avatar.url
+        if url not in _AVATARS:
             try:
                 with anyio.fail_after(5):
-                    avatars[user] = await member.display_avatar.fetch(extension=".png", size=256)
+                    _AVATARS[url] = await member.display_avatar.fetch(extension=".png", size=256)
             except (ipy.errors.HTTPException, ClientError, TimeoutError, OSError):
-                avatars.pop(user, None)
+                continue
+        avatars[user] = _AVATARS[url]
     return members, avatars
 
 
@@ -104,8 +110,6 @@ async def refresh_live_scoreboard(bot: ipy.Client, match_id: PydanticObjectId, *
     Failures are logged; the next refresh retries.
     """
     try:
-        if not is_live_announcement(await Match.get(match_id)):
-            return
         async with board_lock(match_id):
             match = await Match.get(match_id)
             if not is_live_announcement(match):

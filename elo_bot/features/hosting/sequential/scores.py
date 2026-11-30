@@ -34,10 +34,14 @@ def storable_entries(run: HelperSequentialRun, result: HelperSequentialResult) -
     return entries
 
 
-async def store_verified_scores(run: HelperSequentialRun, result: HelperSequentialResult) -> list[str]:
+async def store_verified_scores(run: HelperSequentialRun, result: HelperSequentialResult, match: Match) -> list[str]:
     stored = []
     for (district, side), entry in storable_entries(run, result).items():
-        slot = f"participants.{side}.result.{FINAL_DISTRICTS.index(district)}"
+        index = FINAL_DISTRICTS.index(district)
+        # A filled slot is never overwritten; skipping it saves a no-op write per stored score on every poll.
+        if match.participants[side].result[index]:
+            continue
+        slot = f"participants.{side}.result.{index}"
         write = await Match.get_pymongo_collection().update_one(
             {
                 "_id": run.match_id,

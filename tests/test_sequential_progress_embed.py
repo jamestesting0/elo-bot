@@ -29,7 +29,7 @@ class TestSequentialProgressEmbed(unittest.TestCase):
         ])
         embed = ui.progress_embed(run, match)
         self.assertEqual(embed.fields, [])
-        self.assertIn(f"**Waiting for attacks** · <t:{int(run.last_polled_at)}:R>", embed.description)
+        self.assertIn(f"**Waiting for attacks** · updated <t:{int(run.last_polled_at)}:R>", embed.description)
         rows = embed.description.split("\n\n", 1)[1].splitlines()
         self.assertEqual(len(rows), len(FINAL_DISTRICTS))
         self.assertTrue(all(district in row for district, row in zip(FINAL_DISTRICTS, rows, strict=True)))
@@ -76,16 +76,16 @@ class TestSequentialProgressEmbed(unittest.TestCase):
         rows = ui.progress_embed(run, match).description.split("\n\n", 1)[1].splitlines()
 
         # A verified score shows its stars; an unverified one shows counted attacks and the latest destruction.
-        self.assertIn("**Barbarian Camp** · Attacked · Scores pending · P1 `2⭐ 73%` · P2 `2 attacks · 100%`", rows[0])
+        self.assertIn("**Barbarian Camp** · Attacked · Scores pending · `2⭐ 73%` · `2 attacks · 100%`", rows[0])
         # The invalid second attempt is not counted while the challenge is still being attacked.
-        self.assertIn("**Balloon Lagoon** · Challenge sent · P1 `1 attack · 35%` · P2 `-`", rows[1])
+        self.assertIn("**Balloon Lagoon** · Challenge sent · `1 attack · 35%` · `-`", rows[1])
         self.assertEqual(rows[2], "➖ Builder's Workshop")
 
         # A score stored for one player (here by hand, unlike Helper's 2⭐ 73%) wins over Helper's value.
         match.participants[0].result[0] = "2.70"
         rows = ui.progress_embed(run, match).description.split("\n\n", 1)[1].splitlines()
-        self.assertIn("P1 `2⭐ 70%` · P2 `2 attacks · 100%`", rows[0])
+        self.assertIn("`2⭐ 70%` · `2 attacks · 100%`", rows[0])
 
         match.participants[0].result[0], match.participants[1].result[0] = "2.73", "3.100"
         rows = ui.progress_embed(run, match).description.split("\n\n", 1)[1].splitlines()
-        self.assertEqual(rows[0], f"{SUCCESS_EMOJI} **Barbarian Camp** · Scores stored · P1 `2⭐ 73%` · P2 `3⭐ 100%`")
+        self.assertEqual(rows[0], f"{SUCCESS_EMOJI} **Barbarian Camp** · Scores stored · `2⭐ 73%` · `3⭐ 100%`")

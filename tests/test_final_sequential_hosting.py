@@ -16,6 +16,7 @@ from pymongo.errors import AutoReconnect
 
 import elo_bot.features.hosting.sequential.service as service
 from elo_bot.core.finals import FINAL_DISTRICTS
+from elo_bot.db import Match, Participant
 from elo_bot.db.sequential_models import LIVE_SIDE, HelperSequentialRun
 from elo_bot.features.finals import result_ui
 from elo_bot.extensions.match import MatchCommands
@@ -197,8 +198,25 @@ class TestSequentialClient(unittest.IsolatedAsyncioTestCase):
 
 class TestScoreStorage(unittest.IsolatedAsyncioTestCase):
     async def store(self, match: dict, run: dict, result: dict) -> list[str]:
+        # The poll reads the match before storing, so it sees the slots as they were.
+        read = Match.model_construct(participants=[Participant.model_construct(result=list(side["result"]))
+                                                   for side in match["participants"]])
         with patch.object(scores.Match, "get_pymongo_collection", return_value=FakeCollection(match)):
-            return await scores.store_verified_scores(as_run(run), HelperSequentialResult.model_validate(result))
+            return await scores.store_verified_scores(as_run(run), HelperSequentialResult.model_validate(result), read)
+
+    async def test_stored_scores_are_not_written_again_on_later_polls(self) -> None:
+        match = match_document()
+        result = helper_result({}, [verified("BC", "player_1"), verified("BC", "player_2", 2, 80.0)])
+        collection = FakeCollection(match)
+        collection.update_one = AsyncMock(side_effect=collection.update_one)
+        with patch.object(scores.Match, "get_pymongo_collection", return_value=collection):
+            for _ in range(3):
+                read = Match.model_construct(participants=[Participant.model_construct(result=list(side["result"]))
+                                                           for side in match["participants"]])
+                await scores.store_verified_scores(as_run(run_document()), HelperSequentialResult.model_validate(result),
+                                                   read)
+        self.assertEqual(collection.update_one.await_count, 2)
+        self.assertEqual([side["result"][0] for side in match["participants"]], ["3.100", "2.80"])
 
     async def test_live_district_is_stored_only_when_both_players_are_verified(self) -> None:
         match = match_document()
@@ -259,7 +277,7 @@ class TestLedger(unittest.TestCase):
 
         self.assertEqual(runs.remaining_districts(match, [run]), list(FINAL_DISTRICTS[1:]))
         rows = ui.progress_embed(run, match).to_dict()["description"].splitlines()
-        self.assertIn(f"{ui.IMPORTANT_EMOJI} **Barbarian Camp** · Attacked · Scores missing · P1 `3⭐ 100%` · P2 `-`",
+        self.assertIn(f"{ui.IMPORTANT_EMOJI} **Barbarian Camp** · Attacked · Scores missing · `3⭐ 100%` · `-`",
                       rows)
         self.assertIn(f"{ui.CLASHING_SWORD_EMOJI} **Balloon Lagoon** · Challenge sent", rows)
         scores = ui.verified_versus_stored(run, runs.run_result(run), match)
@@ -717,7 +735,8 @@ class TestLifecycle(unittest.IsolatedAsyncioTestCase):
         confirm.edit_origin.assert_awaited_once_with(components=[])
 
     async def test_cancel_finishes_rollback_before_a_pending_continue_can_relaunch(self) -> None:
-        self.document.update(state="ACTIVE", job_id=JOB_ID, start_message_id=55)
+        self.document.update(state="ACTIVE", job_id=JOB_ID, start_message_id=55,
+                             progress_channel_id=55, progress_message_id=56)
         match = MagicMock(host_clans=["#CLAN", None], participants=[MagicMock(result=[None] * 7)] * 2)
         cancelled = HelperSequentialJob.model_validate({
             "id": JOB_ID, "type": "host_sequential_live_match", "status": "cancelled", "created_at": 1,
@@ -887,7 +906,7 @@ class TestLifecycle(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([event["kind"] for event in self.document["events"]], ["poll_failed"])
         description = ui.progress_embed(as_run(self.document), None).description
         self.assertIn("Helper status unavailable", description)
-        self.assertIn("last attempt", description)
+        self.assertIn("since <t:", description)
 
     async def test_cancelled_final_cancels_helper_and_closes_without_finalizing_scores(self) -> None:
         self.document.update(state="ACTIVE", job_id=JOB_ID, final_id=str(PydanticObjectId()))
@@ -1003,7 +1022,7 @@ class TestStatus(unittest.TestCase):
         self.assertNotIn(str(ui.SUCCESS_EMOJI), description)
         match.participants[1].result[0] = "2.85"
         description = ui.progress_embed(run, match).to_dict()["description"]
-        self.assertIn("Scores stored · P2 `2⭐ 85%`", description)
+        self.assertIn("Scores stored · `2⭐ 85%`", description)
         self.assertIn(str(ui.SUCCESS_EMOJI), description)
 
     def test_live_change_with_same_status_and_count_is_flagged(self) -> None:
@@ -1117,3 +1136,24 @@ class TestGuardAndForm(unittest.IsolatedAsyncioTestCase):
         ])
         self.assertEqual(source.participants[0].result, stored)
         self.assertEqual(source.participants[1].result, [None] * 7)
+
+
+class TestProgressRefresh(unittest.IsolatedAsyncioTestCase):
+    async def test_polls_that_only_change_the_check_time_do_not_edit_the_progress_message(self) -> None:
+        service._PROGRESS_SHOWN.clear()
+        document = run_document(progress_channel_id=55, progress_message_id=56, snapshot=helper_result({}, []))
+        match = Match.model_construct(host_clans=["#CLAN", None], final_replay_run_id=None, final_result_id=None,
+                                      participants=[Participant.model_construct(result=[None] * 7)] * 2)
+        with (
+            patch.object(service.Match, "get", new=AsyncMock(return_value=match)),
+            patch.object(service, "progress_message", new=AsyncMock(return_value=MagicMock())),
+            patch.object(service, "edit_channel_message", new_callable=AsyncMock) as edit,
+        ):
+            for polled_at in (100.0, 105.0, 110.0):
+                await service.refresh_progress(MagicMock(), as_run({**document, "last_polled_at": polled_at}))
+            self.assertEqual(edit.await_count, 1)
+
+            played = helper_result({"player_1": ["BC"], "player_2": ["BC"]}, [])
+            await service.refresh_progress(MagicMock(), as_run({**document, "last_polled_at": 115.0, "snapshot": played}))
+        self.assertEqual(edit.await_count, 2)
+        self.assertIn("updated <t:115:R>", edit.await_args.kwargs["embed"].description)

@@ -37,10 +37,12 @@ async def board_lock(match_id: PydanticObjectId | str) -> AsyncIterator[None]:
 
 
 def shows_scoreboard(message: ipy.Message) -> bool:
-    """Whether the announcement's image is its current scoreboard attachment, not a stale copy."""
-    attachment = next((item for item in message.attachments if item.filename == SCOREBOARD_FILE), None)
-    image = message.embeds[0].image if message.embeds else None
-    return attachment is not None and image is not None and str(attachment.id) in (image.url or "")
+    """Whether the announcement still shows a board; rebuilding its embed elsewhere drops the image.
+
+    Discord may echo the image URL as ``attachment://scoreboard.png``, so the attachment is not matched by ID.
+    """
+    has_image = bool(message.embeds) and message.embeds[0].image is not None
+    return has_image and any(item.filename == SCOREBOARD_FILE for item in message.attachments)
 
 
 async def attach_scoreboard(message: ipy.Message, rendered: bytes, *, ended: bool) -> None:

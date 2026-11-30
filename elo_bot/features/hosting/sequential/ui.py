@@ -69,15 +69,16 @@ def run_status_line(run: HelperSequentialRun, result: HelperSequentialResult | N
             return (f"{IMPORTANT_EMOJI} Helper's response could not be confirmed, so the job may be running. "
                     "Staff: run `/match helper recover`.")
         case "ACTIVE":
+            # The message is edited only when it changes, so this is when it last changed, not the latest check.
             checked = relative_time(run.last_polled_at)
             if run.poll_failures:
-                return f"{IMPORTANT_EMOJI} **Helper status unavailable** · last attempt {checked}"
+                return f"{IMPORTANT_EMOJI} **Helper status unavailable** · since {checked}"
             if run.job_status in (None, "queued"):
                 activity = "Waiting for a Helper device"
             else:
                 activity = helper_activity(result) if result is not None else "Helper is hosting the match"
             side = "" if run.side == LIVE_SIDE else f" for {side_label(run.side)}"
-            return f"{LOADING_EMOJI} **{activity}**{side} · {checked}"
+            return f"{LOADING_EMOJI} **{activity}**{side} · updated {checked}"
         case "TERMINAL":
             if run.terminal_cleanup:
                 return f"{IMPORTANT_EMOJI} Helper stopped. Match cleanup is still pending."
@@ -145,9 +146,9 @@ def district_lines(
         texts = []
         for player, entry in entries.items():
             saved = score_text(entry) if entry else None
-            texts.append((player, live.get((district, player)) if replaying else saved or live.get((district, player))))
-        scores = "".join(f" · P{player + 1} `{text or '-'}`" for player, text in texts) if any(
-            text for _, text in texts) else ""
+            texts.append(live.get((district, player)) if replaying else saved or live.get((district, player)))
+        # Scores follow the match's player order, so they need no player labels.
+        scores = "".join(f" · `{text or '-'}`" for text in texts) if any(texts) else ""
         if kept:
             lines.append(f"{IMPORTANT_EMOJI} **{district}** · Scores kept{scores}")
         else:

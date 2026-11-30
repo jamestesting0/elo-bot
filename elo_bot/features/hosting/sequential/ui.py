@@ -12,9 +12,16 @@ from elo_bot.db import Match
 from elo_bot.db.sequential_models import LIVE_SIDE, HelperSequentialRun
 from elo_bot.discord.pagination import build_page_button
 from elo_bot.features.hosting.sequential.policy import HELPER_DISTRICT_NAMES, STATUS_EVENT_COUNT
-from elo_bot.features.hosting.sequential.runs import district_states, is_tracked, played_district_codes, result_sides, run_result
+from elo_bot.features.hosting.sequential.runs import (
+    district_codes,
+    district_states,
+    is_tracked,
+    played_district_codes,
+    result_sides,
+    run_result,
+)
 from elo_bot.features.hosting.sequential.scores import outcome_entry, outcome_side
-from elo_bot.integrations.helper_api import HelperSequentialJob, HelperSequentialResult
+from elo_bot.integrations.helper_api import HelperSequentialJob, HelperSequentialResult, HelperSequentialScore
 
 CANCEL_PREFIX = "helper_seq_cancel"
 CONTINUE_PREFIX = "helper_seq_continue"
@@ -26,22 +33,29 @@ LIST_RIGHT_PREFIX = "helper_runs_right"
 LIST_PAGE_PREFIX = "helper_runs_page"
 LIST_JUMP_PREFIX = "helper_runs_jump"
 
-STAGE_LABELS = {
-    "PREPARING": "Preparing layouts",
-    "POSTING": "Sending challenges",
-    "WAITING": "Waiting for attacks",
-    "CLOSING": "Closing challenges",
-    "SCORING": "Reading scores",
-    "FINISHING": "Finishing the run",
-}
-
-
 def relative_time(timestamp: float | None) -> str:
     return f"<t:{int(timestamp)}:R>" if timestamp else "never"
 
 
 def side_label(side: int) -> str:
     return "Live" if side == LIVE_SIDE else f"Player {side + 1}"
+
+
+def helper_activity(result: HelperSequentialResult) -> str:
+    challenges = [challenge for districts in result.challenges.values() for challenge in districts.values()]
+    active = [result.challenges[player][code] for player, code in result.active_districts.items()
+              if code in result.challenges.get(player, {})]
+    if not any(challenge.posted_at is not None for challenge in challenges):
+        return "Preparing layouts"
+    if any(challenge.posted_at is not None and challenge.completed_at is None for challenge in active):
+        return "Waiting for attacks"
+    if any(challenge.posted_at is None for challenge in active):
+        return "Sending challenges"
+    if any(challenge.closed_at is None for challenge in active):
+        return "Closing challenges"
+    if any(challenge.score.status in ("pending", "running") for challenge in challenges):
+        return "Reading scores"
+    return "Finishing the run"
 
 
 def run_status_line(run: HelperSequentialRun, result: HelperSequentialResult | None) -> str:
@@ -61,8 +75,7 @@ def run_status_line(run: HelperSequentialRun, result: HelperSequentialResult | N
             if run.job_status in (None, "queued"):
                 activity = "Waiting for a Helper device"
             else:
-                stage = result.stage.partition(":")[0] if result is not None else ""
-                activity = STAGE_LABELS.get(stage, "Helper is hosting the match")
+                activity = helper_activity(result) if result is not None else "Helper is hosting the match"
             side = "" if run.side == LIVE_SIDE else f" for {side_label(run.side)}"
             return f"{LOADING_EMOJI} **{activity}**{side} · {checked}"
         case "TERMINAL":
@@ -71,21 +84,29 @@ def run_status_line(run: HelperSequentialRun, result: HelperSequentialResult | N
             return f"{IMPORTANT_EMOJI} {run.close_reason}"
 
 
-def stored_scores(match: Match | None, side: int, district: str) -> tuple[bool, str]:
-    if match is None:
-        return False, ""
+def score_text(entry: str) -> str:
+    return f"{get_stars(entry)}⭐ {get_destruction(entry)}%"
+
+
+def live_score(score: HelperSequentialScore) -> str | None:
+    if (entry := outcome_entry(score)) is not None:
+        return score_text(entry)
+    # Before Helper confirms the counted attacks, show the first two attacks not known to be invalid.
+    counted = [attack for attack in score.attacks if attack.selected_for_score is not False][:2]
+    if not counted:
+        return None
+    attacks = f"{len(counted)} attack{'s' if len(counted) > 1 else ''}"
+    destruction = next((attack.destruction for attack in reversed(counted) if attack.destruction is not None), None)
+    return attacks if destruction is None else f"{attacks} · {destruction:g}%"
+
+
+def stored_entries(match: Match | None, side: int, district: str) -> dict[int, str | None]:
     index = FINAL_DISTRICTS.index(district)
-    scores = []
+    entries = {}
     for player in result_sides(side):
-        score = match.participants[player].result[index]
-        scores.append((player, score if score and is_valid_match_result_entry(score) else None))
-    if not any(score for _, score in scores):
-        return False, ""
-    details = "".join(
-        f" · P{player + 1} `{f'{get_stars(score)}⭐ {get_destruction(score)}%' if score else '-'}`"
-        for player, score in scores
-    )
-    return all(score for _, score in scores), details
+        score = match.participants[player].result[index] if match is not None else None
+        entries[player] = score if score and is_valid_match_result_entry(score) else None
+    return entries
 
 
 def district_line(state: str, district: str, scores: str, *, stored: bool, open_run: bool) -> str:
@@ -105,16 +126,33 @@ def district_line(state: str, district: str, scores: str, *, stored: bool, open_
 def district_lines(
         run: HelperSequentialRun, match: Match | None, result: HelperSequentialResult | None, *, open_run: bool,
 ) -> str:
-    states = {HELPER_DISTRICT_NAMES.get(code): state for code, state in district_states(result).items()} if result else {}
+    states, live = {}, {}
+    if result is not None:
+        states = {HELPER_DISTRICT_NAMES.get(code): state for code, state in district_states(result).items()}
+        for player, challenges in result.challenges.items():
+            for code, challenge in challenges.items():
+                live[HELPER_DISTRICT_NAMES.get(code), outcome_side(run, player)] = live_score(challenge.score)
     lines = []
     for district in run.districts:
-        stored, scores = stored_scores(match, run.side, district)
+        entries = stored_entries(match, run.side, district)
+        stored = all(entries.values())
+        kept = replaying = False
         if run.replay_baseline is not None and district not in run.replay_replacements:
-            if district in run.replay_conflicts or (not open_run and stored):
-                lines.append(f"{IMPORTANT_EMOJI} **{district}** · Scores kept{scores}")
-                continue
+            kept = district in run.replay_conflicts or (not open_run and any(entries.values()))
+            # Saved scores here are the ones being replayed; once Helper reports the new attempt, show only it.
+            replaying = not kept and any(live.get((district, player)) for player in entries)
             stored = False
-        lines.append(district_line(states.get(district, "waiting"), district, scores, stored=stored, open_run=open_run))
+        texts = []
+        for player, entry in entries.items():
+            saved = score_text(entry) if entry else None
+            texts.append((player, live.get((district, player)) if replaying else saved or live.get((district, player))))
+        scores = "".join(f" · P{player + 1} `{text or '-'}`" for player, text in texts) if any(
+            text for _, text in texts) else ""
+        if kept:
+            lines.append(f"{IMPORTANT_EMOJI} **{district}** · Scores kept{scores}")
+        else:
+            lines.append(district_line(states.get(district, "waiting"), district, scores, stored=stored,
+                                       open_run=open_run))
     return "\n".join(lines)
 
 
@@ -179,8 +217,10 @@ def replay_picker(scores: dict[str, list[str | None]], selected: list[str]) -> t
 def helper_summary(job_status: str | None, result: HelperSequentialResult | None, error: str | None) -> str:
     lines = [f"Status: **{job_status or 'unknown'}**"]
     if result is not None:
-        lines.append(f"Stage: `{result.stage}` · districts {len(played_district_codes(result))}/"
-                     f"{result.completion.districts_total} · scores **{result.score_status}**")
+        challenges = [challenge for districts in result.challenges.values() for challenge in districts.values()]
+        complete = sum(challenge.score.status == "complete" for challenge in challenges)
+        lines.append(f"Round {result.active_round} · districts {len(played_district_codes(result))}/"
+                     f"{len(district_codes(result))} · scores **{complete}/{len(challenges)} complete**")
         if result.label:
             lines.append(f"Label: {result.label}")
         if result.failure_cause:
@@ -194,16 +234,18 @@ def verified_versus_stored(run: HelperSequentialRun, result: HelperSequentialRes
                            match: Match | None) -> str:
     if result is None:
         return "No Helper result yet."
+    recorded = [(player, code, challenge.score) for player, challenges in result.challenges.items()
+                for code, challenge in challenges.items() if challenge.score.status in ("complete", "incomplete")]
     lines = []
-    for outcome in result.score_outcomes:
-        district = HELPER_DISTRICT_NAMES.get(outcome.district, outcome.district)
-        side = outcome_side(run, outcome)
-        entry = outcome_entry(outcome)
+    for player, code, score in recorded:
+        district = HELPER_DISTRICT_NAMES.get(code, code)
+        side = outcome_side(run, player)
+        entry = outcome_entry(score)
         stored = None
         if match is not None and district in FINAL_DISTRICTS:
             stored = match.participants[side].result[FINAL_DISTRICTS.index(district)] or None
-        if outcome.status != "verified":
-            flag = f"⚠️ unresolved ({outcome.cause or 'no cause'})"
+        if score.status != "complete":
+            flag = f"⚠️ unresolved ({score.cause or 'no cause'})"
         elif entry is None:
             flag = "⚠️ verified but not storable; enter it manually"
         elif stored != entry:
@@ -235,7 +277,8 @@ def status_embed(
         open_run = live.status in ("queued", "running")
         live_text = helper_summary(live.status, live.result, live.error)
         live_snapshot = live.result.model_dump(mode="json") if live.result else None
-        if (live.status, live.error, live_snapshot) != (run.job_status, run.error, run.snapshot):
+        saved_snapshot = saved.model_dump(mode="json") if saved else None
+        if (live.status, live.error, live_snapshot) != (run.job_status, run.error, saved_snapshot):
             live_text = f"⚠️ Differs from the saved state.\n{live_text}"
     else:
         live_text = live
@@ -270,7 +313,7 @@ def list_line(run: HelperSequentialRun, now: float, clan_name: str) -> str:
     if run.open and (run.state != "ACTIVE" or not is_tracked(run, now)):
         flag = "⚠️ "
     result = run_result(run)
-    progress = f"{len(played_district_codes(result))}/{result.completion.districts_total}" if result else "-"
+    progress = f"{len(played_district_codes(result))}/{len(district_codes(result))}" if result else "-"
     return (f"{flag}**{run.final_node_id}** <#{run.thread_id}> · {side_label(run.side)} · **{clan_name}** · "
             f"{run.state} · Helper {run.job_status or '-'} · {progress} · checked {relative_time(run.last_polled_at)}")
 

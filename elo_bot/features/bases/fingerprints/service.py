@@ -156,8 +156,9 @@ class FingerprintService:
                    int(overwrite.id) not in {*WHITELISTED_STAFFS, int(self.bot.user.id)} and
                    overwrite.allow & ipy.Permissions.VIEW_CHANNEL for overwrite in channel.permission_overwrites):
                 raise FingerprintError("status_channel_not_staff_only")
-            if run.notification_message_id:
-                message = await channel.fetch_message(run.notification_message_id)
+            message = (await channel.fetch_message(run.notification_message_id)
+                       if run.notification_message_id else None)
+            if message is not None:
                 await edit_channel_message(message, content=text)
             else:
                 message = await channel.send(text)

@@ -19,7 +19,7 @@ from elo_bot.features.finals.labels import final_player_link, pairing_activity
 from elo_bot.features.finals.predictions import submitted_predictions
 from elo_bot.features.finals.profile_ui import profile_view
 from elo_bot.features.finals.rendering import render_bracket, render_scoreboard
-from elo_bot.features.finals.result_publication import scoreboard_members
+from elo_bot.features.finals.scoreboard import scoreboard_members
 from elo_bot.features.finals.result_ui import result_embed
 
 
@@ -110,7 +110,8 @@ class Views:
         result = await FinalMatchResult.get(node.result_id) if node.result_id else None
         if result is None:
             raise FinalError("This match result is unavailable.")
-        members, avatars = await scoreboard_members(guild, result.snapshot)
+        members, avatars = await scoreboard_members(guild, result.snapshot.contestants,
+                                                    with_avatars=result.snapshot.outcome == "Played")
         names = {user: final_player_link(edition, user, member) for user, member in members.items()}
         rendered = None
         image_error = None

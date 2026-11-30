@@ -15,8 +15,9 @@ from elo_bot.features.finals.persistence import transaction
 from elo_bot.core.finals import FINAL_DISTRICTS, FinalError, ROUND_NODES
 from elo_bot.db import EloFinal, Match, Participant, Player
 from elo_bot.db.season_models import EloFinalMatch
+from elo_bot.features.finals.announcement_board import end_announcement
 from elo_bot.features.matches.messages import (
-    MatchMessagePublicationError, MatchMessageState, mark_match_message_ended, publish_match_message,
+    MatchMessagePublicationError, MatchMessageState, publish_match_message,
 )
 from elo_bot.features.matches.message_lock import match_message_lock
 from elo_bot.features.matches.timing import final_hosting_format_is_set, hosting_started
@@ -73,7 +74,7 @@ async def refresh_match_names(ctx: ipy.InteractionContext, final: EloFinal, user
                         failed.append(node.id)
                         continue
                     message = await channel.fetch_message(int(source.msg))
-                    if not message.embeds:
+                    if message is None or not message.embeds:
                         continue
                     embed = deepcopy(message.embeds[0])
                     field = next((field for field in embed.fields if field.name == "**Players**"), None)
@@ -107,12 +108,8 @@ async def end_match_announcement(bot: ipy.Client, match_id: PydanticObjectId | s
             if current is None or not current.msg:
                 return True
             channel = await bot.fetch_channel(current.routing_channel_id)
-            try:
-                message = await channel.fetch_message(int(current.msg))
-            except ipy.errors.NotFound:
-                return True
-            if message is not None and message.author.id == bot.user.id:
-                await mark_match_message_ended(message, clear_controls=True)
+            if channel is not None:
+                await end_announcement(bot, channel, int(current.msg), current.id)
     except (ipy.errors.HTTPException, MessageEditUnconfirmed):
         logging.exception("Could not end the announcement of Final match %s", match_id)
         return False

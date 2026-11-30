@@ -318,7 +318,12 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   The bot confirms the setting privately. A Final match is announced in `#elo-final` only when a live match
   starts: a **QF1 · Match Started** reply to the bracket post that mentions the role and has the 👀 Spectate
   button. Scheduling and hosting post nothing; later updates (abort, restart, end) reuse that post, and ending
-  or aborting it removes the button.
+  or aborting it removes the button. While the match is live, the post's image is the scoreboard
+  (`attachment://scoreboard.png`): stored scores, plus Helper's unverified values (destruction, and stars once
+  known) for districts it is still hosting; unplayed districts stay blank. It refreshes after each Helper check
+  and every 15 seconds, so manually stored results appear too. When the result is saved, the post becomes
+  **QF1 · Match Ended** with the final scoreboard and no score text. When no final board is shown there (a
+  forfeit, or a failed render that falls back to a text result post), ending the match removes the live board.
   The public Final match announcement leaves out tips and Elo facts.
   Only Seasons shows dates computed on click (Elo Final selection, queue close, season end, each as
   `<t:…:D> · <t:…:R>`). The Elo Final page mentions the Final channel. The ongoing season ends on the first Monday of Feb,
@@ -417,11 +422,14 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   recheck the owner, role, Final and match before saving. Saved replies identify who advances; the next
   round is called ready only by the result that completes the current round. Tied scores are refused; staff
   replay a district to break the tie. Failed follow-up work keeps the saved result and shows pending updates.
-- A played Final result is posted in its match thread and in the Final channel with a scoreboard image
+- A played Final result is posted in its match thread with a scoreboard image
   (`attachment://scoreboard.png`, rendered on `assets/finals/elo_final_scoreboard.png`): nicknames,
   avatars, stars and destruction per district and in total, the loser muted. The
   embed keeps the title, `A ▼ vs. B ▲` and any Recovery field; the district lines and Total
-  appear only when the image fails. Forfeits have no scoreboard. Corrections edit both posts.
+  appear only when the image fails. Forfeits have no scoreboard. In the Final channel, a match with a live
+  announcement shows its result only as the board on that announcement; war-style matches, forfeits before a
+  start, results that already had their own Final-channel post and failed renders still get a separate result
+  post there. Corrections edit every post that shows the result.
 - Helper captures scout images for submitted Final bases and queues captures for assigned Helper bases as
   soon as they are saved. Pending captures retry automatically. Scouting opens 30 minutes before the
   attacker's scheduled time. The opponent's bases lock when scouting opens or the start is accepted,
@@ -458,7 +466,9 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   start sequentially. The same post shows **Match Started** and **Store Result** after hosting starts.
 - The sequential progress message (`**QF4 · Sequential Hosting**`) has no fields: a status line with the
   current phase and a relative timestamp, followed by one row per district. A row shows when a challenge
-  was sent, an attack finished, or scores were stored. Job IDs and run details stay in `/match helper status`.
+  was sent, an attack finished, or scores were stored. Until scores are stored, a row shows Helper's live
+  values per player: `1 attack · 35%` while attacks come in, then `2⭐ 73%` once Helper verifies the score.
+  Job IDs and run details stay in `/match helper status`.
 - Continue opens a private district picker with the first unfinished district selected. Starting later
   leaves earlier unfinished districts available for another run.
 - Managers can select any districts with **Replay** on the latest closed Helper run before the Final

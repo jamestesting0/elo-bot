@@ -182,8 +182,8 @@ class TestLiveResultPublication(unittest.IsolatedAsyncioTestCase):
         self.channel.send.assert_not_awaited()
 
     async def test_deleted_live_announcement_creates_bound_result_replacement(self) -> None:
-        # Given: Discord confirms that the original public announcement was deleted.
-        self.channel.fetch_message.side_effect = ipy.errors.NotFound(MagicMock(status=404, reason="Not Found"))
+        # Given: the original public announcement was deleted, so the channel's fetch_message returns None.
+        self.channel.fetch_message.return_value = None
         # When: the complete live results are finalized.
         self.assertTrue(await self.finalize())
         # Then: a replacement contains the results and is bound durably.

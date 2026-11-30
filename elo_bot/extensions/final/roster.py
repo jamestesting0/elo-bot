@@ -226,12 +226,14 @@ class Roster:
         source = await Match.get(node.match_id)
         if source and source.thread_message_id:
             opening = await thread.fetch_message(source.thread_message_id)
-            embed = copy(opening.embeds[0])
-            attachments = [item for item in opening.attachments if item.filename != FINAL_MATCHUP_FILENAME]
-            if len(attachments) != len(opening.attachments):
-                embed.images = []
-            await edit_channel_message(opening, content=opening.content.replace(f"<@{leaving}>", f"<@{joining}>"),
-                                       embeds=[embed, *opening.embeds[1:]], attachments=attachments)
+            # A deleted opening message has nothing to rename.
+            if opening is not None and opening.embeds:
+                embed = copy(opening.embeds[0])
+                attachments = [item for item in opening.attachments if item.filename != FINAL_MATCHUP_FILENAME]
+                if len(attachments) != len(opening.attachments):
+                    embed.images = []
+                await edit_channel_message(opening, content=opening.content.replace(f"<@{leaving}>", f"<@{joining}>"),
+                                           embeds=[embed, *opening.embeds[1:]], attachments=attachments)
         await thread.add_member(int(joining))
         await thread.remove_member(int(leaving))
         await thread.send(f"{IMPORTANT_EMOJI} <@{joining}> replaced {names[leaving]}.",

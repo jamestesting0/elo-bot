@@ -5,28 +5,29 @@ from elo_bot.db.sequential_models import LIVE_SIDE, HelperSequentialRun
 from elo_bot.features.finals.persistence import transaction
 from elo_bot.features.hosting.sequential.policy import HELPER_DISTRICT_NAMES
 from elo_bot.features.hosting.sequential.runs import event_push, result_sides
-from elo_bot.integrations.helper_api import HelperSequentialOutcome, HelperSequentialResult
+from elo_bot.integrations.helper_api import HelperSequentialResult, HelperSequentialScore
 
 
-def outcome_side(run: HelperSequentialRun, outcome: HelperSequentialOutcome) -> int:
+def outcome_side(run: HelperSequentialRun, player: str) -> int:
     # Requests always send participant 0 as Helper's player_1, so the key fixes the side.
-    return run.side if run.side != LIVE_SIDE else int(outcome.player == "player_2")
+    return run.side if run.side != LIVE_SIDE else int(player == "player_2")
 
 
-def outcome_entry(outcome: HelperSequentialOutcome) -> str | None:
-    if outcome.status != "verified" or outcome.score is None:
+def outcome_entry(score: HelperSequentialScore) -> str | None:
+    if score.status != "complete":
         return None
-    return score_entry(outcome.score.stars_gained, outcome.score.destruction_gained)
+    return score_entry(score.stars_gained, score.destruction_gained)
 
 
 def storable_entries(run: HelperSequentialRun, result: HelperSequentialResult) -> dict[tuple[str, int], str]:
     entries = {}
     players = {"player_1", "player_2"} if run.side == LIVE_SIDE else {"player_1"}
-    for outcome in result.score_outcomes:
-        district = HELPER_DISTRICT_NAMES.get(outcome.district)
-        entry = outcome_entry(outcome)
-        if district in FINAL_DISTRICTS and entry is not None and outcome.player in players:
-            entries[(district, outcome_side(run, outcome))] = entry
+    for player, challenges in result.challenges.items():
+        for code, challenge in challenges.items():
+            district = HELPER_DISTRICT_NAMES.get(code)
+            entry = outcome_entry(challenge.score)
+            if district in FINAL_DISTRICTS and entry is not None and player in players:
+                entries[(district, outcome_side(run, player))] = entry
     if run.side == LIVE_SIDE:
         # A live district is stored only as a pair, so a replayed half-finished district never overwrites a score.
         entries = {key: entry for key, entry in entries.items() if (key[0], 1 - key[1]) in entries}

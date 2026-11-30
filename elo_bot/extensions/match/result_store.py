@@ -356,8 +356,9 @@ class MatchResultStoreCommands:
                             and current.participants[player].user_id == match.participants[player].user_id
                             and current.participants[player].result == match.participants[player].result):
                         channel = await self.bot.fetch_channel(int(match.thread))
-                        message = await channel.fetch_message(old_message_id)
-                        await mark_match_message_ended(message)
+                        message = await channel.fetch_message(old_message_id) if channel else None
+                        if message is not None:
+                            await mark_match_message_ended(message)
             except ipy.errors.NotFound:
                 pass
             except (ipy.errors.HTTPException, PyMongoError):

@@ -2,7 +2,7 @@
 
 from collections.abc import Awaitable, Callable
 import logging
-from typing import Literal, assert_never
+from typing import Any, Literal, assert_never
 
 import aiohttp
 import anyio
@@ -675,55 +675,45 @@ class HelperSequentialJobCreateRequest(HelperModel):
         return self
 
 
-class HelperSequentialRoundPlayer(HelperModel):
-    posted: bool
-    completed: bool
-    closed: bool
-
-
-class HelperSequentialRound(HelperModel):
-    districts: dict[str, str]
-    players: dict[str, HelperSequentialRoundPlayer]
-
-
-class HelperSequentialCompletion(HelperModel):
-    workflow_finished: bool
-    districts_completed: int
-    districts_total: int
-    rounds: list[HelperSequentialRound]
+class HelperSequentialAttack(HelperModel):
+    attack_number: int
+    invalid_replay: bool | None = None
+    selected_for_score: bool | None = None
+    stars: int | None = None
+    destruction: float | None = None
 
 
 class HelperSequentialScore(HelperModel):
+    status: Literal["pending", "running", "complete", "incomplete"]
     stars_gained: int | None = None
     destruction_gained: float | None = None
-
-
-class HelperSequentialOutcome(HelperModel):
-    district: str
-    player: str
-    status: Literal["verified", "unresolved"]
-    score: HelperSequentialScore | None = None
+    attacks: list[HelperSequentialAttack]
     cause: str | None = None
 
 
-class HelperSequentialPlayer(HelperModel):
-    key: str
-    tag: str
-
-
-class HelperSequentialMatchInfo(HelperModel):
-    players: list[HelperSequentialPlayer]
-    base_source: HelperSequentialBaseSource | None = None
+class HelperSequentialChallenge(HelperModel):
+    posted_at: float | None
+    completed_at: float | None
+    closed_at: float | None
+    score: HelperSequentialScore
 
 
 class HelperSequentialResult(HelperModel):
-    stage: str
-    score_status: Literal["complete", "incomplete"]
+    active_round: int
+    active_districts: dict[str, str]
+    # Keyed by player, then district code. Single-player results arrive without the player layer.
+    challenges: dict[str, dict[str, HelperSequentialChallenge]]
     label: str | None = None
     failure_cause: str | None = None
-    match: HelperSequentialMatchInfo
-    completion: HelperSequentialCompletion
-    score_outcomes: list[HelperSequentialOutcome]
+
+    @model_validator(mode="before")
+    @classmethod
+    def key_single_player_challenges(cls, data: Any) -> Any:
+        if isinstance(data, dict) and isinstance(challenges := data.get("challenges"), dict) and any(
+            isinstance(challenge, dict) and "score" in challenge for challenge in challenges.values()
+        ):
+            return {**data, "challenges": {"player_1": challenges}}
+        return data
 
 
 class HelperSequentialJob(HelperModel):

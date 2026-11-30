@@ -124,23 +124,28 @@ def match_document(**overrides) -> dict:
     return document
 
 
+def challenge(*, posted: bool = True, completed: bool = False, score: dict | None = None) -> dict:
+    return {"posted_at": 10.0 if posted else None, "completed_at": 20.0 if completed else None,
+            "closed_at": 30.0 if completed else None, "penalty_applicable": False,
+            "score": score or {"status": "pending", "stars_gained": None, "destruction_gained": None, "attacks": []}}
+
+
 def helper_result(completed: dict[str, list[str]], outcomes: list[dict], players=("player_1", "player_2")) -> dict:
-    return {
-        "stage": "RUNNING", "score_status": "incomplete",
-        "match": {"players": [{"key": key, "tag": f"#P{index + 1}"} for index, key in enumerate(players)]},
-        "completion": {"workflow_finished": False, "districts_completed": 0, "districts_total": 7, "rounds": [
-            {"districts": {key: code for key in players},
-             "players": {key: {"posted": True, "completed": code in completed.get(key, []), "closed": False}
-                         for key in players}}
-            for code in CODES
-        ]},
-        "score_outcomes": outcomes,
-    }
+    """Helper's sequential result: live challenges are keyed by player, single-player ones by district only."""
+    challenges = {key: {code: challenge(completed=code in completed.get(key, [])) for code in CODES} for key in players}
+    for outcome in outcomes:
+        challenges[outcome["player"]][outcome["district"]]["score"] = outcome["score"]
+    return {"active_round": 1, "active_districts": {key: CODES[0] for key in players},
+            "challenges": challenges if len(players) > 1 else challenges["player_1"]}
 
 
 def verified(code: str, player: str, stars: int = 3, destruction: float = 100.0) -> dict:
-    return {"district": code, "player": player, "status": "verified",
-            "score": {"stars_gained": stars, "destruction_gained": destruction}}
+    return {"district": code, "player": player, "score": {
+        "status": "complete", "stars_gained": stars, "destruction_gained": destruction, "attacks": [
+            {"attack_number": 1, "invalid_replay": False, "selected_for_score": True, "stars": None, "destruction": 40.0},
+            {"attack_number": 2, "invalid_replay": False, "selected_for_score": True, "stars": stars,
+             "destruction": destruction},
+        ]}}
 
 
 class TestSequentialClient(unittest.IsolatedAsyncioTestCase):
@@ -225,7 +230,41 @@ class TestScoreStorage(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(match["participants"][0]["result"][0], None)
 
 
+    async def test_war_scores_from_the_single_player_shape_go_to_the_hosted_side(self) -> None:
+        match = match_document()
+        run = run_document(side=1, player_tags=["#P2"])
+        await self.store(match, run, helper_result({}, [verified("BL", "player_1", 2, 85.0)], ("player_1",)))
+        self.assertEqual(match["participants"][0]["result"][1], None)
+        self.assertEqual(match["participants"][1]["result"][1], "2.85")
+
+
 class TestLedger(unittest.TestCase):
+    def test_runs_saved_in_the_previous_helper_format_still_read(self) -> None:
+        legacy = {
+            "stage": "FINISHED", "score_status": "incomplete", "label": "Finished - scores need review",
+            "match": {"players": [{"key": "player_1", "tag": "#P1"}, {"key": "player_2", "tag": "#P2"}]},
+            "completion": {"workflow_finished": True, "districts_completed": 1, "districts_total": 7, "rounds": [
+                {"districts": {"player_1": code, "player_2": code},
+                 "players": {key: {"posted": index < 2, "completed": index < 1, "closed": index < 1}
+                             for key in ("player_1", "player_2")}}
+                for index, code in enumerate(CODES)]},
+            "score_outcomes": [
+                {"district": "BC", "player": "player_1", "status": "verified",
+                 "score": {"stars_gained": 3, "destruction_gained": 100.0}},
+                {"district": "BC", "player": "player_2", "status": "unresolved", "cause": "replay_unavailable"},
+            ],
+        }
+        run = as_run(run_document(snapshot=legacy, state="TERMINAL", open=False, last_polled_at=50.0))
+        match = MagicMock(participants=[MagicMock(result=[None] * 7), MagicMock(result=[None] * 7)])
+
+        self.assertEqual(runs.remaining_districts(match, [run]), list(FINAL_DISTRICTS[1:]))
+        rows = ui.progress_embed(run, match).to_dict()["description"].splitlines()
+        self.assertIn(f"{ui.IMPORTANT_EMOJI} **Barbarian Camp** · Attacked · Scores missing · P1 `3⭐ 100%` · P2 `-`",
+                      rows)
+        self.assertIn(f"{ui.CLASHING_SWORD_EMOJI} **Balloon Lagoon** · Challenge sent", rows)
+        scores = ui.verified_versus_stored(run, runs.run_result(run), match)
+        self.assertIn("unresolved (replay_unavailable)", scores)
+
     def test_remaining_skips_played_and_stored_districts_and_keeps_final_order(self) -> None:
         live = run_document(snapshot=helper_result({"player_1": ["BC", "BL"], "player_2": ["BC"]}, []))
         match = MagicMock(participants=[MagicMock(result=[None, None, "3.100", None, None, None, None]),
@@ -234,11 +273,8 @@ class TestLedger(unittest.TestCase):
                          ["Balloon Lagoon", "Dragon Cliffs", "Golem Quarry", "Skeleton Park", "Goblin Mines"])
 
     def test_different_player_orders_keep_partly_played_districts_in_continuation(self) -> None:
-        snapshot = helper_result({"player_1": ["BC", "BL"], "player_2": []}, [])
-        for index, code in enumerate(("BL", "BW", "BC")):
-            record = snapshot["completion"]["rounds"][index]
-            record["districts"]["player_2"] = code
-            record["players"]["player_2"].update(posted=index < 2, completed=index < 2)
+        snapshot = helper_result({"player_1": ["BC", "BL"], "player_2": ["BL", "BW"]}, [])
+        snapshot["challenges"]["player_2"]["BC"] = challenge(posted=False)
         run = as_run(run_document(snapshot=snapshot))
         match = MagicMock(participants=[MagicMock(result=[None] * 7), MagicMock(result=[None] * 7)])
         self.assertEqual(runs.remaining_districts(match, [run]),
@@ -348,6 +384,7 @@ class TestLifecycle(unittest.IsolatedAsyncioTestCase):
         self.publish = self.enterContext(patch.object(service, "publish_progress", new=AsyncMock()))
         self.enterContext(patch.object(service, "progress_message", new=AsyncMock(return_value=None)))
         self.watch = self.enterContext(patch.object(service, "start_watcher"))
+        self.scoreboard = self.enterContext(patch.object(service, "refresh_live_scoreboard", new=AsyncMock()))
         self.ctx = MagicMock(author=MagicMock(id=7), channel=MagicMock(id=55), send=AsyncMock())
 
     async def test_create_outcomes_set_state_rollback_and_watching(self) -> None:
@@ -385,11 +422,9 @@ class TestLifecycle(unittest.IsolatedAsyncioTestCase):
         self.document.update(state="UNCERTAIN", create_request={
             "type": "host_sequential_live_match", "requested_by": "7", "payload": payload,
         })
-        result = helper_result({}, [])
-        result["match"]["base_source"] = "stored"
         existing = HelperSequentialJob.model_validate({
-            "id": JOB_ID, "type": "host_sequential_live_match", "status": "running", "created_at": 1,
-            "started_at": 2, "finished_at": None, "error": None, "result": result,
+            "id": JOB_ID, "type": "host_sequential_live_match_on_stored", "status": "running", "created_at": 1,
+            "started_at": 2, "finished_at": None, "error": None, "result": helper_result({}, []),
         })
         client = MagicMock(create=AsyncMock(return_value=rejected), read=AsyncMock(return_value=existing))
         with (
@@ -422,6 +457,42 @@ class TestLifecycle(unittest.IsolatedAsyncioTestCase):
         self.watch.assert_not_called()
         self.assertEqual(self.document["state"], "TERMINAL")
         self.assertIn("changed", self.ctx.send.await_args.args[0])
+
+    async def test_uncertain_run_does_not_adopt_another_matchs_job_in_the_same_clan(self) -> None:
+        # Helper reserves by clan and no longer echoes players, so the districts must identify the job.
+        self.document.update(state="UNCERTAIN", districts=list(FINAL_DISTRICTS[:3]))
+        other = helper_result({}, [])
+        other["challenges"] = {key: {code: challenge() for code in CODES[3:]} for key in ("player_1", "player_2")}
+        existing = HelperSequentialJob.model_validate({
+            "id": JOB_ID, "type": "host_sequential_live_match", "status": "running", "created_at": 1,
+            "started_at": 2, "finished_at": None, "error": None, "result": other,
+        })
+        client = MagicMock(create=AsyncMock(return_value=HelperJobCreateRejected(
+            error=f"reserved_by_sequential_job:{JOB_ID}")), read=AsyncMock(return_value=existing))
+        with (
+            patch.object(service, "helper_client", return_value=client),
+            patch.object(service, "choose", new=AsyncMock(return_value="seq_adopt")),
+        ):
+            await service.adopt_uncertain(MagicMock(), self.ctx, as_run(self.document))
+        self.assertNotEqual(self.document["job_id"], JOB_ID)
+        self.assertNotEqual(self.document["state"], "ACTIVE")
+
+    async def test_uncertain_run_does_not_adopt_an_older_job_with_the_same_districts(self) -> None:
+        # A full Final run always has the same seven districts, so only the creation time rules out an old job.
+        self.document.update(state="UNCERTAIN", created_at=10_000.0)
+        existing = HelperSequentialJob.model_validate({
+            "id": JOB_ID, "type": "host_sequential_live_match", "status": "running", "created_at": 5_000,
+            "started_at": 5_001, "finished_at": None, "error": None, "result": helper_result({}, []),
+        })
+        client = MagicMock(create=AsyncMock(return_value=HelperJobCreateRejected(
+            error=f"reserved_by_sequential_job:{JOB_ID}")), read=AsyncMock(return_value=existing))
+        with (
+            patch.object(service, "helper_client", return_value=client),
+            patch.object(service, "choose", new=AsyncMock(return_value="seq_adopt")),
+        ):
+            await service.adopt_uncertain(MagicMock(), self.ctx, as_run(self.document))
+        self.assertNotEqual(self.document["job_id"], JOB_ID)
+        self.assertNotEqual(self.document["state"], "ACTIVE")
 
     async def test_uncertain_replay_keeps_its_state_when_helper_reports_a_conflicting_job(self) -> None:
         self.document.update(state="UNCERTAIN", replay_baseline={"Barbarian Camp": ["2.70", "1.40"]})
@@ -734,6 +805,8 @@ class TestLifecycle(unittest.IsolatedAsyncioTestCase):
             await service.sync_run(bot, self.document["_id"])
         self.assertEqual(finish.await_count, 2)
         self.assertIsNone(self.document["terminal_cleanup"])
+        # Each check of a live run also refreshes its Final-channel scoreboard.
+        self.scoreboard.assert_awaited_with(bot, MATCH_ID)
 
     async def test_delayed_cancel_restores_first_start_once_after_retry(self) -> None:
         self.document.update(state="ACTIVE", job_id=JOB_ID, start_message_id=55)
@@ -894,10 +967,10 @@ class TestStatus(unittest.TestCase):
             {"player_1": ["BC", "BW"], "player_2": ["BC", "BW"]},
             [verified("BW", "player_1"), verified("BW", "player_2")],
         )
-        snapshot["stage"] = "SCORING"
-        for round_ in snapshot["completion"]["rounds"][3:]:
-            for player in round_["players"].values():
-                player["posted"] = False
+        snapshot["active_districts"] = {"player_1": "BW", "player_2": "BW"}
+        for challenges in snapshot["challenges"].values():
+            for code in CODES[3:]:
+                challenges[code] = challenge(posted=False)
         match = MagicMock(participants=[
             MagicMock(result=["3.100", None, "3.100", None, None, None, None]),
             MagicMock(result=["2.85", None, None, None, None, None, None]),
@@ -936,13 +1009,13 @@ class TestStatus(unittest.TestCase):
     def test_live_change_with_same_status_and_count_is_flagged(self) -> None:
         saved = helper_result({}, [])
         fresh = deepcopy(saved)
-        for player in saved["completion"]["rounds"][0]["players"].values():
-            player["posted"] = False
+        for challenges in saved["challenges"].values():
+            challenges["BC"]["posted_at"] = None
         run = as_run(run_document(snapshot=saved, job_status="running", error=None))
         live = HelperSequentialJob.model_validate({
             "id": JOB_ID, "type": "host_sequential_live_match", "status": "running", "created_at": 1,
             "started_at": 2, "finished_at": None, "error": None,
-            "result": {**fresh, "stage": "WAITING"},
+            "result": fresh,
         })
         embed = ui.status_embed(run, None, [], live, None, "Lantern Clan")
         live_field = next(field for field in embed.fields if field.name == "**Helper (live)**")

@@ -115,6 +115,42 @@ class TestMatchCommands(MatchCommandsCase):
             self.assertEqual(message.edit.await_args.kwargs["embeds"][0].title, "**Match Aborted**")
             self.assertEqual(message.edit.await_args.kwargs["components"], [])
 
+    async def test_host_button_saves_the_host_when_the_public_announcement_was_deleted(self) -> None:
+        # Regression: a deleted announcement made channel.fetch_message return None and the Host button crashed.
+        match = Match.model_construct(
+            id=PydanticObjectId(), token="TOKEN", matched_time=1, thread="12345", msg="888", is_war=False,
+            times=[100, 100], hosts=[None, None], host_clans=["#OLD", None], old_msgs=[777, None],
+            participants=[Participant(user_id="111"), Participant(user_id="222")],
+        )
+        thread_embed = ipy.Embed(title="**Match Started**", fields=[
+            ipy.EmbedField("**Time**", "100"), ipy.EmbedField("**Host**", "None"),
+            ipy.EmbedField("**Host Clan**", "Old Clan"),
+        ])
+        thread_message = MagicMock(id=777, _channel_id=12345, embeds=[thread_embed], components=[], edit=AsyncMock())
+        public_channel = MagicMock(id=MATCH_CHANNEL, fetch_message=AsyncMock(return_value=None), send=AsyncMock())
+        self.bot.fetch_channel.return_value = public_channel
+        ctx = MagicMock(spec=ipy.ComponentContext, message=thread_message, bot=self.bot, custom_id="match_host|TOKEN|0")
+        ctx.channel.id = ctx.channel_id = 12345
+        ctx.author = MagicMock(id=555, display_name="New Host", roles=[MagicMock(id=STAFF_ROLE)])
+        ctx.author.has_role.side_effect = lambda role: role == STAFF_ROLE
+        ctx.defer, ctx.send = AsyncMock(), AsyncMock()
+        collection = MagicMock(update_one=AsyncMock(return_value=MagicMock(matched_count=1)))
+        settings = MagicMock(use_state_management=True, state_management_save_previous=False, keep_nulls=True)
+        with (
+            patch("elo_bot.extensions.match.hosting.Match", find_one=AsyncMock(return_value=match)),
+            patch.object(Match, "find_one", new=AsyncMock(return_value=match)),
+            patch.object(Match, "get_pymongo_collection", return_value=collection),
+            patch.object(Match, "get_settings", return_value=settings),
+            patch("elo_bot.extensions.match.hosting.schedule_channel_name_edit"),
+        ):
+            await self.cog.host_match_button.callback.func(self.cog, ctx)
+
+        self.assertEqual(match.hosts, ["555", None])
+        self.assertIn("set yourself as the host", ctx.send.await_args.args[0])
+        public_channel.fetch_message.assert_awaited_once_with(888)
+        public_channel.send.assert_not_awaited()
+        self.assertIn("New Host", thread_message.edit.await_args.kwargs["embed"]["fields"][1]["value"])
+
     @patch(
         'elo_bot.extensions.match.hosting.get_start_base_store_slot_availability',
         new_callable=AsyncMock,

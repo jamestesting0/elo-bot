@@ -1,9 +1,11 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
+from beanie import PydanticObjectId
 
 from tests.integration._final_fixture import FinalScenarioCase
 from elo_bot.core.finals import FinalError
+from elo_bot.db import Match
 from elo_bot.features.finals.lifecycle import confirm_bracket, final_for_view
 from elo_bot.features.finals.matches import bind_thread
 from elo_bot.features.finals.recovery import recover_final
@@ -148,3 +150,54 @@ class TestFinalScoreboardPublication(FinalScenarioCase):
         corrected_progress = (await final_for_view()).result_progress[corrected.id]
         self.assertEqual((corrected_progress.message_id, corrected_progress.public_message_id),
                          (progress.message_id, progress.public_message_id))
+
+    async def announce(self, result):
+        """Give the result's match the live announcement a started live Final match has in the Final channel."""
+        announcement = await self.public.send(embed=ipy.Embed(title="**QF1 · Match Started**"))
+        announcement.embeds = [ipy.Embed(title="**QF1 · Match Started**")]
+        announcement.components = ["spectate"]
+        announcement._channel_id = self.final.channel_id
+        source = await Match.get(PydanticObjectId(result.source_match_id))
+        await source.set({"msg": str(announcement.id), "routing_channel_id": self.final.channel_id, "is_war": False})
+        self.public.send.reset_mock()
+        return announcement
+
+    async def test_announced_match_shows_its_result_board_only_on_the_announcement(self):
+        result = await self.save()
+        announcement = await self.announce(result)
+        await publish_result(self.bot, self.final, result)
+
+        self.public.send.assert_not_awaited()
+        self.thread.send.assert_awaited_once()
+        payload = announcement.edit.await_args.kwargs
+        self.assertEqual(payload["file"].file_name, "scoreboard.png")
+        self.assertEqual(payload["embeds"][0].image.url, "attachment://scoreboard.png")
+        self.assertEqual(payload["embeds"][0].title, "**QF1 · Match Ended**")
+        self.assertEqual(payload["components"], [])
+        progress = (await final_for_view()).result_progress[result.id]
+        self.assertTrue(progress.published)
+        self.assertEqual(progress.public_message_id, str(announcement.id))
+
+        # A correction re-renders the same announcement and still sends no second Final-channel post.
+        self.assertEqual(await recover_final(await final_for_view(), bot=self.bot), [])
+        self.public.send.reset_mock()  # Recovery republishes the bracket post; only result posts matter here.
+        edits = announcement.edit.await_count
+        corrected = await self.save(version=1, key="announced-correction", reason="Score typo")
+        await publish_result(self.bot, self.final, corrected)
+        self.public.send.assert_not_awaited()
+        self.assertEqual(announcement.edit.await_count, edits + 1)
+        self.assertEqual((await final_for_view()).result_progress[corrected.id].public_message_id, str(announcement.id))
+
+    async def test_failed_announcement_lookup_retries_instead_of_posting_a_second_result(self):
+        result = await self.save()
+        announcement = await self.announce(result)
+        self.public.fetch_message.side_effect = ipy.errors.HTTPException(MagicMock(status=503, reason="Unavailable"))
+        with self.assertRaises(FinalError):
+            await publish_result(self.bot, self.final, result)
+        self.public.send.assert_not_awaited()
+        self.assertFalse((await final_for_view()).result_progress[result.id].published)
+
+        self.public.fetch_message.side_effect = lambda message_id: self.public.messages[str(message_id)]
+        await publish_result(self.bot, self.final, result)
+        self.public.send.assert_not_awaited()
+        self.assertEqual(announcement.edit.await_args.kwargs["file"].file_name, "scoreboard.png")

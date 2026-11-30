@@ -31,6 +31,7 @@ from elo_bot.db import EloFinal, Match, Player
 from elo_bot.db.sequential_models import LIVE_SIDE, HelperSequentialRun, SequentialRunEvent
 from elo_bot.features.base_store.live import live_pair_ready, live_stores
 from elo_bot.features.base_store.publication import BaseStoreMessageConflict
+from elo_bot.features.finals.scoreboard import refresh_live_scoreboard
 from elo_bot.features.hosting.live.helper_live import (
     AutomaticLiveHost,
     parse_paired_live_bases,
@@ -39,6 +40,8 @@ from elo_bot.features.hosting.live.helper_live import (
 from elo_bot.features.hosting.sequential import ui
 from elo_bot.features.hosting.sequential.replay import open_replay, replay_scores, validate_replay_retry
 from elo_bot.features.hosting.sequential.policy import (
+    HELPER_CLOCK_SKEW_SECONDS,
+    HELPER_DISTRICT_NAMES,
     LIST_PAGE_SIZE,
     MAX_POLL_BACKOFF_SECONDS,
     POLL_INTERVAL_SECONDS,
@@ -504,11 +507,19 @@ async def stale_reason(run: HelperSequentialRun, match: Match | None) -> str | N
     return None
 
 
-def completed_codes(snapshot: dict | None) -> set[str]:
-    return played_district_codes(HelperSequentialResult.model_validate(snapshot)) if snapshot else set()
+def completed_codes(result: HelperSequentialResult | None) -> set[str]:
+    return played_district_codes(result) if result else set()
 
 
 async def sync_run(bot: ipy.Client, run_id: PydanticObjectId) -> HelperSequentialRun | None:
+    run = await _sync_run(bot, run_id)
+    if run is not None and run.side == LIVE_SIDE:
+        # Outside the run lock: the scoreboard takes the match message lock.
+        await refresh_live_scoreboard(bot, run.match_id)
+    return run
+
+
+async def _sync_run(bot: ipy.Client, run_id: PydanticObjectId) -> HelperSequentialRun | None:
     async with _RUN_LOCKS.setdefault(run_id, anyio.Lock()):
         run = await HelperSequentialRun.get(run_id)
         if run is None:
@@ -567,7 +578,7 @@ async def apply_read(
                 update |= event_push("poll_failed", reason)
             await collection.update_one({"_id": run.id}, update)
         case HelperSequentialJob() as job:
-            if run.replay_baseline is not None and (job.id != run.job_id or not players_match(run, job)):
+            if run.replay_baseline is not None and (job.id != run.job_id or not job_fits_run(run, job)):
                 reason = "Helper returned a job for a different replay or player pairing."
                 await collection.update_one({"_id": run.id}, {
                     "$set": {"last_polled_at": now, "last_poll_error": reason}, "$inc": {"poll_failures": 1},
@@ -580,7 +591,7 @@ async def apply_read(
             }})
             if job.status != run.job_status:
                 await record_event(run, "status", job.status)
-            for code in sorted(completed_codes(snapshot) - completed_codes(run.snapshot)):
+            for code in sorted(completed_codes(job.result or run_result(run)) - completed_codes(run_result(run))):
                 await record_event(run, "district_played", code)
             if match is not None and stale is None:
                 if run.replay_baseline is not None:
@@ -593,7 +604,8 @@ async def apply_read(
                 detail = f": {job.error}" if job.error else ""
                 result = job.result or run_result(run)
                 any_posted = result is not None and any(
-                    player.posted for record in result.completion.rounds for player in record.players.values()
+                    challenge.posted_at is not None
+                    for challenges in result.challenges.values() for challenge in challenges.values()
                 )
                 cleanup = None
                 if stale is None:
@@ -1024,12 +1036,14 @@ async def replay_from_button(bot: ipy.Client, ctx: ipy.ComponentContext, run_id:
                 reservation.release()
 
 
-def players_match(run: HelperSequentialRun, job: HelperSequentialJob) -> bool:
-    def normalized(tag: str) -> str:
-        return tag.upper().lstrip("#")
-    return job.result is None or [normalized(player.tag) for player in job.result.match.players] == [
-        normalized(tag) for tag in run.player_tags
-    ]
+def job_fits_run(run: HelperSequentialRun, job: HelperSequentialJob) -> bool:
+    # Helper does not echo the create payload, so the challenged districts and player count identify the job.
+    if job.result is None:
+        return True
+    challenges = job.result.challenges
+    return len(challenges) == len(result_sides(run.side)) and all(
+        {HELPER_DISTRICT_NAMES.get(code) for code in districts} == set(run.districts) for districts in challenges.values()
+    )
 
 
 async def adopt_uncertain(bot: ipy.Client, ctx: ipy.SlashContext, run: HelperSequentialRun) -> None:
@@ -1086,13 +1100,11 @@ async def _apply_recovery_choice(bot: ipy.Client, ctx: ipy.SlashContext, run: He
                 and (outcome.error or "").startswith(HELPER_SEQUENTIAL_RESERVATION_PREFIX)):
             job_id = outcome.error.removeprefix(HELPER_SEQUENTIAL_RESERVATION_PREFIX)
             existing = await helper_client().read(session, job_id)
-            if isinstance(existing, HelperSequentialJob) and players_match(run, existing):
-                existing_type = existing.job_type
-                if (existing_type == "host_sequential_live_match" and existing.result is not None
-                        and existing.result.match.base_source == "stored"):
-                    existing_type = "host_sequential_live_match_on_stored"
-                if existing_type == request.job_type:
-                    outcome = HelperJobCreated(id=job_id)
+            # A job from before this run (an earlier attempt in the same clan) is never adopted.
+            if (isinstance(existing, HelperSequentialJob) and existing.job_type == request.job_type
+                    and existing.created_at >= run.created_at - HELPER_CLOCK_SKEW_SECONDS
+                    and job_fits_run(run, existing)):
+                outcome = HelperJobCreated(id=job_id)
     await record_event(run, "adopt_checked", type(outcome).__name__, actor_id)
     await apply_create_outcome(bot, ctx, run, outcome)
 

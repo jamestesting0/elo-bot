@@ -10,7 +10,7 @@ from pymongo.errors import PyMongoError
 
 from elo_bot.core.finals import FinalError
 from elo_bot.db import EloFinal, Match
-from elo_bot.db.final_models import FinalMatchResult, FinalResultSnapshot
+from elo_bot.db.final_models import FinalMatchResult
 from elo_bot.discord.channels import ChannelLookupUnverified, fetch_existing_channel
 from elo_bot.discord.mentions import member_usernames
 from elo_bot.discord.message_edits import MessageEditUnconfirmed
@@ -19,37 +19,12 @@ from elo_bot.features.finals.lifecycle import refresh_display_names, reload_fina
 from elo_bot.features.finals.posts import PUBLICATION_LOCKS, PostContent, PostReference, publish_post
 from elo_bot.features.finals.rendering import render_scoreboard
 from elo_bot.features.finals.result_ui import result_embed
+from elo_bot.features.finals.announcement_board import attach_scoreboard, board_lock
+from elo_bot.features.finals.scoreboard import result_announcement, scoreboard_members
 
 
 def _result_nicknames(final: EloFinal, result: FinalMatchResult) -> dict[str, str]:
     return {user: name for user in result.snapshot.contestants if (name := final_nickname(final, user)) is not None}
-
-
-async def scoreboard_members(guild: ipy.Guild, snapshot: FinalResultSnapshot
-                             ) -> tuple[dict[str, ipy.Member | None], dict[str, bytes]]:
-    """Fetch the contestants and, for a played match, the avatars its scoreboard shows; either may be missing."""
-    members, avatars = {}, {}
-    for user in snapshot.contestants:
-        member = None
-        try:
-            with anyio.fail_after(5):
-                member = await guild.fetch_member(user)
-        except (ipy.errors.HTTPException, ClientError, TimeoutError, OSError):
-            member = None
-        members[user] = member
-        match snapshot.outcome:
-            case "Played":
-                if member and member.display_avatar:
-                    try:
-                        with anyio.fail_after(5):
-                            avatars[user] = await member.display_avatar.fetch(extension=".png", size=256)
-                    except (ipy.errors.HTTPException, ClientError, TimeoutError, OSError):
-                        avatars.pop(user, None)
-            case "Forfeit":
-                continue
-            case unreachable:
-                assert_never(unreachable)
-    return members, avatars
 
 
 async def publish_result(bot, final: EloFinal, result: FinalMatchResult) -> None:
@@ -126,7 +101,8 @@ async def publish_result(bot, final: EloFinal, result: FinalMatchResult) -> None
         names, avatars, members = {}, {}, {}
         rendered, render_error = None, None
         if channels:
-            members, avatars = await scoreboard_members(channels[0][1].guild, result.snapshot)
+            members, avatars = await scoreboard_members(channels[0][1].guild, result.snapshot.contestants,
+                                                        with_avatars=result.snapshot.outcome == "Played")
             final = await refresh_display_names(final, members)
             nicknames = _result_nicknames(final, result)
             names = {user: final_player_link(final, user, member) for user, member in members.items()}
@@ -142,6 +118,15 @@ async def publish_result(bot, final: EloFinal, result: FinalMatchResult) -> None
                 case unreachable:
                     assert_never(unreachable)
         refresh_content = bool(progress.image_error) or progress.published_nicknames != nicknames
+        announcement = None
+        if rendered:
+            try:
+                announcement = await result_announcement(bot, final, result.source_match_id, progress.public_message_id,
+                                                         progress.public_send_attempted)
+            except ipy.errors.HTTPException as error:
+                # Retry later rather than sending a second Final-channel post for a match that has an announcement.
+                failures.append(str(error))
+                channels = [(destination, channel) for destination, channel in channels if destination == "thread"]
         for destination, channel in channels:
             public = destination == "public"
             message_id = progress.public_message_id if public else progress.message_id
@@ -152,6 +137,21 @@ async def publish_result(bot, final: EloFinal, result: FinalMatchResult) -> None
                 message_id, attempted, nonce = (progress.public_message_id, progress.public_send_attempted,
                                                 progress.public_send_nonce)
             if message_id and published_repair == final.repair_pending and not refresh_content:
+                continue
+            if announcement is not None and destination != "thread":
+                # The Final channel shows a played result only as the board on the match's own announcement.
+                try:
+                    # The live refresh re-checks for a saved result under this lock, so it cannot follow this edit.
+                    async with board_lock(result.source_match_id):
+                        await attach_scoreboard(announcement, rendered, ended=True)
+                    updates = {f"{path}.public_message_id": str(announcement.id), f"{path}.public_send_attempted": True,
+                               f"{path}.public_published_repair_pending": final.repair_pending}
+                    if destination == "shared":
+                        updates.update({f"{path}.message_id": str(announcement.id),
+                                        f"{path}.published_repair_pending": final.repair_pending})
+                    await collection.update_one({"_id": final.id}, {"$set": updates})
+                except (ipy.errors.HTTPException, PyMongoError, MessageEditUnconfirmed) as error:
+                    failures.append(str(error))
                 continue
             nonce_key = f"final-result:{result.id}" if attempted else f"final-result:{result.id}:{destination}"
             nonce = nonce or sha256(nonce_key.encode()).hexdigest()[:24]

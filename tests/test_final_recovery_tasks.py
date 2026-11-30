@@ -9,7 +9,7 @@ from elo_bot.extensions.final import status
 
 
 class TestFinalRecoveryTasks(unittest.IsolatedAsyncioTestCase):
-    async def test_backfill_database_failure_still_starts_both_tasks_and_propagates(self):
+    async def test_backfill_database_failure_still_starts_every_task_and_propagates(self):
         error = PyMongoError("database unavailable")
         cog = MagicMock()
         callback = status.Status.on_start.callback
@@ -18,7 +18,8 @@ class TestFinalRecoveryTasks(unittest.IsolatedAsyncioTestCase):
                 await getattr(callback, "func", callback)(cog)
 
         self.assertIs(caught.exception, error)
-        self.assertEqual(cog.mock_calls, [call.recover_pending_finals.start(), call.prepare_final_scouting.start()])
+        self.assertEqual(cog.mock_calls, [call.recover_pending_finals.start(), call.prepare_final_scouting.start(),
+                                          call.refresh_final_scoreboards.start()])
 
     async def test_overlapping_final_sweep_does_not_repeat_cleanup(self):
         callback = status.Status.recover_pending_finals.callback

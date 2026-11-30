@@ -17,6 +17,7 @@ from elo_bot.features.finals.header_refresh import refresh_final_headers
 from elo_bot.features.finals.lifecycle import reload_final
 from elo_bot.features.finals.recovery import recover_final
 from elo_bot.features.finals.registration_posts import registration_posts_pending
+from elo_bot.features.finals.scoreboard import refresh_live_scoreboards
 from elo_bot.features.finals.scouting import prepare_open_scouting
 from elo_bot.features.finals.thread_archival import archive_final_threads, pending_archive_filter
 from elo_bot.features.matches.resources import free_match_clans, remove_helper_task
@@ -117,6 +118,14 @@ class Status:
     async def prepare_final_scouting(self):
         await prepare_open_scouting(self.bot)
 
+    # Stored results can change from any result entry, so live boards are compared on a short interval.
+    @ipy.Task.create(ipy.IntervalTrigger(seconds=15))
+    async def refresh_final_scoreboards(self):
+        try:
+            await refresh_live_scoreboards(self.bot)
+        except PyMongoError:
+            logging.getLogger(__name__).exception("Live Final scoreboards could not be checked")
+
     @ipy.listen(ipy.events.Startup)
     async def on_start(self):
         try:
@@ -128,6 +137,7 @@ class Status:
         finally:
             self.recover_pending_finals.start()
             self.prepare_final_scouting.start()
+            self.refresh_final_scoreboards.start()
 
     @final.subcommand(sub_cmd_name="dashboard", sub_cmd_description="Open the Final dashboard")
     @final_action

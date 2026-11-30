@@ -100,16 +100,24 @@ class TestLiveResultEmbed(unittest.IsolatedAsyncioTestCase):
         self.channel.send.assert_not_awaited()
 
     async def test_deleted_announcement_gets_a_bound_result_replacement(self) -> None:
-        # Given: Discord confirms the original announcement has been deleted.
-        self.channel.fetch_message.side_effect = ipy.errors.NotFound(MagicMock(status=404, reason="Not Found"))
-        # When: the results are published.
-        await self.publish()
-        # Then: a replacement is durably bound with the same results and no live controls.
-        self.channel.send.assert_awaited_once()
-        self.assertEqual(self.channel.send.await_args.kwargs["embed"].description, self.embed.description)
-        self.assertEqual(self.channel.send.await_args.kwargs["components"], [])
-        self.assertEqual(self.database["msg"], "43")
-        self.assertEqual(self.database["result_operation"]["public_message_id"], 43)
+        # A channel's fetch_message returns None for a deleted message; the bound result message may be gone too.
+        for bound in (None, 42):
+            with self.subTest(bound_result_message=bound):
+                self.database["msg"] = "42"
+                self.database["result_operation"]["public_message_id"] = bound
+                self.match.msg = "42"
+                self.match.result_operation.public_message_id = bound
+                self.channel.fetch_message.reset_mock(return_value=True)
+                self.channel.fetch_message.return_value = None
+                self.channel.send.reset_mock()
+                # When: the results are published.
+                await self.publish()
+                # Then: a replacement is durably bound with the same results and no live controls.
+                self.channel.send.assert_awaited_once()
+                self.assertEqual(self.channel.send.await_args.kwargs["embed"].description, self.embed.description)
+                self.assertEqual(self.channel.send.await_args.kwargs["components"], [])
+                self.assertEqual(self.database["msg"], "43")
+                self.assertEqual(self.database["result_operation"]["public_message_id"], 43)
 
     async def test_forbidden_announcement_does_not_create_duplicate(self) -> None:
         # Given: Discord access fails without establishing deletion.

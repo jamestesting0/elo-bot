@@ -9,6 +9,8 @@ LIST_PAGE_SIZE: Final = 10
 PROMPT_TIMEOUT_SECONDS: Final = 120
 # Unfinished cleanup after a Helper job ends blocks its clan and match; give up and report it after this.
 TERMINAL_CLEANUP_RETRY_SECONDS: Final = 60 * 60
+# Helper's clock may run behind ours; a job created this long before its run can still be that run's job.
+HELPER_CLOCK_SKEW_SECONDS: Final = 60
 
 HELPER_DISTRICT_NAMES: Final = {
     "CP": "Capital Peak",

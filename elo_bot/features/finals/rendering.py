@@ -1,10 +1,11 @@
+from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from collections.abc import Mapping, Sequence
 
 from PIL import Image, ImageDraw, ImageChops, ImageOps
 
-from elo_bot.core.finals import FinalError, NODE_IDS, FINAL_DISTRICTS
+from elo_bot.core.finals import FinalError, NODE_IDS
 from elo_bot.db import EloFinal
 from elo_bot.core.parsing import get_destruction, get_stars
 from elo_bot.db.final_models import FinalResultSnapshot
@@ -36,6 +37,16 @@ SCOREBOARD_TOTAL_STAR_RIGHTS = (451.5, 1015.5)
 SCOREBOARD_TOTAL_DESTRUCTION_CENTERS = (655.5, 1219.5)
 ELO_KINGS_AVATAR_BOXES = ((475, 728, 507, 760), (475, 772, 507, 804), (475, 817, 507, 849), (475, 862, 507, 894))
 ELO_KINGS_ROWS = len(ELO_KINGS_AVATAR_BOXES)
+
+# Stars and destruction for one district; a live board leaves unknown values as None.
+type ScoreCell = tuple[int | None, float | None]
+
+
+@dataclass(frozen=True, slots=True)
+class Scoreboard:
+    contestants: tuple[str, str]
+    cells: Mapping[str, Sequence[ScoreCell]]
+    winner: str | None = None
 
 
 def bracket_labels(final: EloFinal, picks: dict[str, str] | None = None) -> list[str]:
@@ -132,6 +143,15 @@ def render_bracket(final: EloFinal, picks: dict[str, str] | None = None,
 def render_scoreboard(final: EloFinal, snapshot: FinalResultSnapshot, avatars: dict[str, bytes],
                       usernames: Mapping[str, str] | None = None) -> bytes:
     """Render the saved scores in district order, preserving all template artwork."""
+    cells = {user: [(get_stars(score), get_destruction(score)) for score in scores]
+             for user, scores in snapshot.scores.items()}
+    return render_board(final, Scoreboard((snapshot.contestants[0], snapshot.contestants[1]), cells, snapshot.winner),
+                        avatars, usernames)
+
+
+def render_board(final: EloFinal, board: Scoreboard, avatars: dict[str, bytes],
+                 usernames: Mapping[str, str] | None = None) -> bytes:
+    """Render a finished or live board; a district without values stays blank."""
     try:
         with Image.open(SCOREBOARD_TEMPLATE) as source:
             image = source.convert("RGB")
@@ -141,26 +161,30 @@ def render_scoreboard(final: EloFinal, snapshot: FinalResultSnapshot, avatars: d
         centered_labels = []
         usernames = usernames or {}
         star_labels = []
-        for side, user in enumerate(snapshot.contestants):
-            color = "#e2cfad" if user != snapshot.winner else "#fff0d5"
-            name_color = "#e2cfad" if user != snapshot.winner else "#fff0d7"
+        for side, user in enumerate(board.contestants):
+            # Only a decided board mutes the loser.
+            color = "#e2cfad" if board.winner not in (None, user) else "#fff0d5"
+            name_color = "#e2cfad" if board.winner not in (None, user) else "#fff0d7"
             centered_labels.append((final.player_nicknames.get(user, user), SCOREBOARD_NAMES[side],
                                     name_color, 25, user))
             if user in avatars:
                 paste_avatar(image, avatars[user], SCOREBOARD_AVATARS[side])
             stars, destruction = [], []
-            for index, (_district, y) in enumerate(zip(FINAL_DISTRICTS, SCOREBOARD_ROWS, strict=True)):
-                score = snapshot.scores[user][index]
-                stars.append(get_stars(score))
-                destruction.append(get_destruction(score))
-                star_labels.append((str(stars[-1]), SCOREBOARD_STAR_RIGHTS[side], y, color, 27))
-                center = SCOREBOARD_DESTRUCTION_CENTERS[side]
-                centered_labels.append((f"{destruction[-1]}%", (center - 80, y - 22, center + 80, y + 22),
-                                        color, 27, None))
+            for (district_stars, district_destruction), y in zip(board.cells[user], SCOREBOARD_ROWS, strict=True):
+                if district_stars is None and district_destruction is None:
+                    continue
+                stars.append(district_stars or 0)
+                destruction.append(district_destruction or 0)
+                star_label = "-" if district_stars is None else str(district_stars)
+                star_labels.append((star_label, SCOREBOARD_STAR_RIGHTS[side], y, color, 27))
+                if district_destruction is not None:
+                    center = SCOREBOARD_DESTRUCTION_CENTERS[side]
+                    centered_labels.append((f"{district_destruction:g}%", (center - 80, y - 22, center + 80, y + 22),
+                                            color, 27, None))
             star_labels.append((str(sum(stars)), SCOREBOARD_TOTAL_STAR_RIGHTS[side], SCOREBOARD_TOTAL_CENTER,
                                 color, 31))
             center = SCOREBOARD_TOTAL_DESTRUCTION_CENTERS[side]
-            centered_labels.append((f"{sum(destruction)}%", (center - 90, SCOREBOARD_TOTAL_CENTER - 28,
+            centered_labels.append((f"{sum(destruction):g}%", (center - 90, SCOREBOARD_TOTAL_CENTER - 28,
                                         center + 90, SCOREBOARD_TOTAL_CENTER + 28), color, 31, None))
         for label, box, color, size, user in centered_labels:
             text, font = fitted_label(label, box[2] - box[0], size, username=usernames.get(user) if user else None,

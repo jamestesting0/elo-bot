@@ -816,24 +816,21 @@ class MatchResultCommands:
             embed.color = embed_color() if target == "summary" else RED_COLOR
             message = None
             if target == "public" and not message_id and not match.is_war and match.msg:
-                try:
-                    message = await channel.fetch_message(int(match.msg))
-                except ipy.errors.NotFound:
-                    pass
-                else:
+                message = await channel.fetch_message(int(match.msg))
+                if message is not None:
                     await bind_result_message(match, int(message.id), target="public")
                     message_id = int(message.id)
-            if message_id:
+            if message_id and message is None:
+                # A deleted result message is replaced by a new one below.
+                message = await channel.fetch_message(int(message_id))
+            if message is not None:
                 try:
-                    if message is None:
-                        message = await channel.fetch_message(int(message_id))
                     if target == "public" and not match.is_war:
                         await edit_channel_message(message, embed=embed, components=[])
                     else:
                         await edit_channel_message(message, embed=embed)
                 except ipy.errors.HTTPException:
-                    if message is not None:
-                        await _mark_result_publication_incomplete(message)
+                    await _mark_result_publication_incomplete(message)
                     raise
                 continue
             content = (

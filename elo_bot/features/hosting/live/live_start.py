@@ -349,7 +349,10 @@ async def publish_live_host_details(ctx: ipy.ComponentContext, match: Match, thr
         return True
     try:
         channel = await ctx.bot.fetch_channel(match.routing_channel_id if is_final_match(match) else MATCH_CHANNEL)
-        message = await channel.fetch_message(int(match.msg))
+        message = await channel.fetch_message(int(match.msg)) if channel else None
+        if message is None or not message.embeds:
+            # A deleted announcement has nothing to update; the next start of the match posts a new one.
+            return True
         embed = deepcopy(message.embeds[0])
         update_announcement(embed, host=field_value(thread_embed, "**Host**"),
                             host_clan=field_value(thread_embed, "**Host Clan**"))

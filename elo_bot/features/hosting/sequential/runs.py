@@ -10,7 +10,7 @@ from elo_bot.db.sequential_models import LIVE_SIDE, HelperSequentialRun, Sequent
 from elo_bot.features.hosting.sequential.policy import EVENT_LOG_LIMIT, HELPER_DISTRICT_NAMES, TRACKING_STALE_SECONDS
 from elo_bot.features.matches.resources import is_resource_match_side_locked
 from elo_bot.features.finals.persistence import transaction
-from elo_bot.integrations.helper_api import HelperSequentialResult, HelperSequentialRoundPlayer
+from elo_bot.integrations.helper_api import HelperSequentialResult
 
 
 def event_push(kind: str, detail: str = "", actor_id: str | None = None) -> dict:
@@ -133,27 +133,48 @@ def is_tracked(run: HelperSequentialRun, now: float) -> bool:
 
 
 def run_result(run: HelperSequentialRun) -> HelperSequentialResult | None:
-    return HelperSequentialResult.model_validate(run.snapshot) if run.snapshot else None
+    if not run.snapshot:
+        return None
+    if "challenges" in run.snapshot:
+        return HelperSequentialResult.model_validate(run.snapshot)
+    return HelperSequentialResult.model_validate(legacy_snapshot(run.snapshot, run.last_polled_at or run.created_at))
+
+
+def legacy_snapshot(snapshot: dict, observed_at: float) -> dict:
+    # Runs saved before Helper's 2026-11-30 result format hold flags without times; the last poll bounds them.
+    outcomes = {(outcome["player"], outcome["district"]): outcome for outcome in snapshot["score_outcomes"]}
+    rounds = snapshot["completion"]["rounds"]
+    challenges: dict[str, dict] = {}
+    for record in rounds:
+        for key, code in record["districts"].items():
+            flags = record["players"].get(key, {})
+            score: dict = {"status": "pending", "attacks": []}
+            if outcome := outcomes.get((key, code)):
+                score.update(outcome.get("score") or {}, cause=outcome.get("cause"),
+                             status="complete" if outcome["status"] == "verified" else "incomplete")
+            challenges.setdefault(key, {})[code] = {
+                **{f"{flag}_at": observed_at if flags.get(flag) else None for flag in ("posted", "completed", "closed")},
+                "score": score,
+            }
+    return {"active_round": len(rounds) or 1, "active_districts": rounds[-1]["districts"] if rounds else {},
+            "challenges": challenges, "label": snapshot.get("label"), "failure_cause": snapshot.get("failure_cause")}
 
 
 def result_sides(side: int) -> tuple[int, ...]:
     return (0, 1) if side == LIVE_SIDE else (side,)
 
 
-def district_states(result: HelperSequentialResult) -> dict[str, Literal["waiting", "in progress", "played"]]:
-    assignments: dict[str, dict[str, HelperSequentialRoundPlayer]] = {}
-    for record in result.completion.rounds:
-        for key, code in record.districts.items():
-            if (player := record.players.get(key)) is not None:
-                assignments.setdefault(code, {})[key] = player
+def district_codes(result: HelperSequentialResult) -> list[str]:
+    return list(dict.fromkeys(code for districts in result.challenges.values() for code in districts))
 
-    required_players = {player.key for player in result.match.players}
+
+def district_states(result: HelperSequentialResult) -> dict[str, Literal["waiting", "in progress", "played"]]:
     states: dict[str, Literal["waiting", "in progress", "played"]] = {}
-    for code, players in assignments.items():
-        completed = {key for key, player in players.items() if player.completed}
-        if required_players and required_players <= completed:
+    for code in district_codes(result):
+        challenges = [districts.get(code) for districts in result.challenges.values()]
+        if all(challenge is not None and challenge.completed_at is not None for challenge in challenges):
             states[code] = "played"
-        elif any(player.posted or player.completed for player in players.values()):
+        elif any(challenge is not None and challenge.posted_at is not None for challenge in challenges):
             states[code] = "in progress"
         else:
             states[code] = "waiting"

@@ -36120,6 +36120,17 @@
    "trigger": "IntervalTrigger"
   },
   {
+   "attr": "refresh_final_scoreboards",
+   "callback": {
+    "name": "refresh_final_scoreboards"
+   },
+   "owner": "FinalCommands",
+   "state": {
+    "delta": "datetime.timedelta(seconds=15)"
+   },
+   "trigger": "IntervalTrigger"
+  },
+  {
    "attr": "finished_giveaway_delete",
    "callback": {
     "name": "finished_giveaway_delete"

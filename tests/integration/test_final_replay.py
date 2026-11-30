@@ -13,6 +13,7 @@ from elo_bot.features.finals.matches import bind_thread
 from elo_bot.features.finals.result_drafts import create_result_draft, finish_result_draft
 from elo_bot.features.finals.results import FinalResultSubmission
 from elo_bot.features.hosting.sequential import service
+from elo_bot.features.hosting.sequential.policy import HELPER_DISTRICT_NAMES
 from elo_bot.features.hosting.sequential.replay import open_replay, replay_scores
 from elo_bot.features.hosting.sequential.runs import open_regular_run
 from elo_bot.features.matches.resources import claim_resource_clan, free_clan, try_reserve_resource_clan
@@ -22,9 +23,12 @@ from tests.integration._final_fixture import FinalScenarioCase
 JOB_ID = "a" * 32
 
 
+HELPER_DISTRICT_CODES = {name: code for code, name in HELPER_DISTRICT_NAMES.items()}
+
+
 def verified(district: str, player: str, stars: int, destruction: int) -> dict:
-    return {"district": district, "player": player, "status": "verified",
-            "score": {"stars_gained": stars, "destruction_gained": destruction}}
+    return {"district": district, "player": player,
+            "score": {"status": "complete", "stars_gained": stars, "destruction_gained": destruction, "attacks": []}}
 
 
 class TestFinalReplay(FinalScenarioCase):
@@ -79,15 +83,20 @@ class TestFinalReplay(FinalScenarioCase):
 
     async def poll(self, run: HelperSequentialRun, scores: list[dict] | None, status: str = "running",
                    *, match_commands=None) -> None:
+        result = None
+        if scores is not None:
+            codes = [HELPER_DISTRICT_CODES[district] for district in run.districts]
+            challenges = {f"player_{index}": {code: {
+                "posted_at": 2, "completed_at": None, "closed_at": None, "score": {"status": "pending", "attacks": []},
+            } for code in codes} for index in range(1, len(run.player_tags) + 1)}
+            for score in scores:
+                challenges[score["player"]][score["district"]].update(completed_at=3, closed_at=3, score=score["score"])
+            result = {"active_round": 1, "active_districts": {player: codes[0] for player in challenges},
+                      # Helper leaves out the player layer for a single player.
+                      "challenges": challenges if len(challenges) > 1 else challenges["player_1"]}
         job = HelperSequentialJob.model_validate({
             "id": JOB_ID, "type": run.create_request["type"], "status": status, "created_at": 1,
-            "started_at": 2, "finished_at": None if status == "running" else 3, "error": None,
-            "result": {"stage": "WAITING", "score_status": "incomplete",
-                       "match": {"players": [{"key": f"player_{i}", "tag": tag}
-                                             for i, tag in enumerate(run.player_tags, 1)]},
-                       "completion": {"workflow_finished": False, "districts_completed": 0,
-                                      "districts_total": len(run.districts), "rounds": []},
-                       "score_outcomes": scores} if scores is not None else None,
+            "started_at": 2, "finished_at": None if status == "running" else 3, "error": None, "result": result,
         })
         bot = MagicMock()
         bot.get_ext.return_value = match_commands
@@ -117,8 +126,7 @@ class TestFinalReplay(FinalScenarioCase):
         self.assertEqual((await Match.get(self.source.id)).participants[0].result[0], "2.70")
         pair = [partial, verified("BC", "player_2", 2, 85)]
         await self.poll(run, pair)
-        await self.poll(run, [*pair, verified("DC", "player_2", 3, 100),
-                              verified("BL", "player_1", 3, 100), verified("BL", "player_2", 3, 100)], "cancelled")
+        await self.poll(run, [*pair, verified("DC", "player_2", 3, 100)], "cancelled")
 
         saved = await Match.get(self.source.id)
         self.assertEqual([p.result[:4] for p in saved.participants], [

@@ -22,6 +22,7 @@ from elo_bot.features.finals.embeds import final_season_label
 
 
 _PUBLICATION_PLACEHOLDERS: Final = frozenset(("Updating…", "Updating...", "Loading…", "Loading..."))
+_SPECTATE_PREFIXES: Final = ("live_spectate|", "war_spectate|")
 FINAL_MATCH_PING: Final = f"<@&{FINAL_NOTIFICATION_ROLE}>"
 SCHEDULED_MATCH_TITLES: Final = frozenset(("**Match Scheduled**", "**Match Rescheduled**"))
 
@@ -60,19 +61,38 @@ def match_message_embeds(embeds: Sequence[ipy.Embed]) -> list[ipy.Embed | dict[s
     return result
 
 
+def _is_spectate(component: ipy.BaseComponent) -> bool:
+    return str(getattr(component, "custom_id", "") or "").startswith(_SPECTATE_PREFIXES)
+
+
 async def mark_match_message_ended(message: ipy.Message, *, clear_controls: bool = False) -> None:
+    """Mark a match message ended; an ended match has nothing to spectate, so Spectate always goes.
+
+    A war side keeps its other controls (``clear_controls=False``): its scores can still be corrected.
+    """
     if not message.embeds:
         return
     code, status = match_title_parts(message.embeds[0].title)
+    # Top-level components are usually action rows; other layout components hold no Spectate button.
+    has_spectate = any(_is_spectate(component) for row in message.components
+                       for component in getattr(row, "components", ()))
     if (status != "**Match Ended**"
             or message.embeds[0].color != RED_COLOR
             or any(embed.description in _PUBLICATION_PLACEHOLDERS for embed in message.embeds)
-            or (clear_controls and message.components)):
+            or (clear_controls and message.components) or has_spectate):
         embeds = deepcopy(message.embeds)
         embeds[0].title = match_title("**Match Ended**", code)
         embeds[0].color = RED_COLOR
         if clear_controls:
             await edit_channel_message(message, embeds=match_message_embeds(embeds), components=[])
+        elif has_spectate:
+            rows = []
+            for row in message.components:
+                if not isinstance(row, ipy.ActionRow):
+                    rows.append(row)
+                elif kept := [component for component in row.components if not _is_spectate(component)]:
+                    rows.append(ipy.ActionRow(*kept))
+            await edit_channel_message(message, embeds=match_message_embeds(embeds), components=rows)
         else:
             await edit_channel_message(message, embeds=match_message_embeds(embeds))
 

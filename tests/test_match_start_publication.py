@@ -372,6 +372,21 @@ class TestMatchStartPublication(MatchPublicationStateMixin, unittest.IsolatedAsy
         self.assertEqual(self.message_data["embeds"][0]["title"], "**Match Ended**")
         self.assertEqual(self.message_data["embeds"][0]["description"], "Keep this instruction.")
 
+    async def test_ending_a_war_side_removes_spectate_and_keeps_its_other_controls(self) -> None:
+        # A war side's score can still be corrected after it ends, but there is nothing left to spectate.
+        message = await war_start.complete_war_start(self.bot, self.ctx, self.war_request())
+        self.assertIn("war_spectate|TOKEN|0|1000", [component["custom_id"] for row in self.message_data["components"]
+                                                     for component in row["components"]])
+        await mark_match_message_ended(message)
+        self.assertEqual(self.message_data["embeds"][0]["title"], "**Match Ended**")
+        self.assertEqual([component["custom_id"] for row in self.message_data["components"]
+                          for component in row["components"]],
+                         ["host_clan_select|TOKEN|0", "match_host|TOKEN|0", "match_result_store|TOKEN|0",
+                          "match_abort|TOKEN|0"])
+        edits = self.bot.http.edit_message.await_count
+        await mark_match_message_ended(self.bot.cache.place_message_data(deepcopy(self.message_data)))
+        self.assertEqual(self.bot.http.edit_message.await_count, edits)
+
     async def test_committed_final_payload_can_restore_failed_discord_publication(self) -> None:
         # Given: the final edit failed after the exact payload was committed.
         self.bot.http.edit_message.side_effect = ipy.errors.HTTPException(response=MagicMock(status=500))

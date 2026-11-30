@@ -162,6 +162,8 @@ Back/Next belongs to form steps such as predictions; it never replaces history a
 control only when it gives the user an action they need: Matches opens useful detail, while a Refresh button
 on profiles was removed because it added nothing (leaderboards keep theirs). Retire controls with
 `components=[]` after completion, cancellation or expiry, and disable betting controls once betting closes.
+An ended match message never keeps 👀 Spectate (`mark_match_message_ended` removes it); an ended war side keeps
+its other controls so its scores can still be corrected.
 
 **Queue pause.** `/queue disable` stops new joins and scheduled ranked pairing. Players already waiting stay
 in the queue. `/queue enable` lets matchmaking resume; matches already created are not cancelled.

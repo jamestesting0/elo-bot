@@ -45,4 +45,14 @@ def scout_panel(match: Match, owner: str, attacker: int, district: int, *, manag
               for side in (0, 1)),
             placeholder="👁️ Select a player’s view", custom_id=f"{prefix}|view",
         )))
+    last = len(FINAL_DISTRICTS) - 1
+    # The district select already jumps to any district, so the page number is a label, not a jump button.
+    controls.append(ipy.ActionRow(
+        ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="◀️️", disabled=district == 0,
+                   custom_id=f"{prefix}|page|{attacker}|{max(district - 1, 0)}"),
+        ipy.Button(style=ipy.ButtonStyle.SECONDARY, label=f"{district + 1}/{last + 1}", disabled=True,
+                   custom_id=f"{prefix}|position"),
+        ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="▶️", disabled=district == last,
+                   custom_id=f"{prefix}|page|{attacker}|{min(district + 1, last)}"),
+    ))
     return embed, controls

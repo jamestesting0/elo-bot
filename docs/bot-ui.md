@@ -435,7 +435,8 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   attacker's scheduled time. The opponent's bases lock when scouting opens or the start is accepted,
   whichever comes first. Before scouting opens, `/match base scout` shows a relative countdown when the
   player's attack is scheduled. During scouting, attackers can run `/match base scout` in the Final match thread
-  and use the district dropdown to browse one image at a time in a private message. LVL1 managers can also select
+  and use the district dropdown, or the `◀️️` `3/7` `▶️` buttons under it, to browse one image at a time in a
+  private message. The page number is a label: the dropdown already jumps to any district. LVL1 managers can also select
   either player's attacking view. Each view follows that player's schedule and shows the other player's
   bases. Missing submissions are filled with Excellent Helper bases and scouted.
   A manual abort pauses scouting for both live players or the aborted war side. If you reschedule,

@@ -860,14 +860,22 @@ class MatchBaseCommands:
 
     @ipy.component_callback(re.compile(r"^finalscout\|\d+\|[a-f0-9]{24}\|(district|view)$"))
     async def final_scout_select(self, ctx: ipy.ComponentContext):
-        _, owner, match_id, _ = ctx.custom_id.split("|")
+        await self._show_scout_page(ctx, ctx.values[0] if len(ctx.values) == 1 else "")
+
+    @ipy.component_callback(re.compile(r"^finalscout\|\d+\|[a-f0-9]{24}\|page\|[01]\|[0-6]$"))
+    async def final_scout_page(self, ctx: ipy.ComponentContext):
+        await self._show_scout_page(ctx, ctx.custom_id.split("|", 4)[4])
+
+    async def _show_scout_page(self, ctx: ipy.ComponentContext, page: str):
+        """Show one attacker's view of one district; ``page`` is ``attacker|district``."""
+        _, owner, match_id, *_ = ctx.custom_id.split("|")
         if owner != str(ctx.author.id):
             await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
             return
-        if len(ctx.values) != 1 or not re.fullmatch(r"[01]\|[0-6]", ctx.values[0]):
+        if not re.fullmatch(r"[01]\|[0-6]", page):
             await ctx.send(f"{ERROR_EMOJI} This page no longer exists.", ephemeral=True)
             return
-        attacker, district = map(int, ctx.values[0].split("|"))
+        attacker, district = map(int, page.split("|"))
         await ctx.defer(edit_origin=True)
         match = await Match.get(match_id)
         if not match or match.thread != str(ctx.channel.id) or not is_final_match(match) or match.final_superseded:

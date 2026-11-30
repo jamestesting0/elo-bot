@@ -52,6 +52,18 @@ class TestFinalScouting(FinalUICase):
         await self.cog.final_scout_select.callback.func(self.cog, ctx)
         return ctx
 
+    async def press(self, panel, label: str, *, user: int):
+        button = next(button for button in panel.kwargs["components"][-1].components if button.label == label)
+        ctx = self.context(user, manager=False, component=True)
+        ctx.channel.id = 777
+        ctx.custom_id = button.custom_id
+        await self.cog.final_scout_page.callback.func(self.cog, ctx)
+        return ctx
+
+    @staticmethod
+    def pages(panel) -> list[tuple[str, bool]]:
+        return [(button.label, button.disabled) for button in panel.kwargs["components"][-1].components]
+
     def link(self, district: str) -> str:
         code = next(code for code, name in DISTRICT_CODES_REVERSED.items() if name == district)
         return f"https://link.clashofclans.com/en?action=OpenLayout&id=TH15%3ACC%{code}%3AAAAAA"
@@ -241,7 +253,7 @@ class TestFinalScouting(FinalUICase):
         panel = player.send.await_args
         self.assertTrue(panel.kwargs["ephemeral"])
         self.assertEqual(panel.kwargs["embed"].image.url, "https://cdn.example/opponent.webp")
-        district_menu, = panel.kwargs["components"]
+        district_menu, _pages = panel.kwargs["components"]
         self.assertEqual([option.label for option in district_menu.components[0].options],
                          self.source.final_districts)
 
@@ -263,6 +275,34 @@ class TestFinalScouting(FinalUICase):
         self.assertTrue(outsider.send.await_args.args[0].startswith(str(ERROR_EMOJI)))
         other_player = await self.select(panel, 0, 0, user=int(self.players[1]))
         self.assertTrue(other_player.send.await_args.args[0].startswith(str(ERROR_EMOJI)))
+        other_player.edit_origin.assert_not_awaited()
+
+    async def test_page_buttons_under_the_district_select_step_through_the_districts(self):
+        images = {index: f"https://cdn.example/{index}.webp" for index in (0, 1, 5, 6)}
+        await self.source.set({f"participants.1.bases.{index}": BaseLink(
+            link=str(index), image=url, scout_view=True).model_dump() for index, url in images.items()})
+        await self.schedule(20)
+        player = self.player(0)
+        await self.cog.match_base_scout.callback.func(self.cog, player)
+        panel = player.send.await_args
+        select_row, page_row = panel.kwargs["components"]
+        self.assertIsInstance(select_row.components[0], ipy.StringSelectMenu)
+        self.assertEqual(self.pages(panel), [("◀️️", True), ("1/7", True), ("▶️", False)])
+
+        forward = await self.press(panel, "▶️", user=int(self.players[0]))
+        middle = forward.edit_origin.await_args
+        self.assertEqual(middle.kwargs["embed"].image.url, images[1])
+        self.assertEqual([option.label for option in middle.kwargs["components"][0].components[0].options
+                          if option.default], [self.source.final_districts[1]])
+        self.assertEqual(self.pages(middle), [("◀️️", False), ("2/7", True), ("▶️", False)])
+
+        last = (await self.select(middle, 0, 6, user=int(self.players[0]))).edit_origin.await_args
+        self.assertEqual(self.pages(last), [("◀️️", False), ("7/7", True), ("▶️", True)])
+        back = await self.press(last, "◀️️", user=int(self.players[0]))
+        self.assertEqual(back.edit_origin.await_args.kwargs["embed"].image.url, images[5])
+
+        other_player = await self.press(middle, "▶️", user=int(self.players[1]))
+        self.assertIn("another user's components", other_player.send.await_args.args[0])
         other_player.edit_origin.assert_not_awaited()
 
     async def test_manager_switches_attackers_on_the_same_district_with_independent_opening_times(self):
@@ -297,7 +337,7 @@ class TestFinalScouting(FinalUICase):
         await self.cog.final_scout_select.callback.func(self.cog, unlocked)
         update = client.http.edit_interaction_message.await_args.args[0]
         self.assertEqual([embed["image"]["url"] for embed in update["embeds"]], [first.image])
-        district, view = [row["components"][0] for row in update["components"]]
+        district, view = [row["components"][0] for row in update["components"][:2]]
         self.assertEqual([option["label"] for option in district["options"] if option.get("default")],
                          ["Builder's Workshop"])
         self.assertEqual([option["label"] for option in view["options"] if option.get("default")],

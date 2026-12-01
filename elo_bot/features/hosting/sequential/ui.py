@@ -320,9 +320,8 @@ def list_line(run: HelperSequentialRun, now: float, clan_name: str) -> str:
             f"{run.state} · Helper {run.job_status or '-'} · {progress} · checked {relative_time(run.last_polled_at)}")
 
 
-def list_embed(runs: list[HelperSequentialRun], clan_names: dict[str, str]) -> ipy.Embed:
-    now = time.time()
-    description = "\n".join(list_line(run, now, clan_names[run.host_clan_tag]) for run in runs) or "No matching Helper runs."
+def list_embed(lines: list[str]) -> ipy.Embed:
+    description = "\n".join(lines) or "No matching Helper runs."
     return ipy.Embed(title="**Helper Runs**", description=description,
                      footer=ipy.EmbedFooter(text=FOOTER_TEXT, icon_url=footer_image()), color=embed_color())
 

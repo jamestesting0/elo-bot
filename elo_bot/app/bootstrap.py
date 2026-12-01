@@ -41,6 +41,7 @@ from elo_bot.db import (
     ServerState,
     StickyMessage,
 )
+from elo_bot.db.chat_reset_models import CLAN_CHAT_RESET_INDEXES, ClanChatReset
 from elo_bot.db.final_draft_models import FinalResultDraft
 from elo_bot.db.final_invitation_models import FinalInvitation
 from elo_bot.db.final_models import FinalMatchResult, FinalPlayerProfile, FinalPrediction
@@ -127,6 +128,7 @@ async def main():
             FinalBet,
             HelperSequentialRun,
             DeletedThreadCleanup,
+            ClanChatReset,
             TimestampPreference,
             TimestampDraft,
             TimestampPost,
@@ -143,6 +145,7 @@ async def main():
         BaseFingerprintTask.get_pymongo_collection().create_indexes(FINGERPRINT_TASK_INDEXES),
         BaseExtractionRun.get_pymongo_collection().create_indexes(EXTRACTION_RUN_INDEXES),
         HelperSequentialRun.get_pymongo_collection().create_indexes(SEQUENTIAL_RUN_INDEXES),
+        ClanChatReset.get_pymongo_collection().create_indexes(CLAN_CHAT_RESET_INDEXES),
         TimestampDraft.get_pymongo_collection().create_indexes(TIMESTAMP_DRAFT_INDEXES),
         TimestampPost.get_pymongo_collection().create_indexes(TIMESTAMP_POST_INDEXES),
     )

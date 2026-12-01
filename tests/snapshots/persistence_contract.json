@@ -922,6 +922,162 @@
     "use_state_management": true
    }
   },
+  "ClanChatReset": {
+   "schema": {
+    "$defs": {
+     "PydanticObjectId": {
+      "example": "5eb7cf5a86d9755df3a6c593",
+      "maxLength": 24,
+      "minLength": 24,
+      "pattern": "^[0-9a-f]{24}$",
+      "type": "string"
+     }
+    },
+    "description": "A Helper chat reset. While open it holds its clan; a restarted bot cancels it and frees the clan.",
+    "properties": {
+     "_id": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/PydanticObjectId"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "MongoDB document ObjectID"
+     },
+     "channel_id": {
+      "pattern": "^[0-9]+$",
+      "title": "Channel Id",
+      "type": "string"
+     },
+     "clan_name": {
+      "title": "Clan Name",
+      "type": "string"
+     },
+     "clan_tag": {
+      "title": "Clan Tag",
+      "type": "string"
+     },
+     "created_at": {
+      "title": "Created At",
+      "type": "number"
+     },
+     "finished_at": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Finished At"
+     },
+     "hold": {
+      "title": "Hold",
+      "type": "string"
+     },
+     "job_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Job Id"
+     },
+     "job_status": {
+      "anyOf": [
+       {
+        "enum": [
+         "queued",
+         "running",
+         "succeeded",
+         "failed",
+         "cancelled"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Job Status"
+     },
+     "last_event": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Last Event"
+     },
+     "message_id": {
+      "anyOf": [
+       {
+        "pattern": "^[0-9]+$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Message Id"
+     },
+     "open": {
+      "default": true,
+      "title": "Open",
+      "type": "boolean"
+     },
+     "outcome": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Outcome"
+     },
+     "requested_by": {
+      "pattern": "^[0-9]+$",
+      "title": "Requested By",
+      "type": "string"
+     }
+    },
+    "required": [
+     "clan_tag",
+     "clan_name",
+     "hold",
+     "requested_by",
+     "channel_id"
+    ],
+    "title": "ClanChatReset",
+    "type": "object"
+   },
+   "settings": {
+    "indexes": [
+     "IndexModel({'open': 1, 'created_at': -1}, name='clan_chat_reset_open')",
+     "IndexModel({'clan_tag': 1, 'created_at': -1}, name='clan_chat_reset_clan')"
+    ],
+    "name": "clan_chat_resets",
+    "use_state_management": true
+   }
+  },
   "DeletedThreadCleanup": {
    "schema": {
     "$defs": {
@@ -7620,6 +7776,24 @@
       "fingerprint_extraction.status": 1
      },
      "name": "fingerprint_extraction.status_1"
+    }
+   ]
+  ],
+  "CLAN_CHAT_RESET_INDEXES": [
+   [
+    {
+     "key": {
+      "created_at": -1,
+      "open": 1
+     },
+     "name": "clan_chat_reset_open"
+    },
+    {
+     "key": {
+      "clan_tag": 1,
+      "created_at": -1
+     },
+     "name": "clan_chat_reset_clan"
     }
    ]
   ],

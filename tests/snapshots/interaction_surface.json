@@ -13985,7 +13985,7 @@
    "scopes": [
     0
    ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='List Helper sequential runs'>",
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='List Helper sequential runs and chat resets'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='list'>",
    "type": "SlashCommand"
   },
@@ -14056,6 +14056,67 @@
    "auto_defer": "Missing",
    "autocomplete_callbacks": {},
    "callback": {
+    "name": "match_helper_reset_chat"
+   },
+   "checks": [
+    {
+     "closure": [
+      [
+       1033926947312517252,
+       1033933093633007707,
+       1079148582579470397,
+       1339318723957489727,
+       1214058812831694858
+      ]
+     ],
+     "factory": "has_any_role.<locals>.check",
+     "name": "check"
+    }
+   ],
+   "cmd_id": {},
+   "contexts": [
+    "ContextType.GUILD",
+    "ContextType.BOT_DM",
+    "ContextType.PRIVATE_CHANNEL"
+   ],
+   "cooldown": "Missing",
+   "default_member_permissions": null,
+   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
+   "dm_permission": true,
+   "enabled": true,
+   "error_callback": null,
+   "extension": "MatchCommands",
+   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
+   "group_name": "<LocalisedName: default_locale=english_us, value='helper'>",
+   "integration_types": [
+    "IntegrationType.GUILD_INSTALL"
+   ],
+   "max_concurrency": "Missing",
+   "name": "<LocalisedName: default_locale=english_us, value='match'>",
+   "nsfw": false,
+   "options": [
+    "SlashCommandOption()"
+   ],
+   "parameters": {
+    "clan": "SlashCommandParameter(name='clan', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
+   },
+   "post_run_callback": null,
+   "pre_run_callback": null,
+   "resolved": "match helper reset-chat",
+   "scope": "0",
+   "scopes": [
+    0
+   ],
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Have Helper send 1 to 100 in a host clan's chat'>",
+   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='reset-chat'>",
+   "type": "SlashCommand"
+  },
+  {
+   "_application_id": null,
+   "_uses_arg": false,
+   "auto_defer": "Missing",
+   "autocomplete_callbacks": {},
+   "callback": {
     "name": "match_helper_status"
    },
    "checks": [
@@ -14097,9 +14158,11 @@
    "options": [
     "SlashCommandOption()",
     "SlashCommandOption()",
+    "SlashCommandOption()",
     "SlashCommandOption()"
    ],
    "parameters": {
+    "clan": "SlashCommandParameter(name='clan', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
     "export": "SlashCommandParameter(name='export', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=False, converter=None, _option_name=None)",
     "hidden": "SlashCommandParameter(name='hidden', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=True, converter=None, _option_name=None)",
     "player": "SlashCommandParameter(name='player', type=int | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)"
@@ -14111,7 +14174,7 @@
    "scopes": [
     0
    ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Show this match's Helper sequential run'>",
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Show this match's Helper sequential run or a clan's chat reset'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='status'>",
    "type": "SlashCommand"
   },
@@ -18856,6 +18919,52 @@
     "_application_id": null,
     "auto_defer": "Missing",
     "callback": {
+     "name": "clan_chat_reset_cancel"
+    },
+    "checks": [
+     {
+      "closure": [
+       [
+        1033926947312517252,
+        1033933093633007707,
+        1079148582579470397,
+        1339318723957489727,
+        1214058812831694858
+       ]
+      ],
+      "factory": "has_any_role.<locals>.check",
+      "name": "check"
+     }
+    ],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "MatchCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^clan_chat_reset_cancel\\\\|[0-9a-f]{24}$')]",
+    "nsfw": false,
+    "pattern": "^clan_chat_reset_cancel\\|[0-9a-f]{24}$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
      "name": "confirm_occupied_match_button"
     },
     "checks": [],
@@ -22823,7 +22932,7 @@
          1,
          2
         ],
-        "description": "List Helper sequential runs",
+        "description": "List Helper sequential runs and chat resets",
         "description_localizations": null,
         "integration_types": [
          0
@@ -22927,7 +23036,7 @@
             "value": "#2JYGQG9G0"
            }
           ],
-          "description": "Only runs in this clan",
+          "description": "Only runs and chat resets in this clan",
           "description_localizations": null,
           "max_length": null,
           "max_value": null,
@@ -23005,7 +23114,90 @@
          1,
          2
         ],
-        "description": "Show this match's Helper sequential run",
+        "description": "Have Helper send 1 to 100 in a host clan's chat",
+        "description_localizations": null,
+        "integration_types": [
+         0
+        ],
+        "name": "reset-chat",
+        "name_localizations": null,
+        "options": [
+         {
+          "autocomplete": false,
+          "channel_types": null,
+          "choices": [
+           {
+            "name": "Balloon Moon",
+            "name_localizations": null,
+            "value": "#2RY0QP8GY"
+           },
+           {
+            "name": "Sen's Fortress",
+            "name_localizations": null,
+            "value": "#2JGGGR2QL"
+           },
+           {
+            "name": "BAMBOO DONATER",
+            "name_localizations": null,
+            "value": "#2YVGQ2YQL"
+           },
+           {
+            "name": "2 duals in 1",
+            "name_localizations": null,
+            "value": "#2J9GV29RV"
+           },
+           {
+            "name": "Helper's Forge",
+            "name_localizations": null,
+            "value": "#2J9CYJG88"
+           },
+           {
+            "name": "The Senate",
+            "name_localizations": null,
+            "value": "#2RGULPGUY"
+           },
+           {
+            "name": "Silent Stock",
+            "name_localizations": null,
+            "value": "#2GYQQGPUP"
+           },
+           {
+            "name": "✨✨✨✨✨✨✨✨✨✨",
+            "name_localizations": null,
+            "value": "#2R0VLCRPV"
+           },
+           {
+            "name": "Star ⭐️",
+            "name_localizations": null,
+            "value": "#2RRPQYCQY"
+           },
+           {
+            "name": "Asterism",
+            "name_localizations": null,
+            "value": "#2JYGQG9G0"
+           }
+          ],
+          "description": "The host clan whose chat to reset",
+          "description_localizations": null,
+          "max_length": null,
+          "max_value": null,
+          "min_length": null,
+          "min_value": null,
+          "name": "clan",
+          "name_localizations": null,
+          "required": true,
+          "type": 3
+         }
+        ],
+        "type": 1
+       },
+       {
+        "contexts": [
+         0,
+         1,
+         2
+        ],
+        "description": "Show this match's Helper sequential run or a clan's chat reset",
         "description_localizations": null,
         "integration_types": [
          0
@@ -23068,6 +23260,72 @@
           "name_localizations": null,
           "required": false,
           "type": 5
+         },
+         {
+          "autocomplete": false,
+          "channel_types": null,
+          "choices": [
+           {
+            "name": "Balloon Moon",
+            "name_localizations": null,
+            "value": "#2RY0QP8GY"
+           },
+           {
+            "name": "Sen's Fortress",
+            "name_localizations": null,
+            "value": "#2JGGGR2QL"
+           },
+           {
+            "name": "BAMBOO DONATER",
+            "name_localizations": null,
+            "value": "#2YVGQ2YQL"
+           },
+           {
+            "name": "2 duals in 1",
+            "name_localizations": null,
+            "value": "#2J9GV29RV"
+           },
+           {
+            "name": "Helper's Forge",
+            "name_localizations": null,
+            "value": "#2J9CYJG88"
+           },
+           {
+            "name": "The Senate",
+            "name_localizations": null,
+            "value": "#2RGULPGUY"
+           },
+           {
+            "name": "Silent Stock",
+            "name_localizations": null,
+            "value": "#2GYQQGPUP"
+           },
+           {
+            "name": "✨✨✨✨✨✨✨✨✨✨",
+            "name_localizations": null,
+            "value": "#2R0VLCRPV"
+           },
+           {
+            "name": "Star ⭐️",
+            "name_localizations": null,
+            "value": "#2RRPQYCQY"
+           },
+           {
+            "name": "Asterism",
+            "name_localizations": null,
+            "value": "#2JYGQG9G0"
+           }
+          ],
+          "description": "Show this clan's latest chat reset instead",
+          "description_localizations": null,
+          "max_length": null,
+          "max_value": null,
+          "min_length": null,
+          "min_value": null,
+          "name": "clan",
+          "name_localizations": null,
+          "required": false,
+          "type": 3
          }
         ],
         "type": 1

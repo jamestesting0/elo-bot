@@ -3,6 +3,7 @@ import re
 import interactions as ipy
 from beanie import PydanticObjectId
 
+import elo_bot.features.hosting.chat_reset as chat_reset
 import elo_bot.features.hosting.sequential.service as sequential_service
 from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.config.game import HOST_CLAN_CHOICES
@@ -52,24 +53,29 @@ async def thread_match(ctx: ipy.SlashContext) -> Match | None:
 
 
 class MatchSequentialCommands:
-    @helper_group.subcommand(sub_cmd_name="status", sub_cmd_description="Show this match's Helper sequential run")
+    @helper_group.subcommand(sub_cmd_name="status", sub_cmd_description="Show this match's Helper sequential run or a clan's chat reset")
     @ipy.check(ipy.has_any_role(*LVL2_ROLES))
     @ipy.slash_option(name="player", description="The war side to show; leave blank for the latest run",
                       opt_type=ipy.OptionType.INTEGER, choices=PLAYER_CHOICES)
     @ipy.slash_option(name="export", description="Attach the full debug file", opt_type=ipy.OptionType.BOOLEAN)
     @ipy.slash_option(name="hidden", description="Only show the result to you", opt_type=ipy.OptionType.BOOLEAN)
+    @ipy.slash_option(name="clan", description="Show this clan's latest chat reset instead",
+                      opt_type=ipy.OptionType.STRING, choices=HOST_CLAN_CHOICES)
     async def match_helper_status(self, ctx: ipy.SlashContext, player: int | None = None, export: bool = False,
-                                  hidden: bool = True) -> None:
+                                  hidden: bool = True, clan: str | None = None) -> None:
         await ctx.defer(ephemeral=hidden)
+        if clan is not None:
+            await chat_reset.status(self, self.bot, ctx, clan, export=export, hidden=hidden)
+            return
         if match := await thread_match(ctx):
             side = sequential_service.match_side(match, player) if player is not None or not match.is_war else None
             await sequential_service.status(self.bot, ctx, match, side, export=export, hidden=hidden)
 
-    @helper_group.subcommand(sub_cmd_name="list", sub_cmd_description="List Helper sequential runs")
+    @helper_group.subcommand(sub_cmd_name="list", sub_cmd_description="List Helper sequential runs and chat resets")
     @ipy.check(ipy.has_any_role(*LVL2_ROLES))
     @ipy.slash_option(name="state", description="Which runs to list", opt_type=ipy.OptionType.STRING,
                       choices=STATE_CHOICES)
-    @ipy.slash_option(name="clan", description="Only runs in this clan", opt_type=ipy.OptionType.STRING,
+    @ipy.slash_option(name="clan", description="Only runs and chat resets in this clan", opt_type=ipy.OptionType.STRING,
                       choices=HOST_CLAN_CHOICES)
     @ipy.slash_option(name="hidden", description="Only show the result to you", opt_type=ipy.OptionType.BOOLEAN)
     async def match_helper_list(self, ctx: ipy.SlashContext, state: str = "open", clan: str | None = None,

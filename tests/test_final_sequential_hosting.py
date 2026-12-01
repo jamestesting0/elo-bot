@@ -1056,6 +1056,7 @@ class TestRunList(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(HelperSequentialRun, "find", return_value=cursor),
             patch.object(service.resources.Clan, "find", return_value=clans),
+            patch.object(service.chat_reset, "list_resets", new=AsyncMock(return_value=[])),
         ):
             return await service.list_page("all", "#CLAN", page)
 

@@ -22,9 +22,11 @@ from elo_bot.extensions.match.hosting import MatchHostingCommands
 from elo_bot.extensions.match.settings import MatchSettingsCommands
 from elo_bot.extensions.match.dashboards import MatchDashboardTasks
 from elo_bot.extensions.match.sequential import MatchSequentialCommands
+from elo_bot.extensions.match.chat_reset import MatchChatResetCommands
+from elo_bot.features.hosting.chat_reset import resume_chat_resets
 
 
-class MatchCommands(QueueCommands, MatchLifecycleCommands, MatchStakeCommands, MatchBaseCommands, MatchBaseStoreCommands, MatchResultCommands, MatchResultStoreCommands, MatchHostingCommands, MatchSettingsCommands, MatchDashboardTasks, MatchSequentialCommands, ipy.Extension):
+class MatchCommands(QueueCommands, MatchLifecycleCommands, MatchStakeCommands, MatchBaseCommands, MatchBaseStoreCommands, MatchResultCommands, MatchResultStoreCommands, MatchHostingCommands, MatchSettingsCommands, MatchDashboardTasks, MatchSequentialCommands, MatchChatResetCommands, ipy.Extension):
     # Class attributes so interactions.py registers the /match command and its groups with this extension.
     base = groups.base
     base_group = groups.base_group
@@ -153,6 +155,10 @@ class MatchCommands(QueueCommands, MatchLifecycleCommands, MatchStakeCommands, M
             await sync_base_store_slots(bot=self.bot)
         except (PyMongoError, ipy.errors.HTTPException):
             logging.exception("Unable to synchronize base store slots at startup")
+        try:
+            await resume_chat_resets(self, self.bot)
+        except PyMongoError:
+            logging.exception("Unable to resume clan chat resets at startup")
         print("➤ Match commands loaded")
 
         is_main_bot = int(self.bot.user.id) == BOT_ID

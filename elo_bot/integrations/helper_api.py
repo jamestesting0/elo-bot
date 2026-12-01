@@ -26,6 +26,7 @@ type HelperJobType = Literal[
     "remove_bases",
     "preserve_base_link",
     "get_base_image",
+    "reset_clan_chat",
 ]
 type HelperScoreAttackLimit = Literal[2, -2]
 type HelperStoredBaseSlot = Literal[1, 2]
@@ -119,6 +120,10 @@ class HelperBaseImageResult(HelperModel):
     image: str = Field(pattern=r"^[0-9a-f]{32}\.webp$")
 
 
+class HelperResetClanChatResult(HelperModel):
+    messages_sent: int = Field(ge=0, le=100)
+
+
 class HelperJob(HelperModel):
     id: str = Field(pattern=r"^[0-9a-f]{32}$")
     job_type: HelperJobType = Field(alias="type")
@@ -127,7 +132,7 @@ class HelperJob(HelperModel):
     started_at: float | None
     finished_at: float | None
     events: list[HelperJobEvent]
-    result: HelperScoreResult | HelperLiveScoreResult | HelperBaseImageResult | None
+    result: HelperScoreResult | HelperLiveScoreResult | HelperBaseImageResult | HelperResetClanChatResult | None
     error: str | None
 
     @model_validator(mode="after")
@@ -154,6 +159,10 @@ class HelperJob(HelperModel):
                     return self
             case "get_base_image":
                 if isinstance(self.result, HelperBaseImageResult) or (
+                        self.result is None and self.status != "succeeded"):
+                    return self
+            case "reset_clan_chat":
+                if isinstance(self.result, HelperResetClanChatResult) or (
                         self.result is None and self.status != "succeeded"):
                     return self
             case unexpected:
@@ -246,6 +255,10 @@ class HelperGetBaseImagePayload(HelperModel):
     keep_secret: bool
 
 
+class HelperResetClanChatPayload(HelperModel):
+    host_clan_tag: str
+
+
 class HelperJobCreateRequest(HelperModel):
     job_type: HelperJobType = Field(alias="type")
     requested_by: str
@@ -262,6 +275,7 @@ class HelperJobCreateRequest(HelperModel):
         | HelperRemoveBasesPayload
         | HelperPreserveBaseLinkPayload
         | HelperGetBaseImagePayload
+        | HelperResetClanChatPayload
     )
 
     @model_validator(mode="after")
@@ -302,6 +316,9 @@ class HelperJobCreateRequest(HelperModel):
                     return self
             case "get_base_image":
                 if isinstance(self.payload, HelperGetBaseImagePayload):
+                    return self
+            case "reset_clan_chat":
+                if isinstance(self.payload, HelperResetClanChatPayload):
                     return self
             case unexpected:
                 assert_never(unexpected)
@@ -600,6 +617,7 @@ def helper_job_notification(outcome: HelperJob | HelperTrackingFailure) -> str:
                 | "remove_bases"
                 | "preserve_base_link"
                 | "get_base_image"
+                | "reset_clan_chat"
             ),
         ) as job:
             return _generic_job_notification(job)

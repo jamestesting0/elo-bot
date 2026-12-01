@@ -20,6 +20,7 @@ class TestMatchStartup(unittest.IsolatedAsyncioTestCase):
             setattr(self.cog, name, AsyncMock(start=MagicMock()))
         self.sync = self.enterContext(patch.object(match, "sync_base_store_slots", new_callable=AsyncMock))
         self.state = self.enterContext(patch.object(match.ServerState, "current", new_callable=AsyncMock))
+        self.resume = self.enterContext(patch.object(match, "resume_chat_resets", new_callable=AsyncMock))
 
     async def test_matchmaking_delay_uses_elapsed_days_and_bounds_clock_skew(self) -> None:
         now = datetime(2026, 11, 28, 12, tzinfo=timezone.utc)
@@ -62,6 +63,7 @@ class TestMatchStartup(unittest.IsolatedAsyncioTestCase):
 
     async def test_failed_startup_database_calls_do_not_stop_periodic_tasks(self) -> None:
         self.sync.side_effect = AutoReconnect("slot sync failed")
+        self.resume.side_effect = AutoReconnect("chat reset read failed")
         self.state.side_effect = AutoReconnect("state read failed")
 
         async def check_previous_task_started():
@@ -71,7 +73,7 @@ class TestMatchStartup(unittest.IsolatedAsyncioTestCase):
         with self.assertLogs() as logs:
             await match.MatchCommands.on_start.callback(self.cog)
 
-        self.assertEqual(len(logs.records), 2)
+        self.assertEqual(len(logs.records), 3)
         self.cog.raid_weekend_start_notify.start.assert_called_once()
         self.cog.raid_weekend_auto_store.start.assert_called_once()
         self.cog.update_hosting_queue_embed.start.assert_called_once()

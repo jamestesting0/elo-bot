@@ -28,6 +28,7 @@ from elo_bot.config.settings import HELPER_API_BASE_URL, HELPER_API_KEY
 from elo_bot.core.finals import FINAL_DISTRICTS, FinalError, FinalState
 from elo_bot.core.match_results import is_match_finished
 from elo_bot.db import EloFinal, Match, Player
+from elo_bot.db.chat_reset_models import ClanChatReset
 from elo_bot.db.sequential_models import LIVE_SIDE, HelperSequentialRun, SequentialRunEvent
 from elo_bot.features.base_store.live import live_pair_ready, live_stores
 from elo_bot.features.base_store.publication import BaseStoreMessageConflict
@@ -37,6 +38,7 @@ from elo_bot.features.hosting.live.helper_live import (
     parse_paired_live_bases,
     unpaired_bases_message,
 )
+from elo_bot.features.hosting import chat_reset
 from elo_bot.features.hosting.sequential import ui
 from elo_bot.features.hosting.sequential.replay import open_replay, replay_scores, validate_replay_retry
 from elo_bot.features.hosting.sequential.policy import (
@@ -1231,14 +1233,22 @@ async def list_page(state: str, clan: str | None, page: int) -> tuple[ipy.Embed,
         case "failed":
             query |= {"open": False, "job_status": {"$in": ["failed", "cancelled"]}}
     runs = await HelperSequentialRun.find(query).sort("-created_at").to_list()
+    now = time.time()
     if state == "attention":
-        now = time.time()
         runs = [run for run in runs if run.state != "ACTIVE" or not is_tracked(run, now)]
-    total_pages = max(1, -(-len(runs) // LIST_PAGE_SIZE))
+    entries: list[HelperSequentialRun | ClanChatReset] = [*runs, *await chat_reset.list_resets(state, clan)]
+    entries.sort(key=lambda entry: entry.created_at, reverse=True)
+    total_pages = max(1, -(-len(entries) // LIST_PAGE_SIZE))
     page = min(max(page, 0), total_pages - 1)
-    shown = runs[page * LIST_PAGE_SIZE:(page + 1) * LIST_PAGE_SIZE]
-    names = await resources.resource_clan_names({run.host_clan_tag for run in shown})
-    return ui.list_embed(shown, names), [ui.list_components(page, total_pages, state, clan)], total_pages
+    shown = entries[page * LIST_PAGE_SIZE:(page + 1) * LIST_PAGE_SIZE]
+    names = await resources.resource_clan_names({
+        entry.host_clan_tag if isinstance(entry, HelperSequentialRun) else entry.clan_tag for entry in shown})
+    lines = [
+        ui.list_line(entry, now, names[entry.host_clan_tag]) if isinstance(entry, HelperSequentialRun)
+        else chat_reset.list_line(entry, names[entry.clan_tag])
+        for entry in shown
+    ]
+    return ui.list_embed(lines), [ui.list_components(page, total_pages, state, clan)], total_pages
 
 
 async def close_runs_for_thread(thread_id: str) -> bool:

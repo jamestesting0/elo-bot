@@ -349,6 +349,14 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   a clan held by a Helper replay is freed when the replay ends. A played Elo Final match does not free its host
   clan: once a side's scores are stored or the result is saved, the clan becomes **Locked**, reserved for recording
   replays, until a manager frees it here. Normal matches, aborts, auto-wins and deleted threads free it as before.
+- `/match helper reset-chat` takes an Available clan only and shows it as `Chat reset by @user` while Helper sends
+  1 to 100 in its chat, so no match starts there and buries the challenges scoring reads. Its public progress
+  message shows Helper's latest count and a Cancel button, then the outcome; the clan becomes Available when the
+  job ends. A reset gets one try: if Helper refuses it, the job fails or its status cannot be read, the clan is
+  freed and the message says the reset failed. A bot restart cancels an unfinished reset and frees its clan.
+  Ended resets are kept: `/match helper list` shows them with sequential runs (newest first, same state and clan
+  filters), and `/match helper status clan:` shows a clan's latest reset, its saved and live Helper state, the
+  clan hold and the outcome.
 - `/embed sticky:True` keeps Elo Information or Elo Final at the bottom of the channel like `/sticky`. The bot
   reposts it itself so its buttons keep working; the live dashboards cannot be sticky.
   A repost saves the replacement before removing the previous copy. Deleting the current sticky unsticks it.

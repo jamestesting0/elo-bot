@@ -66,6 +66,7 @@ class MatchCommandsCase(unittest.IsolatedAsyncioTestCase):
                 if hasattr(command, "callback"):
                     command.callback = getattr(command.callback, "func", command.callback)
         self.cog = MatchCommands(self.bot)
+        self.enterContext(patch("elo_bot.extensions.match.resume_chat_resets", new=AsyncMock()))
         self.enterContext(patch.dict(resources_module.RESOURCE_MATCH_SIDE_LOCKS, clear=True))
         self.enterContext(patch.dict(resources_module.RESOURCE_CLAN_LOCKS, clear=True))
         self.enterContext(patch("elo_bot.features.base_store.preparation.BASE_STORE_RESERVATION_LOCK", new=asyncio.Lock()))

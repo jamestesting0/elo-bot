@@ -64,7 +64,7 @@ class TestFinalBettingView(FinalUICase):
         self.assertEqual(lines[2], f"2 bets · 4,000 {TOKEN_EMOJI} (67%)")
         # Largest stake first.
         self.assertIn(bettor("102"), lines[4])
-        self.assertTrue(lines[4].startswith("1. ") and lines[4].endswith(f"— 3,000 {TOKEN_EMOJI}"))
+        self.assertTrue(lines[4].startswith("1. ") and lines[4].endswith(f"· 3,000 {TOKEN_EMOJI}"))
         self.assertIn(bettor("101"), lines[5])
         matches, select, pager = panel.kwargs["components"]
         self.assertEqual([option.label for option in select.components[0].options],
@@ -118,8 +118,8 @@ class TestFinalBettingView(FinalUICase):
         self.assertIn(f"users/{self.left}?tab=wishlist>)** {WIN_EMOJI}", lines[0])
         self.assertIn(f"users/{self.right}?tab=wishlist>)** {LOSS_EMOJI}", lines[0])
         # The 8,000 pool pays the winners in proportion to their 1,000 and 3,000 stakes.
-        self.assertTrue(lines[4].endswith(f"— 3,000 {TOKEN_EMOJI} → +3,000 {TOKEN_EMOJI}"))
-        self.assertTrue(lines[5].endswith(f"— 1,000 {TOKEN_EMOJI} → +1,000 {TOKEN_EMOJI}"))
+        self.assertTrue(lines[4].endswith(f"· 3,000 {TOKEN_EMOJI} → +3,000 {TOKEN_EMOJI}"))
+        self.assertTrue(lines[5].endswith(f"· 1,000 {TOKEN_EMOJI} → +1,000 {TOKEN_EMOJI}"))
 
         losers = await self.press(panel, panel.kwargs["components"][1].components[0].custom_id, values=["1"])
         self.assertTrue(all("→" not in line for line in self.lines(losers.edit_origin.await_args)))

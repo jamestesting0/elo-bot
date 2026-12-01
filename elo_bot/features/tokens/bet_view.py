@@ -73,7 +73,7 @@ async def bets_view(final: EloFinal, market: FinalBettingMarket, owner: str, sid
     for rank, bet in enumerate(shown, start=(page - 1) * PAGE_SIZE + 1):
         profit = profits.get(bet.wallet_id)
         payout = f" → +{profit:,} {TOKEN_EMOJI}" if profit is not None else ""
-        lines.append(f"{rank}. {mention_user(members.get(bet.user_id), bet.user_id)} — "
+        lines.append(f"{rank}. {mention_user(members.get(bet.user_id), bet.user_id)} · "
                      f"{bet.amount:,} {TOKEN_EMOJI}{payout}")
     if not rows:
         lines.append("No bets on this player.")

@@ -17881,6 +17881,41 @@
     "auto_defer": "Missing",
     "callback": {
      "closure": [
+      "final_bets_match"
+     ],
+     "name": "final_bets_match"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "FinalCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^betview\\\\|\\\\d+\\\\|[^|]+\\\\|match$')]",
+    "nsfw": false,
+    "pattern": "^betview\\|\\d+\\|[^|]+\\|match$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "closure": [
       "final_bets_page"
      ],
      "name": "final_bets_page"

@@ -5,6 +5,7 @@ from elo_bot.db import EloFinal
 from elo_bot.db.token_models import FinalBettingMarket
 from elo_bot.extensions.final.betting import Betting
 from elo_bot.features.finals.labels import pairing_label
+from elo_bot.features.tokens.bet_view import VIEWABLE_STATES
 
 
 class Autocomplete:
@@ -51,4 +52,4 @@ class Autocomplete:
         except FinalError:
             await ctx.send(choices=[])
             return
-        await self._market_choices(ctx, edition, ["CLOSED", "SETTLING", "CORRECTING", "PAID", "REFUNDED"])
+        await self._market_choices(ctx, edition, list(VIEWABLE_STATES))

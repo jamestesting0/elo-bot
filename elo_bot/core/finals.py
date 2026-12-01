@@ -17,6 +17,11 @@ def round_of(node_id: str) -> str:
     return next(name for name, nodes in ROUND_NODES.items() if node_id in nodes)
 
 
+def newest_round_first(node_id: str) -> tuple[int, int]:
+    """Sort key for match lists: the latest round first, bracket order within a round."""
+    return -list(ROUND_NODES).index(round_of(node_id)), NODE_IDS.index(node_id)
+
+
 type MatchFormat = Literal["ordinary_three", "elo_final_seven"]
 FINAL_SEATS = 8
 FINAL_PICK_COUNT: Final = 3

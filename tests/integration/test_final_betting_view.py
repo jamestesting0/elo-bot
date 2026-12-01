@@ -35,7 +35,8 @@ class TestFinalBettingView(FinalUICase):
         ctx = self.context(user, manager=False, component=True)
         ctx.custom_id = custom_id
         ctx.values = values or []
-        callback = (self.cog.final_bets_side if custom_id.endswith("|side") else self.cog.final_bets_page)
+        callback = {"side": self.cog.final_bets_side, "match": self.cog.final_bets_match}.get(
+            custom_id.rsplit("|", 1)[1], self.cog.final_bets_page)
         await callback.callback.func(self.cog, ctx)
         return ctx
 
@@ -58,12 +59,14 @@ class TestFinalBettingView(FinalUICase):
         self.assertEqual(panel.kwargs["embed"].title, "**QF1 · Bets on Player 1**")
         lines = self.lines(panel)
         self.assertTrue(lines[0].endswith(f"· Closed · 6,000 {TOKEN_EMOJI}"))
+        # The title already names the match, so the line leaves out the board's `QF1` code.
+        self.assertFalse(lines[0].startswith("`QF1`"))
         self.assertEqual(lines[2], f"2 bets · 4,000 {TOKEN_EMOJI} (67%)")
         # Largest stake first.
         self.assertIn(bettor("102"), lines[4])
         self.assertTrue(lines[4].startswith("1. ") and lines[4].endswith(f"— 3,000 {TOKEN_EMOJI}"))
         self.assertIn(bettor("101"), lines[5])
-        select, pager = panel.kwargs["components"]
+        matches, select, pager = panel.kwargs["components"]
         self.assertEqual([option.label for option in select.components[0].options],
                          ["Bets on Player 1 (2)", "Bets on Player 8 (1)"])
         self.assertEqual([(button.label, button.disabled) for button in pager.components],
@@ -77,6 +80,27 @@ class TestFinalBettingView(FinalUICase):
         stranger = await self.press(panel, select.components[0].custom_id, user=5, values=["1"])
         self.assertIn("another user's components", stranger.send.await_args.args[0])
         stranger.edit_origin.assert_not_awaited()
+
+    async def test_the_match_select_switches_between_closed_markets(self):
+        await self.bet("101", self.left, 1000)
+        await close_market(self.market.id)
+        later = await open_market(self.final, "QF2")
+        await apply_bet(BetAction(market_id=later.id, user_id="101", contestant=later.contestants[1], amount=500,
+                                  expected_version=0, action_key="view:later"))
+        await open_market(self.final, "QF3")  # Still open: its bets stay hidden, so it is not offered.
+        await close_market(later.id)
+
+        panel = (await self.view()).send.await_args
+        menu = panel.kwargs["components"][0].components[0]
+        self.assertEqual(menu.placeholder, "🔍 Select a match")
+        self.assertEqual([(option.label, option.description, option.default) for option in menu.options],
+                         [("QF1 · Player 1 vs. Player 8", "Closed", True),
+                          ("QF2 · " + " vs. ".join(f"Player {user}" for user in later.contestants), "Closed", False)])
+
+        switched = (await self.press(panel, menu.custom_id, values=[later.id])).edit_origin.await_args
+        self.assertEqual(switched.kwargs["embed"].title, f"**QF2 · Bets on Player {later.contestants[0]}**")
+        self.assertEqual([option.default for option in switched.kwargs["components"][0].components[0].options],
+                         [False, True])
 
     async def test_a_paid_market_shows_each_winners_profit(self):
         await self.bet("101", self.left, 1000)
@@ -97,7 +121,7 @@ class TestFinalBettingView(FinalUICase):
         self.assertTrue(lines[4].endswith(f"— 3,000 {TOKEN_EMOJI} → +3,000 {TOKEN_EMOJI}"))
         self.assertTrue(lines[5].endswith(f"— 1,000 {TOKEN_EMOJI} → +1,000 {TOKEN_EMOJI}"))
 
-        losers = await self.press(panel, panel.kwargs["components"][0].components[0].custom_id, values=["1"])
+        losers = await self.press(panel, panel.kwargs["components"][1].components[0].custom_id, values=["1"])
         self.assertTrue(all("→" not in line for line in self.lines(losers.edit_origin.await_args)))
 
     async def test_pages_of_fifteen_step_and_jump(self):
@@ -106,12 +130,12 @@ class TestFinalBettingView(FinalUICase):
         await close_market(self.market.id)
         panel = (await self.view()).send.await_args
         self.assertEqual(len(self.lines(panel)[4:]), 15)
-        pager = panel.kwargs["components"][1].components
+        pager = panel.kwargs["components"][2].components
         self.assertEqual([(button.label, button.disabled) for button in pager], [("◀️️", True), ("1/2", False), ("▶️", False)])
 
         second = (await self.press(panel, pager[2].custom_id)).edit_origin.await_args
         self.assertEqual([line.split(".")[0] for line in self.lines(second)[4:]], ["16", "17"])
-        self.assertEqual([(button.label, button.disabled) for button in second.kwargs["components"][1].components],
+        self.assertEqual([(button.label, button.disabled) for button in second.kwargs["components"][2].components],
                          [("◀️️", False), ("2/2", False), ("▶️", True)])
 
         jump = self.context(9, manager=False, component=True)

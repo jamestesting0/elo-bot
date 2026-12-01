@@ -2,7 +2,7 @@ import interactions as ipy
 
 from elo_bot.config.presentation import CLAN_LINK_PREFIX, FOOTER_TEXT, GREEN_COLOR
 from elo_bot.discord.embeds import footer_image
-from elo_bot.core.finals import NODE_IDS, ROUND_NODES, round_of
+from elo_bot.core.finals import NODE_IDS, ROUND_NODES, newest_round_first
 from elo_bot.core.parsing import get_destruction, get_stars
 from elo_bot.db import Clan, EloFinal, EloFinalMatch, Match
 from elo_bot.db.final_models import FinalMatchResult
@@ -79,9 +79,7 @@ async def bracket_controls(final: EloFinal, activity: PairingActivity = NO_ACTIV
     playing = final.state not in {"CANCELLING", "CANCELLED"}
     nodes = [node for key in NODE_IDS if (node := final.nodes.get(key)) and not node.bye and all(node.contestants)
              and ((node.result_id and node.winner) or (playing and node.thread_id))]
-    # The newest round comes first; a round keeps its bracket order (sorted() is stable).
-    rounds = list(ROUND_NODES)
-    nodes = sorted(nodes, key=lambda node: -rounds.index(round_of(node.id)))
+    nodes = sorted(nodes, key=lambda node: newest_round_first(node.id))
     if nodes:
         result_ids = [node.result_id for node in nodes if node.result_id and node.winner]
         results = ({result.id: result

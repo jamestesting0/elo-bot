@@ -200,6 +200,7 @@ class TestFinalPresentation(unittest.IsolatedAsyncioTestCase):
                     final, "Quarterfinals", [market], {"3": None, "4": None}, [],
                 )
                 self.assertIn(f"· {label} · 10,000", card[1].content)
+                self.assertTrue(card[1].content.startswith("`QF2` "))
                 self.assertEqual(str(WIN_EMOJI) in card[1].content, state == "PAID")
                 # A paid market marks both players: the loser (3) down, the winner (4) up.
                 self.assertEqual(f" {LOSS_EMOJI} vs. " in card[1].content, state == "PAID")

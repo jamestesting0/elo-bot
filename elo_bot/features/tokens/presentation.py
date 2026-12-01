@@ -14,12 +14,14 @@ from elo_bot.features.finals.labels import final_player_link, market_label
 
 
 def market_summary(final: EloFinal, market: FinalBettingMarket, members: dict[str, ipy.Member | None]) -> str:
-    """One market as the betting board lists it; a paid market marks the winner ▲ and the loser ▼."""
+    """A market's players, state and pool; a paid market marks the winner ▲ and the loser ▼.
+
+    The betting board puts the match code in front; the bets view names it in its title.
+    """
     players = [final_player_link(final, user, members.get(user))
                + (f" {WIN_EMOJI if user == market.desired_winner else LOSS_EMOJI}" if market.state == "PAID" else "")
                for user in market.contestants]
-    return (f"`{market.node_id}` {' vs. '.join(players)} · {market_label(market)} · "
-            f"{sum(market.pools.values()):,} {TOKEN_EMOJI}")
+    return f"{' vs. '.join(players)} · {market_label(market)} · {sum(market.pools.values()):,} {TOKEN_EMOJI}"
 
 
 def pool_shares(market: FinalBettingMarket) -> dict[str, int]:

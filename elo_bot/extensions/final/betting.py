@@ -115,6 +115,11 @@ class Betting:
         embed, controls = await bets_view(edition, market, str(ctx.author.id), side, page, await member_guild(ctx))
         await ctx.edit_origin(embed=embed, components=controls)
 
+    @ipy.component_callback(re.compile(r"^betview\|\d+\|[^|]+\|match$"))
+    @final_action
+    async def final_bets_match(self, ctx: ipy.ComponentContext):
+        await self._show_bets(ctx, ctx.values[0], 0, 1)
+
     @ipy.component_callback(re.compile(r"^betview\|\d+\|[^|]+\|side$"))
     @final_action
     async def final_bets_side(self, ctx: ipy.ComponentContext):

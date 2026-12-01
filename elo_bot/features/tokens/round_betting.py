@@ -89,7 +89,7 @@ def round_betting_components(
     lines = []
     options = []
     for market in markets:
-        lines.append(market_summary(final, market, members))
+        lines.append(f"`{market.node_id}` {market_summary(final, market, members)}")
         if market.state == "OPEN" and _allows_bets(final):
             names = [final.player_nicknames.get(user, user) for user in market.contestants]
             detail = " vs. ".join(" ".join(name.split()) for name in names)

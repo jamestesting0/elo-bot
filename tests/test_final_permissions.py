@@ -33,7 +33,7 @@ class TestFinalPermissions(unittest.IsolatedAsyncioTestCase):
     async def test_every_manager_command_rejects_staff_through_the_global_handler(self):
         cog = FinalCommands(MagicMock(ext={}))
         public = {"final bracket view", "final predict", "final predictions view", "final profile", "final matches",
-                  "final dashboard"} | MATCH_MANAGEMENT
+                  "final dashboard", "final betting view"} | MATCH_MANAGEMENT
         commands = [command for _, command in inspect.getmembers(cog)
                     if isinstance(command, ipy.SlashCommand) and command.sub_cmd_name
                     and command.resolved_name not in public]

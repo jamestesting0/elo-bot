@@ -138,6 +138,8 @@ class EloFinal(Document):
     bracket_send_attempted: bool = False
     bracket_send_nonce: str | None = None
     bracket_signature: str | None = None
+    # The round whose start reposted the bracket at the bottom of the Final channel, so a retry posts it once.
+    bracket_reposted_round: str | None = None
     betting_posts: dict[str, FinalBettingPost] = Field(default_factory=dict)
     publication_pending: bool = False
     publication_error: str | None = None

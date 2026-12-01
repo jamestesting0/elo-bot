@@ -10,6 +10,13 @@ FINAL_DISTRICTS: Final = (
 )
 NODE_IDS: Final = ("QF1", "QF2", "QF3", "QF4", "SF1", "SF2", "F1")
 ROUND_NODES: Final = {"Quarterfinals": NODE_IDS[:4], "Semifinals": NODE_IDS[4:6], "Final": NODE_IDS[6:]}
+
+
+def round_of(node_id: str) -> str:
+    """The round a bracket node belongs to, e.g. ``"Semifinals"`` for ``"SF1"``."""
+    return next(name for name, nodes in ROUND_NODES.items() if node_id in nodes)
+
+
 type MatchFormat = Literal["ordinary_three", "elo_final_seven"]
 FINAL_SEATS = 8
 FINAL_PICK_COUNT: Final = 3

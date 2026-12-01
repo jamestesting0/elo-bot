@@ -12,7 +12,7 @@ from elo_bot.discord.message_edits import MessageEditUnconfirmed
 from elo_bot.features.finals.bracket import require_round_ready
 from elo_bot.features.finals.labels import final_member_names, thread_label
 from elo_bot.features.finals.persistence import transaction
-from elo_bot.core.finals import FINAL_DISTRICTS, FinalError, ROUND_NODES
+from elo_bot.core.finals import FINAL_DISTRICTS, FinalError, ROUND_NODES, round_of
 from elo_bot.db import EloFinal, Match, Participant, Player
 from elo_bot.db.season_models import EloFinalMatch
 from elo_bot.features.finals.announcement_board import end_announcement
@@ -142,7 +142,7 @@ async def schedule_final_match(source: Match, timestamp: int, *, player: int | N
         final = EloFinal.model_validate(final_row)
         node = require_current_match(final, current)
         await ongoing_final(final.id, session=session)
-        require_round_ready(final, next(name for name, nodes in ROUND_NODES.items() if node.id in nodes))
+        require_round_ready(final, round_of(node.id))
         if node.result_id or final.state in {"CANCELLING", "CANCELLED", "COMPLETED"}:
             raise FinalError("This pairing already has an official result or is closed.")
         sides = (0, 1) if player is None else (player,)

@@ -70,7 +70,7 @@ from elo_bot.features.results.operations import (
     rollback_result_operation,
 )
 from elo_bot.features.results.recording import _mark_result_publication_incomplete, record_base_stats, record_match
-from elo_bot.core.match_results import is_valid_complete_match_result
+from elo_bot.core.match_results import is_match_decided, is_valid_complete_match_result
 from elo_bot.features.finals.result_ui import show_source_result_form
 from elo_bot.core.finals import FinalError
 from elo_bot.db.season_models import EloFinal
@@ -79,6 +79,16 @@ from elo_bot.features.finals.matches import end_match_announcement
 from elo_bot.features.finals.recovery import recover_final
 from beanie import PydanticObjectId
 from pydantic import ValidationError
+
+
+def _result_is_final(match: Match) -> bool:
+    """A published result, or an outcome recorded without a result operation (an auto-win or a legacy record).
+
+    The 🔴 thread name says the same but its rename can lag or fail. A completed operation that is not published yet
+    stays open: Submit Result retries its publication.
+    """
+    operation = match.result_operation
+    return operation.published if operation else is_match_decided(match)
 
 
 class MatchResultCommands:
@@ -110,7 +120,7 @@ class MatchResultCommands:
             await ctx.send(f"{ERROR_EMOJI} You cannot submit results as one of the players.", ephemeral=True)
             return
 
-        if "🔴" in ctx.channel.name:
+        if "🔴" in ctx.channel.name or _result_is_final(match):
             await ctx.send(f"{ERROR_EMOJI} The match has already ended, you cannot submit again.", ephemeral=True)
             try:
                 for actionrow in ctx.message.components:
@@ -264,9 +274,7 @@ class MatchResultCommands:
             return False
 
         match_thread = await self.bot.fetch_channel(int(mongo_match.thread))
-        if (mongo_match.result_operation and mongo_match.result_operation.published) or (
-                "🔴" in match_thread.name and not mongo_match.result_operation
-        ):
+        if _result_is_final(mongo_match) or ("🔴" in match_thread.name and not mongo_match.result_operation):
             await send_interaction_message(
                 f"{ERROR_EMOJI} The match has already ended, you cannot submit again."
             )
@@ -592,7 +600,7 @@ class MatchResultCommands:
                 await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
             return
 
-        if "🔴" not in ctx.channel.name:
+        if "🔴" not in ctx.channel.name and not is_match_decided(match):
             await ctx.send(f"{ERROR_EMOJI} The match is not yet finished, so why are you using this command?",
                            ephemeral=True)
 

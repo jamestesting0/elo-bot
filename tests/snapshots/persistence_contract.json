@@ -1732,6 +1732,18 @@
       "default": null,
       "title": "Bracket Message Id"
      },
+     "bracket_reposted_round": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Bracket Reposted Round"
+     },
      "bracket_send_attempted": {
       "default": false,
       "title": "Bracket Send Attempted",

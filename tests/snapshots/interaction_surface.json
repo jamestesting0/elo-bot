@@ -2710,6 +2710,61 @@
    "auto_defer": "Missing",
    "autocomplete_callbacks": {
     "match": {
+     "name": "final_view_autocomplete"
+    }
+   },
+   "callback": {
+    "closure": [
+     "final_betting_view"
+    ],
+    "name": "final_betting_view"
+   },
+   "checks": [],
+   "cmd_id": {},
+   "contexts": [
+    "ContextType.GUILD"
+   ],
+   "cooldown": "Missing",
+   "default_member_permissions": null,
+   "description": "<LocalisedDesc: default_locale=english_us, value='Elo Final management commands'>",
+   "dm_permission": false,
+   "enabled": true,
+   "error_callback": null,
+   "extension": "FinalCommands",
+   "group_description": "<LocalisedDesc: default_locale=english_us, value='Manage Final betting markets'>",
+   "group_name": "<LocalisedName: default_locale=english_us, value='betting'>",
+   "integration_types": [
+    "IntegrationType.GUILD_INSTALL"
+   ],
+   "max_concurrency": "Missing",
+   "name": "<LocalisedName: default_locale=english_us, value='final'>",
+   "nsfw": false,
+   "options": [
+    "SlashCommandOption()",
+    "SlashCommandOption()"
+   ],
+   "parameters": {
+    "final_season": "SlashCommandParameter(name='final_season', type=<class int>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "match": "SlashCommandParameter(name='match', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
+   },
+   "post_run_callback": null,
+   "pre_run_callback": null,
+   "resolved": "final betting view",
+   "scope": "1033924790513311756",
+   "scopes": [
+    888075522536505394,
+    1033924790513311756
+   ],
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='View who bet on a match once betting closes'>",
+   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='view'>",
+   "type": "SlashCommand"
+  },
+  {
+   "_application_id": null,
+   "_uses_arg": false,
+   "auto_defer": "Missing",
+   "autocomplete_callbacks": {
+    "match": {
      "name": "final_void_autocomplete"
     }
    },
@@ -9236,6 +9291,61 @@
    ],
    "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Close a betting market early'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='close'>",
+   "type": "SlashCommand"
+  },
+  {
+   "_application_id": null,
+   "_uses_arg": false,
+   "auto_defer": "Missing",
+   "autocomplete_callbacks": {
+    "match": {
+     "name": "final_view_autocomplete"
+    }
+   },
+   "callback": {
+    "closure": [
+     "final_betting_view"
+    ],
+    "name": "final_betting_view"
+   },
+   "checks": [],
+   "cmd_id": {},
+   "contexts": [
+    "ContextType.GUILD"
+   ],
+   "cooldown": "Missing",
+   "default_member_permissions": null,
+   "description": "<LocalisedDesc: default_locale=english_us, value='Elo Final management commands'>",
+   "dm_permission": false,
+   "enabled": true,
+   "error_callback": null,
+   "extension": "FinalCommands",
+   "group_description": "<LocalisedDesc: default_locale=english_us, value='Manage Final betting markets'>",
+   "group_name": "<LocalisedName: default_locale=english_us, value='betting'>",
+   "integration_types": [
+    "IntegrationType.GUILD_INSTALL"
+   ],
+   "max_concurrency": "Missing",
+   "name": "<LocalisedName: default_locale=english_us, value='final'>",
+   "nsfw": false,
+   "options": [
+    "SlashCommandOption()",
+    "SlashCommandOption()"
+   ],
+   "parameters": {
+    "final_season": "SlashCommandParameter(name='final_season', type=<class int>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "match": "SlashCommandParameter(name='match', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
+   },
+   "post_run_callback": null,
+   "pre_run_callback": null,
+   "resolved": "final betting view",
+   "scope": "888075522536505394",
+   "scopes": [
+    888075522536505394,
+    1033924790513311756
+   ],
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='View who bet on a match once betting closes'>",
+   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='view'>",
    "type": "SlashCommand"
   },
   {
@@ -17732,6 +17842,111 @@
     "auto_defer": "Missing",
     "callback": {
      "closure": [
+      "final_bets_jump"
+     ],
+     "name": "final_bets_jump"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "FinalCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^betviewjump\\\\|\\\\d+\\\\|[^|]+\\\\|[01]$')]",
+    "nsfw": false,
+    "pattern": "^betviewjump\\|\\d+\\|[^|]+\\|[01]$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "closure": [
+      "final_bets_page"
+     ],
+     "name": "final_bets_page"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "FinalCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^betview\\\\|\\\\d+\\\\|[^|]+\\\\|[01]\\\\|\\\\d+$')]",
+    "nsfw": false,
+    "pattern": "^betview\\|\\d+\\|[^|]+\\|[01]\\|\\d+$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "closure": [
+      "final_bets_side"
+     ],
+     "name": "final_bets_side"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "FinalCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^betview\\\\|\\\\d+\\\\|[^|]+\\\\|side$')]",
+    "nsfw": false,
+    "pattern": "^betview\\|\\d+\\|[^|]+\\|side$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "closure": [
       "final_dashboard_action"
      ],
      "name": "final_dashboard_action"
@@ -21404,6 +21619,42 @@
     "name": "ModalCallback::[re.compile('^betamount\\\\|.+$')]",
     "nsfw": false,
     "pattern": "^betamount\\|.+$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ModalCommand"
+   },
+   {
+    "_application_id": null,
+    "_just_ctx": false,
+    "auto_defer": "Missing",
+    "callback": {
+     "closure": [
+      "final_bets_jump_page"
+     ],
+     "name": "final_bets_jump_page"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "FinalCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ModalCallback::[re.compile('^betviewpage\\\\|\\\\d+\\\\|[^|]+\\\\|[01]$')]",
+    "nsfw": false,
+    "pattern": "^betviewpage\\|\\d+\\|[^|]+\\|[01]$",
     "post_run_callback": null,
     "pre_run_callback": null,
     "scopes": [
@@ -27304,6 +27555,51 @@
         "contexts": [
          0
         ],
+        "description": "View who bet on a match once betting closes",
+        "description_localizations": null,
+        "integration_types": [
+         0
+        ],
+        "name": "view",
+        "name_localizations": null,
+        "options": [
+         {
+          "autocomplete": true,
+          "channel_types": null,
+          "choices": [],
+          "description": "Match, e.g. QF1",
+          "description_localizations": null,
+          "max_length": null,
+          "max_value": null,
+          "min_length": null,
+          "min_value": null,
+          "name": "match",
+          "name_localizations": null,
+          "required": true,
+          "type": 3
+         },
+         {
+          "autocomplete": true,
+          "channel_types": null,
+          "choices": [],
+          "description": "Final season",
+          "description_localizations": null,
+          "max_length": null,
+          "max_value": null,
+          "min_length": null,
+          "min_value": null,
+          "name": "final_season",
+          "name_localizations": null,
+          "required": false,
+          "type": 4
+         }
+        ],
+        "type": 1
+       },
+       {
+        "contexts": [
+         0
+        ],
         "description": "Refund an undecided market",
         "description_localizations": null,
         "integration_types": [
@@ -32936,6 +33232,51 @@
           "name_localizations": null,
           "required": true,
           "type": 3
+         }
+        ],
+        "type": 1
+       },
+       {
+        "contexts": [
+         0
+        ],
+        "description": "View who bet on a match once betting closes",
+        "description_localizations": null,
+        "integration_types": [
+         0
+        ],
+        "name": "view",
+        "name_localizations": null,
+        "options": [
+         {
+          "autocomplete": true,
+          "channel_types": null,
+          "choices": [],
+          "description": "Match, e.g. QF1",
+          "description_localizations": null,
+          "max_length": null,
+          "max_value": null,
+          "min_length": null,
+          "min_value": null,
+          "name": "match",
+          "name_localizations": null,
+          "required": true,
+          "type": 3
+         },
+         {
+          "autocomplete": true,
+          "channel_types": null,
+          "choices": [],
+          "description": "Final season",
+          "description_localizations": null,
+          "max_length": null,
+          "max_value": null,
+          "min_length": null,
+          "min_value": null,
+          "name": "final_season",
+          "name_localizations": null,
+          "required": false,
+          "type": 4
          }
         ],
         "type": 1

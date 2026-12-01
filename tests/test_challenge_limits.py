@@ -84,6 +84,26 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
         self.opponent.send.assert_awaited_once()
         self.ctx.send.assert_awaited_once_with(f"{SUCCESS_EMOJI} Your challenge is successfully sent!", ephemeral=True)
 
+    async def test_only_an_undecided_match_with_the_opponent_blocks_a_new_challenge(self) -> None:
+        # The 🔴 rename can lag or fail, so a recorded match with a still-green thread no longer counts as ongoing.
+        self.sender.matches = self.recipient.matches = [self.record(index) for index in range(1, 4)]
+        thread = MagicMock()
+        thread.name = "🟢 Player A vs. Player B"
+        self.cog.bot.fetch_channel = AsyncMock(return_value=thread)
+        ongoing = Match.model_construct(thread="555", participants=[Participant(user_id="111"),
+                                                                    Participant(user_id="222")])
+        Match.find.return_value = MagicMock(to_list=AsyncMock(return_value=[ongoing]))
+        await self.send()
+        self.assertIn("You already have an on-going match against <@222>", self.ctx.send.await_args.args[0])
+        self.assertEqual(self.persisted, [])
+
+        Match.find.return_value = MagicMock(to_list=AsyncMock(return_value=[
+            ongoing.model_copy(update={"recorded_match_id": "recorded"})]))
+        self.players.side_effect = [self.sender, self.recipient]
+        self.ctx.send.reset_mock()
+        await self.send()
+        self.assert_sent()
+
     async def test_ineligible_player_is_rejected_before_storage(self) -> None:
         for sender in (True, False):
             for normals, challenges in ((0, 0), (1, 1), (1, 2)):

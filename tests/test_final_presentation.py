@@ -127,6 +127,18 @@ class TestFinalPresentation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([option.value for option in options], ["QF1"])
         self.assertEqual(await bracket_controls(self.full_edition()), [])
 
+    async def test_match_select_lists_the_newest_round_first(self):
+        final = self.full_edition()
+        results = [self.decide(final, node_id) for node_id in ("QF1", "QF2")]
+        self.statuses(final)
+        semifinal = final.nodes["SF1"]
+        semifinal.contestants = [final.nodes["QF1"].winner, final.nodes["QF2"].winner]
+        semifinal.thread_id = "5"
+        with patch.object(FinalMatchResult, "find", return_value=MagicMock(to_list=AsyncMock(return_value=results))):
+            options = (await bracket_controls(final))[0].components[0].options
+        # The semifinal just started, so people look for it first; each round keeps its bracket order.
+        self.assertEqual([option.value for option in options], ["SF1", "QF1", "QF2", "QF3", "QF4"])
+
     async def test_predict_button_sits_below_the_match_select(self):
         final = self.full_edition()
         final.active, final.prediction_state = True, "OPEN"

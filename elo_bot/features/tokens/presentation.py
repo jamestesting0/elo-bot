@@ -3,14 +3,23 @@ from beanie import PydanticObjectId
 
 from elo_bot.config.presentation import FOOTER_TEXT
 from elo_bot.discord.embeds import footer_image
-from elo_bot.config.emojis import TOKEN_EMOJI, CROSS_EMOJI, TICK_EMOJI
+from elo_bot.config.emojis import CROSS_EMOJI, LOSS_EMOJI, TICK_EMOJI, TOKEN_EMOJI, WIN_EMOJI
 from elo_bot.core.finals import FinalError
 from elo_bot.features.tokens.bets import projected_return
 from elo_bot.features.tokens.wallets import ensure_wallet, wallet_summary
 from elo_bot.db import EloFinal
 from elo_bot.db.token_models import FinalBet, FinalBettingMarket
 from elo_bot.features.finals.embeds import final_embed
-from elo_bot.features.finals.labels import final_player_link
+from elo_bot.features.finals.labels import final_player_link, market_label
+
+
+def market_summary(final: EloFinal, market: FinalBettingMarket, members: dict[str, ipy.Member | None]) -> str:
+    """One market as the betting board lists it; a paid market marks the winner ▲ and the loser ▼."""
+    players = [final_player_link(final, user, members.get(user))
+               + (f" {WIN_EMOJI if user == market.desired_winner else LOSS_EMOJI}" if market.state == "PAID" else "")
+               for user in market.contestants]
+    return (f"`{market.node_id}` {' vs. '.join(players)} · {market_label(market)} · "
+            f"{sum(market.pools.values()):,} {TOKEN_EMOJI}")
 
 
 def market_pool_lines(market: FinalBettingMarket, names: dict[str, str]) -> str:

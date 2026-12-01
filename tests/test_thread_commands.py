@@ -196,6 +196,18 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
         self.bot.wait_for_component.assert_awaited_once()
         response.edit_origin.assert_awaited_once()
 
+    async def test_a_recorded_match_thread_can_be_deleted_before_it_turns_red(self):
+        # The 🔴 rename can lag or fail; the recorded result already finishes the match.
+        with patch("elo_bot.extensions.thread.Match") as matches:
+            matches.find_one = AsyncMock(return_value=MagicMock(final_id=None, recorded_match_id="recorded"))
+            ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock(return_value=MagicMock(id=1)))
+            ctx.channel.name = "🟢 Player A vs. Player B"
+            ctx.channel.parent_channel.id = MATCH_CHANNEL
+            response = MagicMock(custom_id="cancel", edit_origin=AsyncMock())
+            self.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=response))
+            await self.cog.thread_delete.callback.func(self.cog, ctx)
+        self.bot.wait_for_component.assert_awaited_once()
+
     async def test_unfinished_final_thread_can_be_deleted_only_after_its_final_closes(self):
         # Superseded and replaced Final attempts never get the red status, so the Final's state decides.
         match = MagicMock(final_id="a" * 24)

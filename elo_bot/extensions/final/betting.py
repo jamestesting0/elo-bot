@@ -1,21 +1,24 @@
 import re
 
 import interactions as ipy
+from beanie import PydanticObjectId
 from interactions import OptionType, SlashContext, slash_option
 
 from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, SUCCESS_EMOJI, TOKEN_EMOJI
 from elo_bot.config.ids import LVL1_ROLES
 from elo_bot.config.presentation import FOOTER_TEXT
 from elo_bot.discord.embeds import footer_image
-from elo_bot.core.finals import FinalError, ROUND_NODES
+from elo_bot.core.finals import FinalError, ROUND_NODES, round_of
 from elo_bot.db import EloFinal
 from elo_bot.db.token_models import FinalBet, FinalBettingMarket, TokenWallet
 from elo_bot.discord.members import member_guild
+from elo_bot.discord.pagination import InvalidPageError, build_page_jump_modal, parse_page_number
 from elo_bot.features.finals.embeds import final_embed
 from elo_bot.features.finals.labels import final_member_names
 from elo_bot.extensions.final.checks import final_action
 from elo_bot.extensions.final.groups import betting_group, final
 from elo_bot.features.tokens.bets import BetAction, apply_bet, close_market, void_market, projected_return
+from elo_bot.features.tokens.bet_view import bets_view, page_count, side_bets
 from elo_bot.features.tokens.presentation import bet_review, market_pool_lines
 from elo_bot.features.tokens.round_betting import publish_betting_round
 from elo_bot.features.tokens.wallets import ensure_wallet, wallet_summary
@@ -54,7 +57,7 @@ class Betting:
         edition = await self._ongoing_edition(ctx, access="manager")
         market = await self._node_market(edition, match)
         await close_market(market.id)
-        round_name = next(name for name, nodes in ROUND_NODES.items() if market.node_id in nodes)
+        round_name = round_of(market.node_id)
         try:
             await publish_betting_round(self.bot, edition, round_name)
         except FinalError as error:
@@ -75,6 +78,78 @@ class Betting:
         pending = await self._recover(edition)
         await ctx.send(f"{SUCCESS_EMOJI} Refund saved."
                        + (f" {IMPORTANT_EMOJI} " + " ".join(pending) if pending else ""), ephemeral=True)
+
+    @betting_group.subcommand(sub_cmd_name="view", sub_cmd_description="View who bet on a match once betting closes")
+    @slash_option(name="match", description="Match, e.g. QF1", opt_type=OptionType.STRING, required=True, autocomplete=True)
+    @slash_option(name="final_season", description="Final season", opt_type=OptionType.INTEGER, autocomplete=True)
+    @final_action
+    async def final_betting_view(self, ctx: SlashContext, match: str, final_season: int = None):
+        await ctx.defer(ephemeral=True)
+        edition = await self._edition(ctx, final_season)
+        market = await self._node_market(edition, match)
+        embed, controls = await bets_view(edition, market, str(ctx.author.id), 0, 1, await member_guild(ctx))
+        await ctx.send(embed=embed, components=controls, ephemeral=True)
+
+    async def _bets_page(self, ctx: ipy.ComponentContext | ipy.ModalContext, market_id: str
+                         ) -> tuple[EloFinal, FinalBettingMarket] | None:
+        """The market behind a bets view, or None after telling another user it is not theirs."""
+        owner = ctx.custom_id.split("|")[1]
+        if owner != str(ctx.author.id):
+            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
+            return None
+        market = await FinalBettingMarket.get(market_id)
+        edition = await EloFinal.get(PydanticObjectId(market.final_id)) if market else None
+        if edition is None:
+            raise FinalError("The paginated message is no longer available.")
+        await self._access(ctx, edition)
+        return edition, market
+
+    async def _show_bets(self, ctx: ipy.ComponentContext | ipy.ModalContext, market_id: str, side: int, page: int):
+        if (found := await self._bets_page(ctx, market_id)) is not None:
+            await self._edit_bets(ctx, *found, side, page)
+
+    async def _edit_bets(self, ctx: ipy.ComponentContext | ipy.ModalContext, edition: EloFinal,
+                         market: FinalBettingMarket, side: int, page: int):
+        await ctx.defer(edit_origin=True)
+        embed, controls = await bets_view(edition, market, str(ctx.author.id), side, page, await member_guild(ctx))
+        await ctx.edit_origin(embed=embed, components=controls)
+
+    @ipy.component_callback(re.compile(r"^betview\|\d+\|[^|]+\|side$"))
+    @final_action
+    async def final_bets_side(self, ctx: ipy.ComponentContext):
+        await self._show_bets(ctx, ctx.custom_id.split("|")[2], int(ctx.values[0]), 1)
+
+    @ipy.component_callback(re.compile(r"^betview\|\d+\|[^|]+\|[01]\|\d+$"))
+    @final_action
+    async def final_bets_page(self, ctx: ipy.ComponentContext):
+        _, _, market_id, side, page = ctx.custom_id.split("|")
+        await self._show_bets(ctx, market_id, int(side), int(page))
+
+    @ipy.component_callback(re.compile(r"^betviewjump\|\d+\|[^|]+\|[01]$"))
+    @final_action
+    async def final_bets_jump(self, ctx: ipy.ComponentContext):
+        # Only the owner check here: the modal must open within Discord's response window, and its submission
+        # rechecks the market and access.
+        _, owner, market_id, side = ctx.custom_id.split("|")
+        if owner != str(ctx.author.id):
+            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
+            return
+        await ctx.send_modal(build_page_jump_modal(f"betviewpage|{owner}|{market_id}|{side}"))
+
+    @ipy.modal_callback(re.compile(r"^betviewpage\|\d+\|[^|]+\|[01]$"))
+    @final_action
+    async def final_bets_jump_page(self, ctx: ipy.ModalContext, page: str):
+        _, _, market_id, side = ctx.custom_id.split("|")
+        if (found := await self._bets_page(ctx, market_id)) is None:
+            return
+        edition, market = found
+        bets = (await side_bets(market))[market.contestants[int(side)]]
+        try:
+            number = parse_page_number(page, page_count(bets))
+        except InvalidPageError as error:
+            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+            return
+        await self._edit_bets(ctx, edition, market, int(side), number)
 
     @ipy.component_callback(re.compile(r"^betopen\|.+$"))
     @final_action
@@ -197,7 +272,7 @@ class Betting:
                 amount=int(amount), expected_version=int(version), action_key=f"bet-interaction:{ctx.id}"))
             publication_pending = None
             try:
-                round_name = next(name for name, nodes in ROUND_NODES.items() if market.node_id in nodes)
+                round_name = round_of(market.node_id)
                 await publish_betting_round(self.bot, edition, round_name)
             except FinalError as error:
                 publication_pending = str(error)

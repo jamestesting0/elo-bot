@@ -218,7 +218,8 @@ Test the first, middle and last pages, invalid jumps and another user's click.
   panel (scout Forward) falls back to a private reply with the same note, so the content stays private.
 - Match thread names start with a status emoji, changed only through `schedule_channel_name_edit`:
   🟡 created or waiting (and after a war abort), 🔵 both sides scheduled without both hosts,
-  🟢 hosts set or the match is live, 🔴 result submitted.
+  🟢 hosts set or the match is live, 🔴 result submitted. The name is a display: a rename can lag or fail, so
+  actions decide from the saved match (`is_match_decided`) and treat a 🔴 name only as an extra block.
 - Owner notifications and image uploads to the owner DM use `silent=True`.
 
 Cached leaderboard results are labelled when a player-history refresh fails. The bot retries on its own.
@@ -309,7 +310,8 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   either side reads `War-style` from then on, even after its match is replaced. A cancelled Final keeps `Ended` and
   `Forfeit` but shows no status for unplayed pairings. Scheduling, starting and aborting refresh the bracket at once.
   The bracket post's **🔍 View a match** select lists each pairing once its round has started (it has a match thread)
-  or it has a result, in bracket order and without option emojis; a cancelled Final lists only its results. Option
+  or it has a result, newest round first (bracket order within a round) and without option emojis; a cancelled
+  Final lists only its results. Option
   labels are `QF1 · A vs. B`, with ` (Winner)` after the winner once decided; descriptions read `Not scheduled`,
   `Scheduled`, `Live now`, `War-style`, `Awaiting a manager decision`, `Ended · 21⭐ 700% — 14⭐ 560%` or `Forfeit`.
   Choosing one opens a private card: a decided match shows the **QF1 · Result** scoreboard image (a forfeit reads
@@ -360,6 +362,11 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   as each post becomes available.
   Betting rows show the match, market status and pool total. A paid market marks the winner ▲ and the loser ▼
   (`WIN_EMOJI`, `LOSS_EMOJI`), like the bracket.
+- `/final betting view match:` (anyone, private) shows who bet on a match once its betting closes; an open market
+  answers `Bets are shown once betting closes.` The card repeats the board's match line, then one player's bets:
+  `**Name** · 12 bets · 10,000 🎟 (59%)` and ranked rows `1. **Alice** — 3,000 🎟`, largest stake first, 15 per
+  page. A paid market adds each winner's profit (`→ +4,059 🎟`). A 👥 select switches player; the standard pager
+  (`◀️️`, `1/2` jump, `▶️`) follows it, and only the viewer can use them.
 - During setup, the manager dashboard shows **Add** and **Invite** while seats are open.
   Each opens a modal with one user select capped at the open seats; every picked player is checked on their own
   and the outcome goes above the refreshed dashboard (`✅ Invited A, B`, then one `❌ Name: reason` line each).
@@ -411,7 +418,13 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   slots. Reset restores Elo seeding; Confirm publishes and pins the saved bracket; Cancel discards the
   draft. Confirm uses `SUCCESS` and `TICK_EMOJI`; Cancel uses `DANGER` and `CROSS_EMOJI`.
 - Starting a round lists each thread or its error, opens the round's betting markets and offers Close
-  Predictions while predictions remain open. The dashboard and slash commands use the same actions.
+  Predictions while predictions remain open. The dashboard and slash commands use the same actions. Match posts
+  push the bracket up the Final channel, so starting the semifinals or the Final posts the bracket again (pinned;
+  the old post is deleted) and then the round's betting board below it, once per round. Earlier match posts that
+  replied to the old bracket then show Discord's "Original message was deleted". If the new bracket post fails, the
+  old one stays the bracket, the round start reports it and the betting board is still posted so betting opens;
+  starting the round again posts the bracket (below that board). If the new post went out but pinning or a check
+  failed, the old post is still deleted and `/final recover` finishes the new one.
 - Predictions live on the pinned bracket post: a Predictions field (`Open · 42 submitted`) and, while
   predictions are open, a Predict button that is removed when they close. The private wizard lists the
   page's pairings in the embed with one winner select each (seed Elo in the options), then Back and

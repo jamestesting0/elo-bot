@@ -29,8 +29,8 @@ async def bracket_signature(final: EloFinal, submitted: int | None = None,
     if activity is None:
         activity = await pairing_activity(final)
     # Bump "presentation" whenever the post's layout changes so recovery edits existing posts.
-    # 10: re-upload images that a retried edit had sent empty.
-    content = {"presentation": 10, "season": final.season_number, "state": final.state, "champion": final.champion,
+    # 11: the match select lists the newest round first.
+    content = {"presentation": 11, "season": final.season_number, "state": final.state, "champion": final.champion,
                "live": sorted(activity.live), "war": sorted(activity.war),
                "names": final.player_nicknames, "nickname_overrides": sorted(final.nickname_overrides), "active": final.active,
                "predictions": [final.predictions_ever_opened, final.prediction_state, submitted],
@@ -60,11 +60,75 @@ async def release_missing_bracket(bot: ipy.Client, final: EloFinal) -> bool:
                 return False
         except ipy.errors.HTTPException as error:
             raise FinalError("The bracket post could not be checked. Use `/final recover` again.") from error
-        await EloFinal.get_pymongo_collection().update_one({
-            "_id": final.id, "bracket_message_id": final.bracket_message_id,
-            "bracket_send_nonce": final.bracket_send_nonce,
-        }, {"$set": {"bracket_message_id": None, "bracket_send_attempted": False, "bracket_send_nonce": token_hex(12)}})
+        await _forget_bracket_post(final)
         return True
+
+
+async def _forget_bracket_post(final: EloFinal, **also: str | None) -> bool:
+    """Let the next publication send a new bracket post, under a new nonce; False if the bracket post changed.
+
+    ``also`` sets further fields in the same write.
+    """
+    forgotten = await EloFinal.get_pymongo_collection().update_one({
+        "_id": final.id, "bracket_message_id": final.bracket_message_id,
+        "bracket_send_nonce": final.bracket_send_nonce,
+    }, {"$set": {"bracket_message_id": None, "bracket_send_attempted": False, "bracket_send_nonce": token_hex(12),
+                 **also}})
+    return bool(forgotten.matched_count)
+
+
+async def repost_bracket(bot: ipy.Client, final: EloFinal, round_name: str) -> str | None:
+    """Post the bracket again at the bottom of the Final channel when a later round starts, then delete the old post.
+
+    Match announcements push the bracket up the channel. Each round reposts it once: the round is claimed in the same
+    write that releases the old post, so a retried or concurrent round start does not post it again. If nothing was
+    posted, the old post stays the bracket and the error is raised. Once the new post exists, the old one is deleted
+    even if a later step failed. A note is returned if only the old post could not be deleted.
+    """
+    lock = PUBLICATION_LOCKS.setdefault(str(final.id), anyio.Lock())
+    async with lock:
+        final = await reload_final(final)
+        if final.bracket_reposted_round == round_name or not final.bracket_message_id or not final.active:
+            return None
+        old_id, old_nonce, previous_round = final.bracket_message_id, final.bracket_send_nonce, final.bracket_reposted_round
+        if not await _forget_bracket_post(final, bracket_reposted_round=round_name):
+            raise FinalError("The bracket changed while it was being posted again. Start the round again.")
+
+    async def keep_old_post() -> bool:
+        """Point back at the old post if nothing was posted; the round can then repost on its next start."""
+        async with lock:
+            if (await reload_final(final)).bracket_message_id is not None:
+                return False
+            await EloFinal.get_pymongo_collection().update_one(
+                {"_id": final.id, "bracket_message_id": None, "bracket_reposted_round": round_name},
+                {"$set": {"bracket_message_id": old_id, "bracket_send_attempted": True,
+                          "bracket_send_nonce": old_nonce, "bracket_reposted_round": previous_round}})
+            return True
+
+    try:
+        message = await publish_bracket(bot, final, allow_create=True)
+    except FinalError:
+        if not await keep_old_post():
+            # The new post exists and only a later step failed; /final recover finishes it. The old post goes now.
+            await _delete_bracket_post(bot, final, old_id)
+        raise
+    if message is None:
+        # The Final was cancelled meanwhile, so no new post was made.
+        await keep_old_post()
+        return None
+    return await _delete_bracket_post(bot, final, old_id)
+
+
+async def _delete_bracket_post(bot: ipy.Client, final: EloFinal, message_id: str) -> str | None:
+    try:
+        channel = await bot.fetch_channel(final.channel_id)
+        old = await channel.fetch_message(int(message_id)) if channel else None
+        if old is not None:
+            await old.delete()
+    except ipy.errors.HTTPException:
+        logging.exception("Could not delete the previous bracket post %s of Final %s", message_id, final.id)
+        return "The bracket was posted again, but the previous bracket post could not be deleted."
+    return None
 
 
 async def publish_bracket(bot: ipy.Client, final: EloFinal, *, allow_create: bool = True) -> ipy.Message | None:

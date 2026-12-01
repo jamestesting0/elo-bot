@@ -380,6 +380,42 @@ class TestMatchCommands(MatchCommandsCase):
         self.assertIn("stored", ctx.send.call_args[0][0].lower())
 
     @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))
+    async def test_an_auto_won_match_refuses_submission_while_its_thread_is_still_green(self, mock_match):
+        # The 🔴 rename can lag or fail; the saved auto-win alone closes the match to submissions.
+        ctx = MagicMock(spec=ipy.ModalContext)
+        ctx.custom_id = "result_modal|token"
+        ctx.channel.name = "🟢 Match"
+        ctx.send = AsyncMock()
+        match = MagicMock(spec=Match)
+        match.result_operation = None
+        match.autowin_completed = True
+        match.thread = "123"
+        match.participants = [MagicMock(user_id="111"), MagicMock(user_id="222")]
+        match.save_changes = AsyncMock()
+        mock_match.find_one = AsyncMock(return_value=match)
+        self.bot.fetch_channel = AsyncMock(return_value=ctx.channel)
+
+        await self.cog._process_match_results(ctx, {"player1": "3.100\n2.90\n2.80", "player2": "2.90\n2.80\n1.70"})
+
+        match.save_changes.assert_not_awaited()
+        self.assertIn("already ended", ctx.send.call_args[0][0].lower())
+
+    @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))
+    async def test_match_resubmit_opens_for_a_recorded_match_whose_thread_is_still_green(self, mock_match):
+        ctx = MagicMock(spec=ipy.SlashContext)
+        ctx.channel.id = 123
+        ctx.channel.name = "🟢 Match Channel"
+        ctx.send_modal = AsyncMock()
+        ctx.send = AsyncMock()
+        recorded = MagicMock(is_autowin=False, recorded_match_id="recorded")
+        recorded.__contains__.return_value = False
+        mock_match.find_one = AsyncMock(return_value=recorded)
+
+        await self.cog.match_resubmit.callback(ctx)
+
+        self.assertEqual(ctx.send_modal.call_args[0][0].title, "Result Submission")
+
+    @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))
     async def test_process_match_results_rechecks_finished_channel(self, mock_match):
         ctx = MagicMock(spec=ipy.ModalContext)
         ctx.custom_id = "result_modal|token"

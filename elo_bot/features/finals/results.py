@@ -10,7 +10,7 @@ from elo_bot.features.finals.persistence import transaction
 from elo_bot.features.finals.matches import require_current_match
 from elo_bot.features.finals.profiles import rebuild_profiles
 from elo_bot.features.finals.predictions import rescore_predictions
-from elo_bot.core.finals import FinalError, Outcome, ROUND_NODES
+from elo_bot.core.finals import FinalError, Outcome, round_of
 from elo_bot.core.parsing import get_destruction, get_stars
 from elo_bot.db import EloFinal, Match, HelperHistory
 from elo_bot.db.sequential_models import HelperSequentialRun
@@ -56,7 +56,7 @@ def submission_snapshot(final: EloFinal, request: FinalResultSubmission) -> Fina
     if final.prediction_state == "OPEN":
         raise FinalError("Predictions are still open. Ask a manager to close them before submitting the result.")
     if node.result_id is None:
-        require_round_ready(final, next(name for name, nodes in ROUND_NODES.items() if node.id in nodes))
+        require_round_ready(final, round_of(node.id))
     if (node.result_id is not None or request.outcome == "Forfeit") and not request.reason:
         raise FinalError("Enter a reason for a correction or forfeit.")
     if request.outcome == "Played" and request.winner is not None:

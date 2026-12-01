@@ -140,6 +140,8 @@ class TestFinalGateJourney(FinalUICase):
 
         with patch("elo_bot.extensions.final.rounds.lifecycle_module.confirm_match", new=AsyncMock(side_effect=create_thread)):
             await self.cog.final_round_start.callback.func(self.cog, self.context())
+            # The first round follows the freshly posted bracket, so it is not posted again.
+            self.assertIsNone((await final_for_view()).bracket_reposted_round)
             market = await FinalBettingMarket.find_one({"final_id": str(self.final.id), "node_id": "QF1"})
             bet = self.context(component=True)
             menu = round_select((await self.betting_message()).payload)
@@ -185,8 +187,18 @@ class TestFinalGateJourney(FinalUICase):
             for node in ("QF2", "QF3", "QF4"):
                 await self.record_result(node)
             print("GATE_JOURNEY refused tie/results: Quarterfinals decided, QF1 payout committed")
-            for nodes in (("SF1", "SF2"), ("F1",)):
+            for round_name, nodes in (("Semifinals", ("SF1", "SF2")), ("Final", ("F1",))):
+                before = await final_for_view()
+                old_bracket = self.posts[before.bracket_message_id]
                 await self.cog.final_round_start.callback.func(self.cog, self.context())
+                # Match posts push the bracket up: a later round posts it again, then its betting board below it.
+                current = await final_for_view()
+                self.assertEqual(current.bracket_reposted_round, round_name)
+                self.assertNotEqual(current.bracket_message_id, before.bracket_message_id)
+                old_bracket.delete.assert_awaited_once()
+                self.posts[current.bracket_message_id].pin.assert_awaited_once()
+                self.assertLess(int(current.bracket_message_id),
+                                int(current.betting_posts[round_name].message_id))
                 for node in nodes:
                     await self.record_result(node)
             self.assertEqual((await final_for_view()).champion, "1")

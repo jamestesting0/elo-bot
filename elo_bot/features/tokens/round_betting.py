@@ -7,7 +7,6 @@ import anyio
 import interactions as ipy
 from pymongo.errors import PyMongoError
 
-from elo_bot.config.emojis import LOSS_EMOJI, TOKEN_EMOJI, WIN_EMOJI
 from elo_bot.config.ids import FINAL_CHANNEL
 from elo_bot.core.finals import FinalError, ROUND_NODES
 from elo_bot.db import EloFinal
@@ -18,9 +17,10 @@ from elo_bot.discord.mentions import fetch_members
 from elo_bot.discord.message_edits import MessageEditUnconfirmed, edit_channel_message
 from elo_bot.features.finals.bracket import seeded_players
 from elo_bot.features.finals.head_to_head import final_matchup_attachment
-from elo_bot.features.finals.labels import final_nickname, final_player_link, market_label
+from elo_bot.features.finals.labels import final_nickname
 from elo_bot.features.finals.lifecycle import reload_final
 from elo_bot.features.finals.posts import PUBLICATION_LOCKS, PostReference, locate_post
+from elo_bot.features.tokens.presentation import market_summary
 
 
 BETTING_LINKS = {"Quarterfinals": "QF Betting", "Semifinals": "SF Betting", "Final": "Final Betting"}
@@ -89,11 +89,7 @@ def round_betting_components(
     lines = []
     options = []
     for market in markets:
-        players = [final_player_link(final, user, members[user])
-                   + (f" {WIN_EMOJI if user == market.desired_winner else LOSS_EMOJI}" if market.state == "PAID" else "")
-                   for user in market.contestants]
-        lines.append(f"`{market.node_id}` {' vs. '.join(players)} · {market_label(market)} · "
-                     f"{sum(market.pools.values()):,} {TOKEN_EMOJI}")
+        lines.append(market_summary(final, market, members))
         if market.state == "OPEN" and _allows_bets(final):
             names = [final.player_nicknames.get(user, user) for user in market.contestants]
             detail = " vs. ".join(" ".join(name.split()) for name in names)

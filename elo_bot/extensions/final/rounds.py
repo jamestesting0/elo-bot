@@ -4,7 +4,7 @@ from pymongo.errors import PyMongoError
 
 from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.ids import LVL1_ROLES
-from elo_bot.core.finals import FinalError
+from elo_bot.core.finals import FinalError, ROUND_NODES
 from elo_bot.discord.members import member_guild
 from elo_bot.discord.mentions import fetch_members
 from elo_bot.extensions.final.checks import final_action
@@ -13,6 +13,7 @@ from elo_bot.features.finals.bracket import require_round_ready
 from elo_bot.features.finals.dashboard import DashboardState, dashboard_controls, next_round
 from elo_bot.features.finals.lifecycle import refresh_display_names, reload_final
 from elo_bot.features.finals.matches import bind_thread, prepare_match
+from elo_bot.features.finals.publication import repost_bracket
 from elo_bot.features.matches import lifecycle as lifecycle_module
 from elo_bot.features.matches.thread_messages import ThreadMessageBindingError
 from elo_bot.features.tokens.bets import open_market
@@ -81,6 +82,14 @@ class Rounds:
             completed.append(f"`{node_id}`" + (f" <#{thread}>" if thread else "")
                              + (f" {ERROR_EMOJI} " + " ".join(errors) if errors else ""))
             failed = failed or bool(errors)
+        if round_name != next(iter(ROUND_NODES)):
+            # Match posts push the bracket up the channel: post it again, followed by this round's betting board.
+            try:
+                if note := await repost_bracket(self.bot, edition, round_name):
+                    completed.append(f"{IMPORTANT_EMOJI} {note}")
+            except FinalError as error:
+                failed = True
+                completed.append(f"{IMPORTANT_EMOJI} {error}")
         try:
             await publish_betting_round(self.bot, edition, round_name)
         except FinalError as error:

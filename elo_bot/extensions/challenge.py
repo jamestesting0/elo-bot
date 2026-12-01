@@ -20,6 +20,7 @@ from elo_bot.features.queue.policy import QUEUE_OPERATION_LOCK
 from elo_bot.features.matches.lifecycle import confirm_match, get_district_options
 from elo_bot.features.matches.occupancy import is_player_occupied
 from elo_bot.core.finals import FinalError
+from elo_bot.core.match_results import is_match_decided
 from elo_bot.features.tokens.challenge_items import accept_challenge, insert_challenge, owned_challenge_code
 
 
@@ -286,6 +287,8 @@ class ChallengeCommands(ipy.Extension):
         }).to_list()
 
         for match in candidates:
+            if is_match_decided(match):
+                continue
             thread = await self.bot.fetch_channel(match.thread)
             if not thread or thread.name.startswith("🔴"):
                 continue

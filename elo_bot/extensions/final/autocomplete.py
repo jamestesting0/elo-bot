@@ -5,7 +5,6 @@ from elo_bot.db import EloFinal
 from elo_bot.db.token_models import FinalBettingMarket
 from elo_bot.extensions.final.betting import Betting
 from elo_bot.features.finals.labels import pairing_label
-from elo_bot.features.tokens.bet_view import VIEWABLE_STATES
 
 
 class Autocomplete:
@@ -18,9 +17,11 @@ class Autocomplete:
                    for number in sorted(finals, reverse=True) if typed in str(number)]
         await ctx.send(choices=choices[:25])
 
-    async def _market_choices(self, ctx: ipy.AutocompleteContext, edition: EloFinal, states: list[str], *,
+    async def _market_choices(self, ctx: ipy.AutocompleteContext, edition: EloFinal, states: list[str] | None, *,
                               undecided: bool = False) -> None:
-        rows = await FinalBettingMarket.find({"final_id": str(edition.id), "state": {"$in": states}}).to_list()
+        """The edition's current markets in ``states`` (any state for None)."""
+        query = {"final_id": str(edition.id)} | ({"state": {"$in": states}} if states else {})
+        rows = await FinalBettingMarket.find(query).to_list()
         allowed = {(row.node_id, row.contestant_revision) for row in rows}
         nodes = [node for node in edition.nodes.values() if not node.bye and all(node.contestants)
                  and (not undecided or node.winner is None) and (node.id, node.contestant_revision) in allowed]
@@ -46,10 +47,9 @@ class Autocomplete:
 
     @Betting.final_betting_view.autocomplete("match")
     async def final_view_autocomplete(self, ctx: ipy.AutocompleteContext):
-        # Bets are shown once betting closes, so only closed markets are offered.
         try:
             edition = await self._edition(ctx, ctx.kwargs.get("final_season"))
         except FinalError:
             await ctx.send(choices=[])
             return
-        await self._market_choices(ctx, edition, list(VIEWABLE_STATES))
+        await self._market_choices(ctx, edition, None)

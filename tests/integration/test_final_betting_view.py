@@ -44,12 +44,14 @@ class TestFinalBettingView(FinalUICase):
     def lines(payload) -> list[str]:
         return payload.kwargs["embed"].description.splitlines()
 
-    async def test_bets_stay_hidden_until_betting_closes_then_list_each_side_by_stake(self):
+    async def test_bets_show_while_betting_is_open_and_list_each_side_by_stake(self):
         await self.bet("101", self.left, 1000)
         await self.bet("102", self.left, 3000)
         await self.bet("103", self.right, 2000)
-        hidden = await self.view()
-        self.assertEqual(hidden.send.await_args.args[0], f"{ERROR_EMOJI} Bets are shown once betting closes.")
+        # Betting is casual, so bets show while the market is still open.
+        live = self.lines((await self.view()).send.await_args)
+        self.assertTrue(live[0].endswith(f"· Open · 6,000 {TOKEN_EMOJI}"))
+        self.assertEqual(live[2], f"2 bets · 4,000 {TOKEN_EMOJI} (67%)")
 
         await close_market(self.market.id)
         # Public by default, like the other view commands; hidden keeps it private.
@@ -81,13 +83,13 @@ class TestFinalBettingView(FinalUICase):
         self.assertIn("another user's components", stranger.send.await_args.args[0])
         stranger.edit_origin.assert_not_awaited()
 
-    async def test_the_match_select_switches_between_closed_markets(self):
+    async def test_the_match_select_switches_between_markets(self):
         await self.bet("101", self.left, 1000)
         await close_market(self.market.id)
         later = await open_market(self.final, "QF2")
         await apply_bet(BetAction(market_id=later.id, user_id="101", contestant=later.contestants[1], amount=500,
                                   expected_version=0, action_key="view:later"))
-        await open_market(self.final, "QF3")  # Still open: its bets stay hidden, so it is not offered.
+        current = await open_market(self.final, "QF3")
         await close_market(later.id)
 
         panel = (await self.view()).send.await_args
@@ -95,12 +97,13 @@ class TestFinalBettingView(FinalUICase):
         self.assertEqual(menu.placeholder, "🔍 Select a match")
         self.assertEqual([(option.label, option.description, option.default) for option in menu.options],
                          [("QF1 · Player 1 vs. Player 8", "Closed", True),
-                          ("QF2 · " + " vs. ".join(f"Player {user}" for user in later.contestants), "Closed", False)])
+                          ("QF2 · " + " vs. ".join(f"Player {user}" for user in later.contestants), "Closed", False),
+                          ("QF3 · " + " vs. ".join(f"Player {user}" for user in current.contestants), "Open", False)])
 
         switched = (await self.press(panel, menu.custom_id, values=[later.id])).edit_origin.await_args
         self.assertEqual(switched.kwargs["embed"].title, f"**QF2 · Bets on Player {later.contestants[0]}**")
         self.assertEqual([option.default for option in switched.kwargs["components"][0].components[0].options],
-                         [False, True])
+                         [False, True, False])
 
     async def test_a_paid_market_shows_each_winners_profit(self):
         await self.bet("101", self.left, 1000)

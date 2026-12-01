@@ -366,11 +366,11 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   Betting rows show the match, market status and pool total. A paid market marks the winner ▲ and the loser ▼
   (`WIN_EMOJI`, `LOSS_EMOJI`), like the bracket.
 - `/final betting view match:` (anyone; public unless `hidden:True`, like the other view commands) shows who bet
-  on a match once its betting closes; an open market answers `Bets are shown once betting closes.` The card,
-  titled **QF3 · Bets on Name**, repeats the board's match line without its `QF3` code, then
+  on a match, also while its betting is still open (betting is casual). The card, titled **QF3 · Bets on Name**,
+  repeats the board's match line without its `QF3` code, then
   `12 bets · 10,000 🎟 (59%)` and ranked rows `1. **Alice** · 3,000 🎟`, largest stake first, 15 per page. A paid
-  market adds each winner's profit (`→ +4,059 🎟`). A 🔍 select switches to another match whose betting has
-  closed (`QF2 · A vs. B`, described by its status, newest round first), a 👥 select switches player, and the
+  market adds each winner's profit (`→ +4,059 🎟`). A 🔍 select switches to another match of the Final
+  (`QF2 · A vs. B`, described by its status, newest round first), a 👥 select switches player, and the
   standard pager (`◀️️`, `1/2` jump, `▶️`) follows them; only the person who ran the command can use them.
 - During setup, the manager dashboard shows **Add** and **Invite** while seats are open.
   Each opens a modal with one user select capped at the open seats; every picked player is checked on their own

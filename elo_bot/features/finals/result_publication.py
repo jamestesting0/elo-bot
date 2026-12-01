@@ -1,5 +1,4 @@
 from hashlib import sha256
-from io import BytesIO
 from typing import assert_never
 
 import anyio
@@ -14,6 +13,7 @@ from elo_bot.db.final_models import FinalMatchResult
 from elo_bot.discord.channels import ChannelLookupUnverified, fetch_existing_channel
 from elo_bot.discord.mentions import member_usernames
 from elo_bot.discord.message_edits import MessageEditUnconfirmed
+from elo_bot.discord.files import memory_file
 from elo_bot.features.finals.labels import final_nickname, final_player_link
 from elo_bot.features.finals.lifecycle import refresh_display_names, reload_final
 from elo_bot.features.finals.posts import PUBLICATION_LOCKS, PostContent, PostReference, publish_post
@@ -171,10 +171,9 @@ async def publish_result(bot, final: EloFinal, result: FinalMatchResult) -> None
                     embed.set_image(url="attachment://scoreboard.png")
                 elif render_error:
                     embed.add_field(name="**Image**", value=render_error)
-                with BytesIO(rendered or b"") as image:
-                    file = ipy.File(image, file_name="scoreboard.png") if rendered else None
-                    message = await publish_post(channel, PostReference(nonce, bot.user.id, message_id, attempted),
-                                                 PostContent(embed, [], file))
+                file = memory_file(rendered, "scoreboard.png") if rendered else None
+                message = await publish_post(channel, PostReference(nonce, bot.user.id, message_id, attempted),
+                                             PostContent(embed, [], file))
                 updates = {f"{path}.{prefix}message_id": str(message.id),
                            f"{path}.{prefix}published_repair_pending": final.repair_pending}
                 if destination == "shared":

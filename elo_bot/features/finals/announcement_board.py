@@ -2,7 +2,6 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from copy import deepcopy
-from io import BytesIO
 from weakref import WeakValueDictionary
 
 import anyio
@@ -11,6 +10,7 @@ from beanie import PydanticObjectId
 
 from elo_bot.config.presentation import RED_COLOR
 from elo_bot.discord.message_edits import edit_channel_message
+from elo_bot.discord.files import memory_file
 from elo_bot.features.matches.messages import (
     mark_match_message_ended,
     match_message_embeds,
@@ -53,16 +53,15 @@ async def attach_scoreboard(message: ipy.Message, rendered: bytes, *, ended: boo
         code, _ = match_title_parts(embeds[0].title)
         embeds[0].title = match_title("**Match Ended**", code)
         embeds[0].color = RED_COLOR
-    with BytesIO(rendered) as image:
-        await edit_channel_message(
-            message, embeds=match_message_embeds(embeds), attachments=[],
-            file=ipy.File(image, file_name=SCOREBOARD_FILE), require_confirmation=True,
-            **({"components": []} if ended else {}),
-        )
+    await edit_channel_message(
+        message, embeds=match_message_embeds(embeds), attachments=[],
+        file=memory_file(rendered, SCOREBOARD_FILE), require_confirmation=True,
+        **({"components": []} if ended else {}),
+    )
 
 
 async def end_announcement(bot: ipy.Client, channel: ipy.GuildText, message_id: int,
-                           match_id: PydanticObjectId) -> None:
+                           match_id: PydanticObjectId, *, description: str | None = None) -> None:
     """Close a Final announcement; a live board still on it is removed rather than shown as the result.
 
     A played result's final board, once published, has already closed the announcement.
@@ -73,12 +72,14 @@ async def end_announcement(bot: ipy.Client, channel: ipy.GuildText, message_id: 
             return
         _, status = match_title_parts(message.embeds[0].title) if message.embeds else (None, None)
         if status == "**Match Ended**" or not any(item.filename == SCOREBOARD_FILE for item in message.attachments):
-            await mark_match_message_ended(message, clear_controls=True)
+            await mark_match_message_ended(message, clear_controls=True, description=description)
             return
         embeds = deepcopy(message.embeds)
         code, _ = match_title_parts(embeds[0].title)
         embeds[0].title = match_title("**Match Ended**", code)
         embeds[0].color = RED_COLOR
         embeds[0].image = None
+        if description is not None:
+            embeds[0].description = description
         await edit_channel_message(message, embeds=match_message_embeds(embeds), attachments=[], components=[])
         SHOWN_BOARDS.pop(match_id, None)

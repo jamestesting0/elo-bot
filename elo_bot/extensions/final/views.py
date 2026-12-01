@@ -1,5 +1,4 @@
 import re
-from io import BytesIO
 
 import anyio
 import interactions as ipy
@@ -12,6 +11,7 @@ from elo_bot.db import EloFinal
 from elo_bot.db.final_models import FinalMatchResult
 from elo_bot.discord.members import fetch_member_otherwise_user, member_guild
 from elo_bot.discord.mentions import fetch_members, member_usernames
+from elo_bot.discord.files import memory_file
 from elo_bot.extensions.final.checks import final_action
 from elo_bot.extensions.final.groups import bracket_group, final
 from elo_bot.features.finals.bracket_ui import bracket_controls, bracket_embed, match_view
@@ -79,8 +79,7 @@ class Views:
             await ctx.send(embed=embed, components=controls)
             return
         embed.set_image(url="attachment://bracket.png")
-        with BytesIO(rendered) as image:
-            await ctx.send(embed=embed, components=controls, file=ipy.File(image, file_name="bracket.png"))
+        await ctx.send(embed=embed, components=controls, file=memory_file(rendered, "bracket.png"))
 
     # Brackets of Finals that ended before this select was renamed keep their `finalresult` custom ID.
     @ipy.component_callback(re.compile(r"^final(?:match|result)\|.+$"))
@@ -128,5 +127,4 @@ class Views:
             await ctx.send(embed=embed, ephemeral=True)
             return
         embed.set_image(url="attachment://scoreboard.png")
-        with BytesIO(rendered) as image:
-            await ctx.send(embed=embed, file=ipy.File(image, file_name="scoreboard.png"), ephemeral=True)
+        await ctx.send(embed=embed, file=memory_file(rendered, "scoreboard.png"), ephemeral=True)

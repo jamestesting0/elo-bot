@@ -65,7 +65,7 @@ def run_status_line(run: HelperSequentialRun, result: HelperSequentialResult | N
         case "UNCERTAIN":
             if run.replay_baseline is not None:
                 return (f"{IMPORTANT_EMOJI} Helper could not confirm the replay. "
-                        "Managers can use `/match helper recover`.")
+                        "Staff: run `/match helper recover`.")
             return (f"{IMPORTANT_EMOJI} Helper's response could not be confirmed, so the job may be running. "
                     "Staff: run `/match helper recover`.")
         case "ACTIVE":

@@ -211,7 +211,8 @@ Test the first, middle and last pages, invalid jumps and another user's click.
 - Announcements, match thread messages and published results are public. Match publications add a random
   tip or fact from `assets/tips/` as message content.
 - DMs try `user.send` first. On `Forbidden`, post in `COMMAND_CHANNEL` with the user's mention and
-  `*This message is sent here, because you have disabled direct messages.*`
+  `*This message is sent here, because you have disabled direct messages.*` A DM requested from a private
+  panel (scout Forward) falls back to a private reply with the same note, so the content stays private.
 - Match thread names start with a status emoji, changed only through `schedule_channel_name_edit`:
   🟡 created or waiting (and after a war abort), 🔵 both sides scheduled without both hosts,
   🟢 hosts set or the match is live, 🔴 result submitted.
@@ -257,10 +258,12 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
   restriction. Review shows player, stake and Estimated Profit, plus Debt when present. Omit gross return and
   repeated wallet statistics. Cancellation review shows the proposed refund, not a completed refund.
 - Current match results show the necessary scores, totals and outcome without Official result or Revision
-  wrapper fields. Keep correction and refund reasons in audit storage and the private staff confirmation; a
-  player's match page shows the current official result without staff notes or duplicate correction entries.
+  wrapper fields. A correction's or forfeit's reason is the description (`**Reason:** …`) of the match's ended
+  embeds in its thread and the Final channel; result posts, profiles and refund notes leave it out, and a
+  player's match page shows no duplicate correction entries. Submitting a Final result also marks the thread's
+  match embed Match Ended when no stored scores had already done so.
 - Players use `/match base submit` and `/match base view` in their match thread. Final submissions take a link.
-  Managers can open the seven-score modal with `/final match result` in the Final match thread. The private
+  Helpers and managers (LVL2) can open the seven-score modal with `/final match result` in the Final match thread. The private
   preview has Cancel and Confirm. Confirm rechecks role,
   ownership and the current match before saving. A played preview also has an Edit a score select (one option
   per player and district) that opens a one-score modal and redraws the preview; only its owner can edit.
@@ -333,6 +336,9 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   Apr, Jun, Aug, Oct or Dec at 07:00 UTC after its `/season reset`; selection is 10 days earlier and the queue
   closes 3 days earlier. If the ongoing season has no Final (a cancelled one does not count) three days after
   its selection date, the season is extended and all dates move to the next boundary.
+- On the Clan Availability dashboard, Elo Managers select a clan to lock or free it: an available clan becomes
+  **Locked**: no match can claim it and no bases are stored there. A locked or occupied clan becomes available;
+  a clan held by a Helper replay is freed when the replay ends.
 - `/embed sticky:True` keeps Elo Information or Elo Final at the bottom of the channel like `/sticky`. The bot
   reposts it itself so its buttons keep working; the live dashboards cannot be sticky.
   A repost saves the replacement before removing the previous copy. Deleting the current sticky unsticks it.
@@ -349,7 +355,8 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   feedback goes above the updated embed.
   **Announcements** links to **Lineup**, **Bracket**, **QF Betting**, **SF Betting** and **Final Betting**
   as each post becomes available.
-  Betting rows show the match, market status and pool total.
+  Betting rows show the match, market status and pool total. A paid market marks the winner ▲ and the loser ▼
+  (`WIN_EMOJI`, `LOSS_EMOJI`), like the bracket.
 - During setup, the manager dashboard shows **Add** and **Invite** while seats are open.
   Each opens a modal with one user select capped at the open seats; every picked player is checked on their own
   and the outcome goes above the refreshed dashboard (`✅ Invited A, B`, then one `❌ Name: reason` line each).
@@ -439,14 +446,19 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   whichever comes first. Before scouting opens, `/match base scout` shows a relative countdown when the
   player's attack is scheduled. During scouting, attackers can run `/match base scout` in the Final match thread
   and use the district dropdown, or the `◀️️` `3/7` `▶️` buttons under it, to browse one image at a time in a
-  private message. The page number is a label: the dropdown already jumps to any district. LVL1 managers can also select
+  private message. The page number is a label: the dropdown already jumps to any district. 📨 Forward DMs all
+  seven scout images of the viewed side under `**Match against Name** in #thread` (a manager's view reads
+  `**A vs. B**`), once every image is ready. LVL1 managers can also select
   either player's attacking view. Each view follows that player's schedule and shows the other player's
   bases. Missing submissions are filled with Excellent Helper bases and scouted.
   A manual abort pauses scouting for both live players or the aborted war side. If you reschedule,
   scouting reopens 30 minutes before the new time and uses any saved scout images. Helper rollbacks
   keep the scouting window.
-- `/final match forfeit` takes the forfeiting player and finds their unfinished pairing. The manager enters
+- `/final match forfeit` (helpers and managers) takes the forfeiting player and finds their unfinished pairing. The staff member enters
   a reason and confirms that the opponent advances. Any bets on the forfeited match are refunded.
+- Final match management is LVL2 (helpers and managers): hosting, results and corrections, forfeits, and Helper
+  runs including district replays. Final administration stays LVL1: start, roster, bracket, rounds, scouting either side, predictions,
+  betting, recover, end, cancel and the dashboard.
 - A Final match thread has only Submit Result. Its opening embed links to `/match base submit` and
   `/match base scout`, and asks players to submit bases at least 30 minutes before their match. Players
   agree on a live match time, with war-style matches available in the quarterfinals and semifinals if
@@ -478,7 +490,7 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   Job IDs and run details stay in `/match helper status`.
 - Continue opens a private district picker with the first unfinished district selected. Starting later
   leaves earlier unfinished districts available for another run.
-- Managers can select any districts with **Replay** on the latest closed Helper run before the Final
+- Helpers and managers can select any districts with **Replay** on the latest closed Helper run before the Final
   result is submitted. Replay uses the original layouts and preserves saved scores until Helper verifies
   their replacements. Live scores are replaced together for each district. War replay updates only the
   selected side. **Submit Result** confirmation waits for the replay to finish. Open a fresh preview after

@@ -8,7 +8,7 @@ from datetime import datetime
 import interactions as ipy
 from beanie import PydanticObjectId
 
-from elo_bot.config.game import HOST_CLAN_CHOICES, REPLAY_CLAN_SUFFIX
+from elo_bot.config.game import HOST_CLAN_CHOICES, LOCKED_CLAN, REPLAY_CLAN_SUFFIX
 from elo_bot.db import Clan, HelperTask, Match
 from elo_bot.db.sequential_models import HelperSequentialRun
 from elo_bot.discord.decorators import create_async_task
@@ -353,6 +353,18 @@ async def free_clan(
     lock = RESOURCE_CLAN_LOCKS.setdefault(clan_tag, asyncio.Lock())
     async with lock:
         return await _release_resource_clan_locked(clan_tag, expected_thread, expected_availability)
+
+
+async def lock_clan(reservation: ResourceClanReservation) -> bool:
+    """Take an available clan out of use until it is freed; every hosting path needs it to be Available."""
+    try:
+        write = await Clan.get_pymongo_collection().update_one(
+            {"tag": reservation.clan_tag, "availability_str": "Available"},
+            {"$set": {"availability_str": LOCKED_CLAN}},
+        )
+        return write.matched_count == 1
+    finally:
+        reservation.release()
 
 
 async def resource_clan_owned_by(clan_tag: str, thread_id: str) -> bool:

@@ -14,7 +14,9 @@ from elo_bot.features.base_store.slots import (
     collect_base_store_slot_owners,
     format_clan_availability_status,
 )
-from elo_bot.features.embeds.clan_availability import clan_availability_entry, set_clan_availability_entries
+from elo_bot.features.embeds.clan_availability import (
+    CLAN_SELECT_PLACEHOLDER, clan_availability_controls, clan_availability_entry, set_clan_availability_entries,
+)
 from elo_bot.features.finals.labels import match_player_links
 from elo_bot.features.matches.resources import free_clan, has_unresolved_thread_job
 from elo_bot.features.matches.timing import awaiting_scheduled_start
@@ -94,9 +96,13 @@ class MatchDashboardTasks:
 
             embed = copy.copy(current_embed)
             set_clan_availability_entries(embed, entries)
-            if (embed.description != (current_embed.description or "") or
+            # Dashboards posted before the select could lock clans still say "free manually".
+            controls_outdated = not any(getattr(component, "placeholder", None) == CLAN_SELECT_PLACEHOLDER
+                                        for row in message.components for component in getattr(row, "components", ()))
+            if (controls_outdated or embed.description != (current_embed.description or "") or
                     [field.to_dict() for field in embed.fields] != [field.to_dict() for field in current_embed.fields]):
-                await edit_channel_message(message, embed=embed_edit_payload(embed))
+                await edit_channel_message(message, embed=embed_edit_payload(embed),
+                                           **({"components": clan_availability_controls()} if controls_outdated else {}))
 
     @ipy.Task.create(ipy.IntervalTrigger(seconds=15))
     async def update_hosting_queue_embed(self):

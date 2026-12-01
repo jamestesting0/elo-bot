@@ -7,6 +7,7 @@ import interactions as ipy
 from elo_bot.config.ids import FINAL_CHANNEL, STAFF_ROLE
 from elo_bot.db import BaseStore, ServerState
 from elo_bot.extensions.match import dashboards
+from elo_bot.features.embeds.clan_availability import clan_availability_controls
 from tests._patch_sites import patch_sites
 from tests._match_commands_case import MatchCommandsCase
 
@@ -184,7 +185,7 @@ class TestMatchCommands(MatchCommandsCase):
             description="Matches started 30 minutes ago are likely to be finished.",
             fields=[field],
         )
-        message = MagicMock(embeds=[embed])
+        message = MagicMock(embeds=[embed], components=clan_availability_controls())
         message.edit = AsyncMock()
         channel = MagicMock()
         channel.fetch_message = AsyncMock(return_value=message)

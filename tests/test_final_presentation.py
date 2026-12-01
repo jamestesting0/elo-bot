@@ -189,6 +189,9 @@ class TestFinalPresentation(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertIn(f"· {label} · 10,000", card[1].content)
                 self.assertEqual(str(WIN_EMOJI) in card[1].content, state == "PAID")
+                # A paid market marks both players: the loser (3) down, the winner (4) up.
+                self.assertEqual(f" {LOSS_EMOJI} vs. " in card[1].content, state == "PAID")
+                self.assertEqual(f" {WIN_EMOJI} · Paid" in card[1].content, state == "PAID")
                 self.assertFalse(any(isinstance(item, ipy.ActionRow) for item in card))
                 self.assertEqual(card[-1].content, v2_footer_text())
                 self.assertEqual(bool(controls), state == "OPEN")

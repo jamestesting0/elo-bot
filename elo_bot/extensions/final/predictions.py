@@ -1,5 +1,4 @@
 import re
-from io import BytesIO
 
 import anyio
 import interactions as ipy
@@ -11,6 +10,7 @@ from elo_bot.config.ids import LVL1_ROLES
 from elo_bot.core.finals import FinalError
 from elo_bot.discord.members import fetch_member_otherwise_user, member_guild
 from elo_bot.discord.mentions import fetch_members, member_usernames
+from elo_bot.discord.files import memory_file
 from elo_bot.features.finals.labels import final_member_names, final_player_link
 from elo_bot.extensions.final.checks import final_action
 from elo_bot.extensions.final.groups import final, predictions_group
@@ -122,9 +122,8 @@ class Predictions:
                         outcome=f"{IMPORTANT_EMOJI} Image unavailable: {error}", image_available=False)
                     await ctx.edit("@original", embed=embed, components=components, attachments=[])
                     return
-                with BytesIO(rendered) as image:
-                    await ctx.edit("@original", embed=embed, components=components, attachments=[],
-                                   file=ipy.File(image, file_name="prediction.png"))
+                await ctx.edit("@original", embed=embed, components=components, attachments=[],
+                               file=memory_file(rendered, "prediction.png"))
             else:
                 await ctx.edit("@original", embed=embed, components=components, attachments=[])
         except FinalError as error:
@@ -142,9 +141,7 @@ class Predictions:
         if card.image is None:
             await ctx.send(embed=card.embed, ephemeral=ephemeral)
             return
-        with BytesIO(card.image) as image:
-            await ctx.send(embed=card.embed, ephemeral=ephemeral,
-                           file=ipy.File(image, file_name="prediction.png"))
+        await ctx.send(embed=card.embed, ephemeral=ephemeral, file=memory_file(card.image, "prediction.png"))
 
     async def _visible_edition(self, ctx, season):
         edition = await self._edition(ctx, season)

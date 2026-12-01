@@ -1,11 +1,11 @@
 import asyncio  # noqa: ANYIO_OK - verifies the asyncio task lifecycle used by the Discord runtime
 import unittest
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import anyio
 import interactions as ipy
 
-from elo_bot.discord.channel_edits import _PENDING_CHANNEL_NAME_EDITS, schedule_channel_name_edit
+from elo_bot.discord.channel_edits import _PENDING_CHANNEL_NAME_EDITS, RENAME_RETRIES, schedule_channel_name_edit
 
 
 class TestChannelNameEdits(unittest.IsolatedAsyncioTestCase):
@@ -86,27 +86,40 @@ class TestChannelNameEdits(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(max_active_edits, 1)
         self.assertEqual(attempted_names, ["🔵 Match TOKEN", "🔴 Match TOKEN"])
 
-    async def test_expected_discord_edit_failures_finish_cleanly(self) -> None:
-        # Given Discord rejects a background rename after handling its rate limit
-        response = MagicMock(status=429, reason="Too Many Requests")
-        errors = (
-            ipy.errors.HTTPException(response),
-            ipy.errors.TooManyChanges(),
-        )
+    async def test_rejected_rename_finishes_cleanly(self) -> None:
+        # Given Discord rejects a background rename, e.g. because the thread was deleted
+        channel = MagicMock(spec=ipy.ThreadChannel)
+        channel.id = 123
+        channel.name = "🟢 Match TOKEN"
+        channel.edit = AsyncMock(side_effect=ipy.errors.NotFound(MagicMock(status=404, reason="Not Found")))
+        task = schedule_channel_name_edit(channel, "🔴")
+        async with asyncio.timeout(5):
+            await task
+        await anyio.sleep(0)
 
-        # When each expected error completes its scheduled task
-        for error in errors:
-            channel = MagicMock(spec=ipy.ThreadChannel)
-            channel.id = 123
-            channel.name = "🟢 Match TOKEN"
-            channel.edit = AsyncMock(side_effect=error)
-            task = schedule_channel_name_edit(channel, "🔴")
+        # Then the error does not escape, nothing retries and the task is no longer retained
+        channel.edit.assert_awaited_once()
+        self.assertNotIn(task, _PENDING_CHANNEL_NAME_EDITS)
+
+    @patch("elo_bot.discord.channel_edits.RENAME_RETRY_SECONDS", 0)
+    async def test_rate_limited_rename_waits_for_the_rename_window(self) -> None:
+        # Given a thread already renamed twice in 10 minutes: a match that ends soon after it started.
+        # The 🔴 rename was dropped, so the ended match's thread stayed 🟢.
+        channel = MagicMock(spec=ipy.ThreadChannel)
+        channel.id = 123
+        channel.name = "🟢 Match TOKEN"
+        channel.edit = AsyncMock(side_effect=[ipy.errors.TooManyChanges(), ipy.errors.TooManyChanges(), None])
+        async with asyncio.timeout(5):
+            await schedule_channel_name_edit(channel, "🔴")
+        self.assertEqual(channel.edit.await_args_list, [call(name="🔴 Match TOKEN")] * 3)
+
+        # And a thread that stays limited is reported once the window has passed
+        channel.edit = AsyncMock(side_effect=ipy.errors.TooManyChanges())
+        with self.assertLogs(level="WARNING") as logs:
             async with asyncio.timeout(5):
-                await task
-            await anyio.sleep(0)
-
-            # Then the error does not escape and the task is no longer retained
-            self.assertNotIn(task, _PENDING_CHANNEL_NAME_EDITS)
+                await schedule_channel_name_edit(channel, "🔴")
+        self.assertEqual(channel.edit.await_count, RENAME_RETRIES + 1)
+        self.assertIn("not renamed to 🔴 Match TOKEN", logs.output[0])
 
     async def test_unexpected_failure_is_reported_and_released(self) -> None:
         # Given an unexpected failure in the detached Discord edit

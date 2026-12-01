@@ -61,14 +61,21 @@ def match_message_embeds(embeds: Sequence[ipy.Embed]) -> list[ipy.Embed | dict[s
     return result
 
 
+def reason_description(reason: str | None) -> str | None:
+    """A Final correction's or forfeit's reason, shown as the description of the match's ended embeds."""
+    return f"**Reason:** {reason}" if reason else None
+
+
 def _is_spectate(component: ipy.BaseComponent) -> bool:
     return str(getattr(component, "custom_id", "") or "").startswith(_SPECTATE_PREFIXES)
 
 
-async def mark_match_message_ended(message: ipy.Message, *, clear_controls: bool = False) -> None:
+async def mark_match_message_ended(message: ipy.Message, *, clear_controls: bool = False,
+                                   description: str | None = None) -> None:
     """Mark a match message ended; an ended match has nothing to spectate, so Spectate always goes.
 
     A war side keeps its other controls (``clear_controls=False``): its scores can still be corrected.
+    ``description``, when given, replaces the embed's description, e.g. with a Final result's reason.
     """
     if not message.embeds:
         return
@@ -79,10 +86,13 @@ async def mark_match_message_ended(message: ipy.Message, *, clear_controls: bool
     if (status != "**Match Ended**"
             or message.embeds[0].color != RED_COLOR
             or any(embed.description in _PUBLICATION_PLACEHOLDERS for embed in message.embeds)
+            or (description is not None and message.embeds[0].description != description)
             or (clear_controls and message.components) or has_spectate):
         embeds = deepcopy(message.embeds)
         embeds[0].title = match_title("**Match Ended**", code)
         embeds[0].color = RED_COLOR
+        if description is not None:
+            embeds[0].description = description
         if clear_controls:
             await edit_channel_message(message, embeds=match_message_embeds(embeds), components=[])
         elif has_spectate:

@@ -9,18 +9,20 @@ from pymongo.errors import PyMongoError
 import interactions as ipy
 from elo_bot.discord.message_edits import edit_channel_message
 from elo_bot.config.emojis import ALEX_EMOJI, CLASHING_SWORD_EMOJI, ERROR_EMOJI, SUCCESS_EMOJI, application_emoji
+from elo_bot.config.game import REPLAY_CLAN_SUFFIX
 from elo_bot.config.presentation import FOOTER_TEXT, REWARDS_IMAGE
 from elo_bot.config.ids import (
     CHAT_CHANNEL, FINAL_NOTIFICATION_ROLE, GUILD_IDS, INFO_CHANNEL, LVL1_ROLES, MANAGER_ROLE, PLAYER_ROLE, STAFF_ROLE,
 )
-from elo_bot.config.game import HOST_CLAN_OPTIONS
 from elo_bot.discord.embeds import embed_color, embed_edit_payload, footer_image
 from elo_bot.db import Clan, Match, Player, ServerState
 from elo_bot.features.base_store.slots import collect_base_store_slot_owners, format_clan_availability_status
 from elo_bot.discord.mentions import mention_user
 from elo_bot.discord.members import member_guild
 from elo_bot.features.matches import resources
-from elo_bot.features.embeds.clan_availability import clan_availability_entry, set_clan_availability_entries
+from elo_bot.features.embeds.clan_availability import (
+    clan_availability_controls, clan_availability_entry, set_clan_availability_entries,
+)
 from elo_bot.features.embeds.static import STATIC_EMBED_TYPES, static_embed
 from elo_bot.features.embeds.readme import README_SECTIONS, readme_page
 from elo_bot.features.sticky.commands import post_embed_sticky
@@ -134,22 +136,9 @@ class EmbedCommands(ipy.Extension):
                 entries.append(clan_availability_entry(clan, status))
             set_clan_availability_entries(embed, entries)
 
-            free_clan_select = ipy.StringSelectMenu(
-                *HOST_CLAN_OPTIONS,
-                placeholder="🛡️Select a clan to free manually",
-                custom_id="free_clan_select"
-            )
-
-            view_accounts_button = ipy.Button(
-                style=ipy.ButtonStyle.GRAY,
-                label="View Accounts",
-                custom_id="view_accounts",
-                emoji="🔎"
-            )
-
             if not await self._publish_dashboard(
                 ctx, embed, state_field="clan_availability_embed",
-                components=[ipy.ActionRow(free_clan_select), ipy.ActionRow(view_accounts_button)],
+                components=clan_availability_controls(),
             ):
                 return
 
@@ -374,8 +363,9 @@ class EmbedCommands(ipy.Extension):
 
     @ipy.component_callback("free_clan_select")
     async def free_clan_select(self, ctx: ipy.ComponentContext):
+        """Lock an available clan, or free a locked or occupied one."""
         if not ctx.author.has_role(MANAGER_ROLE):
-            await ctx.send(f"{ERROR_EMOJI} Only **Elo Managers** can free clans manually.", ephemeral=True)
+            await ctx.send(f"{ERROR_EMOJI} Only **Elo Managers** can lock or free clans.", ephemeral=True)
             return
 
         clan_tag = ctx.values[0]
@@ -384,12 +374,9 @@ class EmbedCommands(ipy.Extension):
             await ctx.send(f"{ERROR_EMOJI} Could not find clan with tag `{clan_tag}`.", ephemeral=True)
             return
 
-        if clan.availability_str == "Available":
-            await ctx.send(
-                f"{ERROR_EMOJI} The clan is already available.\n\n"
-                f"{await resources.available_resource_clans_text()}",
-                ephemeral=True,
-            )
+        if clan.availability_str.endswith(REPLAY_CLAN_SUFFIX):
+            await ctx.send(f"{ERROR_EMOJI} A Helper replay is using this clan. It is freed when the replay ends.",
+                           ephemeral=True)
             return
 
         reservation = await resources.try_reserve_resource_clan(clan_tag)
@@ -400,22 +387,21 @@ class EmbedCommands(ipy.Extension):
                 ephemeral=True,
             )
             return
-        released = await resources.free_clan(
-            clan_tag,
-            expected_availability=clan.availability_str,
-        )
-        if not released:
+        if clan.availability_str == "Available":
+            changed = await resources.lock_clan(reservation)
+            done = f"**{clan.name}** is locked. Select it again to free it."
+        else:
+            changed = await resources.free_clan(clan_tag, expected_availability=clan.availability_str)
+            done = f"**{clan.name}** is available."
+        if not changed:
             await ctx.send(
-                f"{ERROR_EMOJI} The clan availability changed before it could be freed.\n\n"
+                f"{ERROR_EMOJI} The clan availability changed. Select the clan again.\n\n"
                 f"{await resources.available_resource_clans_text()}",
                 ephemeral=True,
             )
             return
 
-        await ctx.send(
-            f"{SUCCESS_EMOJI} The clan is made available, the change will show in around 1 minute.",
-            ephemeral=True,
-        )
+        await ctx.send(f"{SUCCESS_EMOJI} {done}", ephemeral=True)
 
     @ipy.listen(ipy.events.Startup)
     async def on_start(self):

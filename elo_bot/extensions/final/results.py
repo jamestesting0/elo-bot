@@ -6,11 +6,12 @@ from pydantic import ValidationError
 from pymongo.errors import PyMongoError
 
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
-from elo_bot.config.ids import LVL1_ROLES
+from elo_bot.config.ids import LVL2_ROLES
 from elo_bot.core.finals import FINAL_DISTRICTS, FinalError, is_final_match
 from elo_bot.core.match_results import is_valid_match_result_entry
 from elo_bot.db import Match
 from elo_bot.db.final_models import FinalMatchResult
+from elo_bot.discord.channel_edits import schedule_channel_name_edit
 from elo_bot.discord.members import member_guild
 from elo_bot.features.finals.labels import final_member_names
 from elo_bot.extensions.final.checks import final_action
@@ -45,7 +46,7 @@ class Results:
         node = edition.nodes.get(node_id)
         if node is None or node.bye or not all(node.contestants):
             raise FinalError("Choose a playable match from `/final bracket view`.")
-        require_result_role(ctx, node.result_id is not None or winner is not None or outcome == "Forfeit")
+        require_result_role(ctx)
         previous = await FinalMatchResult.get(node.result_id) if node.result_id else None
         stored = stored_result_fields(source) if source is not None else None
         await ctx.send_modal(result_form(edition, node, str(ctx.author.id), previous,
@@ -55,23 +56,23 @@ class Results:
     @match_group.subcommand(sub_cmd_name="result", sub_cmd_description="Submit or correct all seven district scores")
     @slash_option(name="winner", description="Forfeit winner", opt_type=OptionType.USER)
     @slash_option(name="reason", description="Correction or forfeit reason", opt_type=OptionType.STRING)
-    @ipy.check(ipy.has_any_role(*LVL1_ROLES))
+    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
     @final_action
     async def final_match_result(self, ctx: SlashContext, winner: ipy.User = None, reason: str = None):
         source = await Match.find_one(Match.thread == str(ctx.channel.id))
         if source is None or not is_final_match(source):
             raise FinalError("Use this command in an Elo Final match thread.")
-        edition = await self._ongoing_edition(ctx, source.final_id, access="manager")
+        edition = await self._ongoing_edition(ctx, source.final_id, access="staff")
         node = require_current_match(edition, source)
         await self.open_result_form(ctx, edition, node.id, winner=str(winner.id) if winner else None,
                                     reason=reason, source=source)
 
     @match_group.subcommand(sub_cmd_name="forfeit", sub_cmd_description="Forfeit a player's unfinished Final match")
     @slash_option(name="player", description="Player who is forfeiting", opt_type=OptionType.USER, required=True)
-    @ipy.check(ipy.has_any_role(*LVL1_ROLES))
+    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
     @final_action
     async def final_match_forfeit(self, ctx: SlashContext, player: ipy.User):
-        edition = await self._ongoing_edition(ctx, access="manager")
+        edition = await self._ongoing_edition(ctx, access="staff")
         player_id = str(player.id)
         unfinished = [node for node in edition.nodes.values()
                       if player_id in node.contestants and all(node.contestants)
@@ -94,8 +95,7 @@ class Results:
             node = edition.nodes.get(node_id)
             if node is None:
                 raise FinalError("The match changed. Open its current result form.")
-            needs_manager = node.result_id is not None or winner != "-" or forfeit == "1"
-            require_result_role(ctx, needs_manager)
+            require_result_role(ctx)
             if owner != str(ctx.author.id):
                 raise FinalError("You cannot interact with another user's components.")
             scores = {user: ["0.00"] * len(FINAL_DISTRICTS) if forfeit == "1"
@@ -173,9 +173,7 @@ class Results:
         if node is None:
             raise FinalError("The match changed. Open its current result form.")
         try:
-            require_result_role(ctx, draft.expected_version > 0 or draft.explicit_winner is not None
-                                or draft.snapshot.outcome == "Forfeit"
-                                or node.result_id is not None and node.result_id != draft.result_id)
+            require_result_role(ctx)
             result, round_completed = await finish_result_draft(draft, cancel=action == "finalcancel")
         except (FinalError, ValidationError) as error:
             await ctx.edit_origin(content=f"{ERROR_EMOJI} {error}", embeds=[], components=[])
@@ -197,8 +195,17 @@ class Results:
         except (FinalError, PyMongoError) as error:
             edition.repair_pending = True
             pending = [str(error)]
-        if not await end_match_announcement(self.bot, result.source_match_id):
+        if not await end_match_announcement(self.bot, result.source_match_id, reason=result.reason):
             pending.append("Match announcement update is pending.")
+        # A submitted result ends the match, so its thread turns 🔴 like a normal match's; stored scores alone do not.
+        if result.source_thread:
+            try:
+                thread = await self.bot.fetch_channel(int(result.source_thread))
+            except ipy.errors.HTTPException:
+                pending.append("Thread status update is pending.")
+            else:
+                if thread is not None and not thread.name.startswith("🔴"):
+                    schedule_channel_name_edit(thread, "🔴")
         guild = await member_guild(ctx)
         names = await final_member_names(edition, guild, result.snapshot.contestants)
         await ctx.edit_origin(content=result_receipt(edition, result, names, pending=bool(pending),

@@ -10,6 +10,7 @@ from pymongo.errors import OperationFailure
 
 import elo_bot.extensions.embed as commands
 from elo_bot.db import ServerState
+from elo_bot.features.embeds.clan_availability import clan_availability_controls
 from tests._patch_sites import patch_sites
 import elo_bot.extensions.match as match_module
 
@@ -183,7 +184,7 @@ class TestDashboardPublicationConsistency(unittest.IsolatedAsyncioTestCase):
 
     async def test_clan_refresh_clears_stale_loading_only_after_controls_are_active(self) -> None:
         self.message.embeds = [ipy.Embed(title="**Clan Availability**", description="Loading…")]
-        controls = [ipy.ActionRow(ipy.Button(style=ipy.ButtonStyle.SECONDARY, label="Free", custom_id="free_clan"))]
+        controls = clan_availability_controls()
         self.message.components = controls
         channel = MagicMock(fetch_message=AsyncMock(return_value=self.message))
         cog = match_module.MatchCommands(MagicMock(ext={}, fetch_channel=AsyncMock(return_value=channel)))
@@ -202,3 +203,26 @@ class TestDashboardPublicationConsistency(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.message.components, controls)
         payload = process_message_payload(embeds=self.message.edit.await_args.kwargs["embed"])
         self.assertEqual(payload["embeds"][0]["description"], "")
+
+    async def test_clan_refresh_replaces_the_old_free_only_select_once(self) -> None:
+        # A dashboard posted before clans could be locked still says "Select a clan to free manually".
+        self.message.embeds = [ipy.Embed(title="**Clan Availability**", description="")]
+        old = clan_availability_controls()
+        old[0].components[0].placeholder = "🛡️Select a clan to free manually"
+        self.message.components = old
+        channel = MagicMock(fetch_message=AsyncMock(return_value=self.message))
+        cog = match_module.MatchCommands(MagicMock(ext={}, fetch_channel=AsyncMock(return_value=channel)))
+        state = SimpleNamespace(clan_availability_embed=SimpleNamespace(channel=100, message=200))
+        with (
+            patch.object(ServerState, "current", new=AsyncMock(return_value=state)),
+            patch("elo_bot.extensions.match.dashboards.sync_base_store_slots", new=AsyncMock()),
+            patch("elo_bot.extensions.match.dashboards.Match") as matches,
+            patch("elo_bot.extensions.match.dashboards.Clan") as clans,
+        ):
+            matches.find.return_value.to_list = AsyncMock(return_value=[])
+            clans.find_all.return_value.to_list = AsyncMock(return_value=[])
+            await cog.update_clan_availability_embed.callback.func(cog)
+            await cog.update_clan_availability_embed.callback.func(cog)
+        self.message.edit.assert_awaited_once()
+        self.assertEqual(self.message.components[0].components[0].placeholder, "🛡️ Select a clan to lock or free")
+        self.assertEqual(self.message.components[0].components[0].custom_id, "free_clan_select")

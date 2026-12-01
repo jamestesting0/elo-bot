@@ -7,7 +7,7 @@ import anyio
 import interactions as ipy
 from pymongo.errors import PyMongoError
 
-from elo_bot.config.emojis import TOKEN_EMOJI, WIN_EMOJI
+from elo_bot.config.emojis import LOSS_EMOJI, TOKEN_EMOJI, WIN_EMOJI
 from elo_bot.config.ids import FINAL_CHANNEL
 from elo_bot.core.finals import FinalError, ROUND_NODES
 from elo_bot.db import EloFinal
@@ -59,7 +59,8 @@ def _board_header(final: EloFinal, round_name: str) -> str:
 
 
 def _signature(final: EloFinal, round_name: str, markets: Sequence[FinalBettingMarket]) -> str:
-    return _fingerprint([3, _board_header(final, round_name), v2_footer_text(), _allows_bets(final), [
+    # Bump the first value when the board's layout changes so recovery edits posted boards.
+    return _fingerprint([4, _board_header(final, round_name), v2_footer_text(), _allows_bets(final), [
         [market.id, market.contestants, market.state, market.pools, market.desired_winner,
          [final_nickname(final, user) for user in market.contestants], _artwork_name(final, round_name, market)]
         for market in markets
@@ -89,7 +90,7 @@ def round_betting_components(
     options = []
     for market in markets:
         players = [final_player_link(final, user, members[user])
-                   + (f" {WIN_EMOJI}" if market.state == "PAID" and user == market.desired_winner else "")
+                   + (f" {WIN_EMOJI if user == market.desired_winner else LOSS_EMOJI}" if market.state == "PAID" else "")
                    for user in market.contestants]
         lines.append(f"`{market.node_id}` {' vs. '.join(players)} · {market_label(market)} · "
                      f"{sum(market.pools.values()):,} {TOKEN_EMOJI}")

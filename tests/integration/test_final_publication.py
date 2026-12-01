@@ -27,6 +27,8 @@ from elo_bot.features.matches.publication_state import restore_match_publication
 from elo_bot.features.finals.predictions import PredictionAction, begin_prediction, change_prediction_state, apply_prediction_action
 from elo_bot.db.final_models import FinalPrediction
 from elo_bot.features.finals.results import FinalResultSubmission, submit_result
+from elo_bot.db.final_models import FinalMatchResult
+from elo_bot.features.matches.recovery import repair_match_messages
 from elo_bot.db.token_models import FinalBet, FinalBettingMarket, TokenWallet
 from tests.integration._final_ui_fixture import round_select
 
@@ -114,6 +116,59 @@ class TestFinalPublication(FinalScenarioCase):
         announcement.embeds, announcement.components = edit["embeds"], []
         self.assertTrue(await end_match_announcement(self.bot, result.source_match_id))
         announcement.edit.assert_awaited_once()
+
+    async def test_reason_describes_both_ended_match_embeds_and_the_thread_embed_ends(self):
+        def match_message(message_id):
+            message = MagicMock(id=message_id, edit=AsyncMock())
+            message.author.id = 42
+            message.embeds = [ipy.Embed(title="**QF1 · Match Started**", color=GREEN_COLOR,
+                                        fields=[ipy.EmbedField(name="**Time**", value="<t:1:F>")])]
+            message.components = [ipy.ActionRow(ipy.Button(style=ipy.ButtonStyle.DANGER, label="Abort",
+                                                            custom_id="abort|TOKEN"))]
+            self.messages[str(message_id)] = message
+            return message
+
+        announcement, thread_message = match_message(300), match_message(400)
+        result = await self.save_result(announcement="300")
+        # A live match binds one thread message to both players.
+        await (await Match.get(result.source_match_id)).set({"old_msgs": ["400", "400"], "is_war": False})
+
+        self.assertTrue(await end_match_announcement(self.bot, result.source_match_id, reason="Player 8 no-show"))
+        for message in (announcement, thread_message):
+            message.edit.assert_awaited_once()
+            embed = message.edit.await_args.kwargs["embeds"][0]
+            self.assertEqual(embed.title, "**QF1 · Match Ended**")
+            self.assertEqual(embed.color, RED_COLOR)
+            self.assertEqual(embed.description, "**Reason:** Player 8 no-show")
+            self.assertEqual([field.name for field in embed.fields], ["**Time**"])
+            # A decided live match leaves no hosting controls, as for a normal match.
+            self.assertEqual(message.edit.await_args.kwargs["components"], [])
+
+        # A first result has no reason and leaves an ended embed's description alone.
+        thread_message.embeds = thread_message.edit.await_args.kwargs["embeds"]
+        thread_message.components = []
+        self.assertTrue(await end_match_announcement(self.bot, result.source_match_id))
+        thread_message.edit.assert_awaited_once()
+
+    async def test_repair_restores_the_reason_when_the_edit_after_submission_failed(self):
+        thread_message = MagicMock(id=400, edit=AsyncMock(), components=[])
+        thread_message.author.id = 42
+        thread_message.embeds = [ipy.Embed(title="**QF1 · Match Started**", color=GREEN_COLOR,
+                                           fields=[ipy.EmbedField(name="**Time**", value="<t:1:F>")])]
+        self.messages["400"] = thread_message
+        result = await self.save_result()
+        await (await Match.get(result.source_match_id)).set({"old_msgs": ["400", "400"]})
+        await (await FinalMatchResult.get(result.id)).set({"reason": "Corrected district 3"})
+
+        async def history(**_):
+            yield thread_message
+
+        self.channel.history = history
+        await repair_match_messages(self.bot)
+
+        embed = thread_message.edit.await_args.kwargs["embeds"][0]
+        self.assertEqual(embed.title, "**QF1 · Match Ended**")
+        self.assertEqual(embed.description, "**Reason:** Corrected district 3")
 
     async def test_legacy_pending_post_edit_failure_retains_result_and_retry_clears_copy(self):
         result = await self.save_result()

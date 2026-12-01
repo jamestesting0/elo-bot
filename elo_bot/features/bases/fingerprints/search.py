@@ -3,7 +3,6 @@ import logging
 import secrets
 import time
 from dataclasses import dataclass, field
-from io import BytesIO
 from typing import Literal, assert_never
 
 import interactions as ipy
@@ -21,6 +20,7 @@ from elo_bot.config.ids import LVL1_ROLES, LVL3_ROLES, WHITELISTED_STAFFS
 from elo_bot.discord.pagination import build_page_button, parse_page_number
 from elo_bot.discord.mentions import mention_user
 from elo_bot.discord.members import member_guild
+from elo_bot.discord.files import memory_file
 from elo_bot.db import BaseLayout, PendingBaseSubmission
 
 
@@ -261,9 +261,7 @@ async def show_result_image(sessions: SearchSessions, service, ctx, *, labels: b
             fresh = await current_base()
             if fresh.fingerprint != original:
                 raise FingerprintError("This result changed. Run a new search")
-            with BytesIO(content) as image:
-                attachment = ipy.File(image, file_name=filename)
-                await ctx.send(file=attachment, ephemeral=True)
+            await ctx.send(file=memory_file(content, filename), ephemeral=True)
     except FingerprintError as exc:
         await ctx.send(f"{ERROR_EMOJI} {action} unavailable: {exc}.", ephemeral=True)
     except PyMongoError:

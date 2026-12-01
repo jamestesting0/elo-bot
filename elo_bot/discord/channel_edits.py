@@ -1,20 +1,33 @@
 import asyncio  # noqa: ANYIO_OK - Discord name edits must outlive the interaction that scheduled them
+import logging
 from typing import Final
 
+import anyio
 import interactions as ipy
 
 
 _PENDING_CHANNEL_NAME_EDITS: Final[set[asyncio.Task[None]]] = set()
 _CHANNEL_NAME_EDIT_TASKS: Final[dict[int, asyncio.Task[None]]] = {}
 _LATEST_CHANNEL_NAMES: Final[dict[int, str]] = {}
+# Discord allows two renames per channel every 10 minutes; a rename past that waits out the window.
+RENAME_RETRY_SECONDS = 60
+RENAME_RETRIES = 11
 
 
 async def _edit_channel_name(channel: ipy.BaseChannel, channel_id: int) -> None:
+    retries = 0
     while True:
         channel_name = _LATEST_CHANNEL_NAMES[channel_id]
         try:
             await channel.edit(name=channel_name)
-        except (ipy.errors.HTTPException, ipy.errors.TooManyChanges):
+        except ipy.errors.TooManyChanges:
+            if retries == RENAME_RETRIES:
+                logging.warning("Channel %s stayed rate limited; it was not renamed to %s", channel_id, channel_name)
+                return
+            retries += 1
+            await anyio.sleep(RENAME_RETRY_SECONDS)
+            continue
+        except ipy.errors.HTTPException:
             return
         if _LATEST_CHANNEL_NAMES[channel_id] == channel_name:
             return

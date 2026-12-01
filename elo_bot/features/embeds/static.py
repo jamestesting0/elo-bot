@@ -1,5 +1,4 @@
 from datetime import UTC, datetime
-from io import BytesIO
 import logging
 
 import anyio
@@ -8,6 +7,7 @@ import interactions as ipy
 from elo_bot.config.emojis import application_emoji, render_emoji_markup
 from elo_bot.config.presentation import BANNER_IMAGE, FOOTER_TEXT
 from elo_bot.discord.embeds import embed_color, footer_image
+from elo_bot.discord.files import memory_file
 from elo_bot.core.finals import FinalError
 from elo_bot.features.embeds.elo_kings import elo_king_avatars, elo_king_rows
 from elo_bot.features.finals.rendering import render_elo_kings
@@ -57,7 +57,7 @@ async def elo_information(bot: ipy.Client) -> tuple[ipy.Embed, list[ipy.ActionRo
         except (OSError, FinalError):
             logging.exception("Could not render the Elo Kings leaderboard")
         else:
-            file = ipy.File(BytesIO(rendered), file_name="elo-kings.png")
+            file = memory_file(rendered, "elo-kings.png")
             embed.set_image(url="attachment://elo-kings.png")
 
     participate_button = ipy.Button(

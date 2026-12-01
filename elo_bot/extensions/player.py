@@ -1,5 +1,4 @@
 import asyncio
-from io import BytesIO
 import logging
 import re
 
@@ -19,6 +18,7 @@ from elo_bot.db import Match, Player, RecordedMatch, Queue, Season
 from elo_bot.features.seasons.selection import SeasonWindowRow, interpret_season_string
 from elo_bot.discord.members import fetch_member_otherwise_user, member_guild
 from elo_bot.discord.mentions import mention_user
+from elo_bot.discord.files import memory_file
 from elo_bot.features.leaderboards.stats import (
     get_season_matches, get_winrate, get_avg_stars, get_avg_destruction, get_opponent_avg_stars,
     get_opponent_avg_destruction, get_wins,
@@ -271,8 +271,7 @@ class PlayerCommands(ipy.Extension):
             await ctx.send(embed=embed, ephemeral=hidden)
         else:
             embed.set_image(url="attachment://head-to-head.png")
-            with ipy.File(BytesIO(rendered), file_name="head-to-head.png") as file:
-                await ctx.send(embed=embed, file=file, ephemeral=hidden)
+            await ctx.send(embed=embed, file=memory_file(rendered, "head-to-head.png"), ephemeral=hidden)
 
     @base.subcommand(sub_cmd_name="deregister", sub_cmd_description="Deregister a player from the elo system")
     @ipy.check(ipy.has_any_role(*LVL1_ROLES))

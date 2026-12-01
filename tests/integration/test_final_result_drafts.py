@@ -1,6 +1,6 @@
 import json
 from datetime import datetime, timedelta, timezone
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 import anyio
 import interactions as ipy
 
@@ -239,7 +239,11 @@ class TestFinalResultDrafts(FinalUICase):
         draft = await FinalResultDraft.find_one({"state": "PENDING"})
         confirmation = self.context(component=True)
         confirmation.custom_id = f"finalconfirm|{draft.id}"
-        await self.cog.final_result_confirmation.callback.func(self.cog, confirmation)
+        with patch("elo_bot.extensions.final.results.end_match_announcement",
+                   new=AsyncMock(return_value=True)) as end_match:
+            await self.cog.final_result_confirmation.callback.func(self.cog, confirmation)
+        # The reason becomes the description of the match's ended embeds.
+        self.assertEqual(end_match.await_args.kwargs, {"reason": "Fixture forfeit"})
         self.assertEqual((await FinalBettingMarket.get(market.id)).state, "REFUNDED")
         self.assertEqual((await TokenWallet.get("9")).balance, 5000)
         receipt = confirmation.edit_origin.await_args.kwargs

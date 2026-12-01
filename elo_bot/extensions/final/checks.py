@@ -5,7 +5,7 @@ from typing import Concatenate, Literal, assert_never
 import interactions as ipy
 
 from elo_bot.config.emojis import ERROR_EMOJI
-from elo_bot.config.ids import ELO_BLACKLIST_ROLE, GUILD_IDS, LVL1_ROLES
+from elo_bot.config.ids import ELO_BLACKLIST_ROLE, GUILD_IDS, LVL1_ROLES, LVL2_ROLES
 from elo_bot.core.finals import FinalError
 from elo_bot.db import EloFinal, Player
 from elo_bot.discord.decorators import ignore_repeated_clicks
@@ -39,7 +39,7 @@ def final_action[Owner, **P](
     return wrapped
 
 
-type FinalAccess = Literal["member", "manager", "player"]
+type FinalAccess = Literal["member", "staff", "manager", "player"]
 
 
 class FinalChecks:
@@ -49,6 +49,9 @@ class FinalChecks:
         match access:
             case "member":
                 return
+            case "staff":
+                if not any(ctx.author.has_role(role) for role in LVL2_ROLES):
+                    raise ipy.errors.CommandCheckFailure(ctx.command, ipy.has_any_role(*LVL2_ROLES), ctx)
             case "manager":
                 if not any(ctx.author.has_role(role) for role in LVL1_ROLES):
                     raise ipy.errors.CommandCheckFailure(ctx.command, ipy.has_any_role(*LVL1_ROLES), ctx)

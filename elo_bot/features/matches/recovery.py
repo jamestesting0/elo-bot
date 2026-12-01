@@ -10,10 +10,12 @@ from elo_bot.config.ids import MATCH_CHANNEL
 from elo_bot.features.matches.message_lock import match_message_lock
 from elo_bot.features.matches.messages import (
     _PUBLICATION_PLACEHOLDERS, mark_match_message_ended, match_message_embeds, match_title, match_title_parts,
+    reason_description,
 )
 from elo_bot.features.matches.publication_state import restore_match_publication
 from elo_bot.core.match_results import is_valid_match_result_entry
 from elo_bot.db import Match
+from elo_bot.db.final_models import FinalMatchResult
 
 
 _MATCH_TITLES = frozenset((
@@ -32,7 +34,7 @@ def _is_match_message(message: ipy.Message, bot: ipy.Client) -> bool:
 
 
 async def _repair_message(message: ipy.Message, *, bound: bool, ended: bool, active: bool,
-                          clear_controls: bool = False) -> None:
+                          clear_controls: bool = False, description: str | None = None) -> None:
     if not message.embeds:
         return
     code, status = match_title_parts(message.embeds[0].title)
@@ -41,7 +43,7 @@ async def _repair_message(message: ipy.Message, *, bound: bool, ended: bool, act
         if pending:
             await edit_channel_message(message, embeds=match_message_embeds(message.embeds))
     elif ended or status == "**Match Ended**":
-        await mark_match_message_ended(message, clear_controls=clear_controls)
+        await mark_match_message_ended(message, clear_controls=clear_controls, description=description)
     elif bound and active and status in (
             "**Match Started**", "**Match Scheduled**", "**Match Rescheduled**",
     ):
@@ -71,7 +73,8 @@ async def _repair_message(message: ipy.Message, *, bound: bool, ended: bool, act
 
 async def _attempt_repair_message(message: ipy.Message, *, bound: bool, ended: bool, active: bool,
                           match: Match | None = None,
-                          player: int | None = None, clear_controls: bool = False) -> None:
+                          player: int | None = None, clear_controls: bool = False,
+                          description: str | None = None) -> None:
     try:
         publication = (match.public_message_publication if player is None else match.message_publications[player]) \
             if match is not None else None
@@ -83,7 +86,8 @@ async def _attempt_repair_message(message: ipy.Message, *, bound: bool, ended: b
                 and await restore_match_publication(message, match, player)):
             logging.info("Restored match publication for message %s, side %s", message.id, player)
             return
-        await _repair_message(message, bound=bound, ended=ended, active=active, clear_controls=clear_controls)
+        await _repair_message(message, bound=bound, ended=ended, active=active, clear_controls=clear_controls,
+                              description=description)
     except (ipy.errors.HTTPException, PyMongoError, MessageEditUnconfirmed):
         logging.exception("Unable to repair match message %s; retrying on the next sweep", message.id)
 
@@ -98,6 +102,9 @@ async def _repair_match(bot: ipy.Client, match: Match) -> None:
         )) for side in match.participants
     ]
     ended = len(side_ended) == 2 and all(side_ended)
+    # A Final result's reason stays on its ended embeds, also when the edit after submission failed.
+    result = await FinalMatchResult.get(match.final_result_id) if completed and match.final_result_id else None
+    description = reason_description(result.reason) if result else None
     channel = await bot.fetch_channel(int(match.thread))
     if channel is None:
         return
@@ -114,6 +121,7 @@ async def _repair_match(bot: ipy.Client, match: Match) -> None:
             ended=side_ended[player] if player is not None and match.is_war else ended,
             active=bool(match.times[player]) if player is not None else False,
             match=match, player=player, clear_controls=player is not None and completed and not match.is_war,
+            description=description if player is not None else None,
         )
     for message_id, player in bound.items():
         if message_id in seen:
@@ -130,6 +138,7 @@ async def _repair_match(bot: ipy.Client, match: Match) -> None:
                 message, bound=True, ended=side_ended[player] if match.is_war else ended,
                 active=bool(match.times[player]),
                 match=match, player=player, clear_controls=completed and not match.is_war,
+                description=description,
             )
     if match.msg:
         public = await bot.fetch_channel(match.routing_channel_id if is_final_match(match)
@@ -143,7 +152,7 @@ async def _repair_match(bot: ipy.Client, match: Match) -> None:
         if message is not None and (ended or match.public_message_publication or _is_match_message(message, bot)):
             await _attempt_repair_message(
                 message, bound=True, ended=ended, active=any(match.times), match=match,
-                clear_controls=ended and is_final_match(match),
+                clear_controls=ended and is_final_match(match), description=description,
             )
 
 

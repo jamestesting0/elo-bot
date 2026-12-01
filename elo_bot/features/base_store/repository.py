@@ -1,7 +1,7 @@
 import interactions as ipy
 
 from elo_bot.features.base_store.retirement import release_expired_store, retry_expired_store_messages
-from elo_bot.config.game import BASE_STORE_SLOTS, REPLAY_CLAN_SUFFIX
+from elo_bot.config.game import BASE_STORE_SLOTS, LOCKED_CLAN, REPLAY_CLAN_SUFFIX
 from elo_bot.features.base_store.slots import (
     collect_base_store_slot_owners, get_participant_base_store, is_unmapped_base_store_reservation,
 )
@@ -76,7 +76,9 @@ async def sync_base_store_slots(clan_tag: str | None = None, *, bot: ipy.Client 
         available_slots = [] if blocks_all_slots else [
             slot for slot in BASE_STORE_SLOTS if slot not in occupied_slots.get(clan.tag, set())
         ]
-        available_by_clan[clan.tag] = [] if str(clan.availability_str).endswith(REPLAY_CLAN_SUFFIX) else available_slots
+        # A replay or a manager's lock keeps every match out of the clan, so no bases are stored there.
+        unusable = clan.availability_str == LOCKED_CLAN or str(clan.availability_str).endswith(REPLAY_CLAN_SUFFIX)
+        available_by_clan[clan.tag] = [] if unusable else available_slots
         if list(clan.available_slots or []) != available_slots:
             clan.available_slots = available_slots
             await clan.save_changes()

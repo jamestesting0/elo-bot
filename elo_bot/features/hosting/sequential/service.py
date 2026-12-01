@@ -5,7 +5,6 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from io import BytesIO
 from types import SimpleNamespace
 from typing import assert_never
 from weakref import WeakValueDictionary
@@ -22,8 +21,9 @@ import elo_bot.features.hosting.live.live_reservations as live_reservations
 import elo_bot.features.hosting.live.live_start as live_start
 import elo_bot.features.hosting.war.war_start as war_start
 from elo_bot.discord.message_edits import edit_channel_message
+from elo_bot.discord.files import memory_file
 from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, SUCCESS_EMOJI
-from elo_bot.config.ids import LVL1_ROLES, LVL2_ROLES
+from elo_bot.config.ids import LVL2_ROLES
 from elo_bot.config.settings import HELPER_API_BASE_URL, HELPER_API_KEY
 from elo_bot.core.finals import FINAL_DISTRICTS, FinalError, FinalState
 from elo_bot.core.match_results import is_match_finished
@@ -997,8 +997,8 @@ async def continue_from_button(bot: ipy.Client, ctx: ipy.ComponentContext, run_i
 
 async def replay_from_button(bot: ipy.Client, ctx: ipy.ComponentContext, run_id: PydanticObjectId) -> None:
     await ctx.defer(ephemeral=True)
-    if not any(ctx.author.has_role(role) for role in LVL1_ROLES):
-        await ctx.send(f"{ERROR_EMOJI} Only managers can replay districts.", ephemeral=True)
+    if not is_staff(ctx.author):
+        await ctx.send(f"{ERROR_EMOJI} Only helpers can replay districts.", ephemeral=True)
         return
     run = await HelperSequentialRun.get(run_id)
     if (run is None or run.open or run.terminal_cleanup or ctx.channel_id != int(run.thread_id)
@@ -1065,9 +1065,6 @@ def job_fits_run(run: HelperSequentialRun, job: HelperSequentialJob) -> bool:
 
 async def adopt_uncertain(bot: ipy.Client, ctx: ipy.SlashContext, run: HelperSequentialRun) -> None:
     replay = run.replay_baseline is not None
-    if replay and not any(ctx.author.has_role(role) for role in LVL1_ROLES):
-        await ctx.send(f"{ERROR_EMOJI} Only managers can retry a replay.", ephemeral=True)
-        return
     prompt = (f"{IMPORTANT_EMOJI} Helper did not confirm this replay. A retry can start these districts again."
               if replay else f"{IMPORTANT_EMOJI} Helper never confirmed this job. **Check and adopt** asks Helper "
               "again; if Helper already has the job it is adopted, otherwise Helper starts it now. "
@@ -1220,7 +1217,7 @@ async def status(bot: ipy.Client, ctx: ipy.SlashContext, match: Match, side: int
         return
     runs = await HelperSequentialRun.find({"match_id": match.id}).sort("created_at").to_list()
     dump = {"runs": [item.model_dump(mode="json") for item in runs], "live_helper_response": raw_live}
-    file = ipy.File(BytesIO(json.dumps(dump, indent=2).encode()), file_name=f"helper-run-{run.id}.json")
+    file = memory_file(json.dumps(dump, indent=2).encode(), f"helper-run-{run.id}.json")
     await ctx.send(embed=embed, file=file, ephemeral=hidden)
 
 

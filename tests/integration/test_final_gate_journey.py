@@ -1,3 +1,4 @@
+import asyncio  # noqa: ANYIO_OK - awaits the detached thread rename
 import json
 import time
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -12,6 +13,7 @@ from elo_bot.features.finals.hosting import accept_final_start
 from elo_bot.features.finals.lifecycle import final_for_view
 from elo_bot.features.finals.matches import schedule_final_match
 from elo_bot.features.tokens.bets import BetAction, apply_bet
+from elo_bot.discord.channel_edits import _PENDING_CHANNEL_NAME_EDITS
 from tests.integration._final_ui_fixture import FinalUICase, round_select
 
 
@@ -70,6 +72,9 @@ class TestFinalGateJourney(FinalUICase):
         confirm.custom_id = modal.send.await_args.kwargs["components"][-1].components[1].custom_id
         await self.cog.final_result_confirmation.callback.func(self.cog, confirm)
         self.assertEqual(confirm.edit_origin.await_args.kwargs["components"], [])
+        # Submitting ends the match, so its thread turns 🔴 like a normal match's.
+        await asyncio.gather(*_PENDING_CHANNEL_NAME_EDITS)
+        self.assertTrue(self.match_threads[int(source.thread)].name.startswith("🔴 "))
         return confirm
 
     async def test_complete_final_then_cancel_a_second_final_through_current_callbacks(self):
@@ -120,8 +125,13 @@ class TestFinalGateJourney(FinalUICase):
             for name in ("guild", "send", "fetch_message", "fetch_messages"):
                 setattr(thread, name, getattr(self.channel, name))
 
-            async def archive(*, archived, locked):
-                thread.archived, thread.locked = archived, locked
+            thread.name = f"🟢 Final match {next_thread}"
+
+            async def archive(*, archived=None, locked=None, name=None):
+                if name is not None:
+                    thread.name = name
+                else:
+                    thread.archived, thread.locked = archived, locked
                 return thread
 
             thread.edit = AsyncMock(side_effect=archive)

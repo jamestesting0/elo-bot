@@ -13,6 +13,7 @@ from elo_bot.db import EloFinal
 from elo_bot.features.finals.bracket import seeded_players
 from elo_bot.features.finals.graphic_labels import fitted_label
 from elo_bot.features.finals.rendering import paste_avatar
+from elo_bot.discord.files import memory_file
 
 VERSUS_TEMPLATE: Final = Path("assets/finals/elo_head_to_head.png")
 RECORD_TEMPLATE: Final = Path("assets/finals/elo_head_to_head_record.png")
@@ -83,4 +84,4 @@ async def final_matchup_attachment(final: EloFinal, contestants: tuple[str, str]
     except (OSError, FinalError):
         logging.exception("Could not render the Final matchup graphic")
         return None
-    return ipy.File(BytesIO(artwork), file_name="final-matchup.webp")
+    return memory_file(artwork, "final-matchup.webp")

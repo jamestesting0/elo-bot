@@ -6,6 +6,7 @@ from datetime import datetime
 
 import interactions as ipy
 import validators
+from beanie import PydanticObjectId
 from beanie.odm.operators.find.comparison import In
 from interactions import utils
 
@@ -32,14 +33,14 @@ from elo_bot.config.presentation import (
     UNAVAILABLE_IMAGE,
 )
 from elo_bot.discord.embeds import embed_color, footer_image
-from elo_bot.db import BaseLayout, BaseLink, Match, OverrideCode, Participant
+from elo_bot.db import BaseLayout, BaseLink, EloFinal, Match, OverrideCode, Participant
 from elo_bot.discord.mentions import mention_user
 from elo_bot.extensions.match.groups import base_group
 from elo_bot.core.finals import is_final_match
 from elo_bot.core.links import format_base_link
 from elo_bot.features.base_submission.parsing import parse_base_district
 from elo_bot.features.finals.scout_images import store_scout_image
-from elo_bot.features.finals.scout_ui import scout_opening_text, scout_panel
+from elo_bot.features.finals.scout_ui import scout_forward_text, scout_opening_text, scout_panel
 from elo_bot.features.finals.scouting import FINAL_BASES_LOCKED, scheduled_scout_opens_at, scout_opens_at
 from elo_bot.features.matches.attack_bases import assign_bases
 from elo_bot.features.matches.messages import (
@@ -889,6 +890,45 @@ class MatchBaseCommands:
             return
         embed, controls = scout_panel(match, owner, attacker, district, manager=len(attackers) == 2)
         await ctx.edit_origin(embed=embed, components=controls)
+
+    @ipy.component_callback(re.compile(r"^finalscout\|\d+\|[a-f0-9]{24}\|forward\|[01]$"))
+    async def final_scout_forward(self, ctx: ipy.ComponentContext):
+        """DM every scout image of the viewed side, so the attacker can keep them at hand."""
+        _, owner, match_id, _, side = ctx.custom_id.split("|")
+        if owner != str(ctx.author.id):
+            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
+            return
+        await ctx.defer(ephemeral=True)
+        attacker = int(side)
+        match = await Match.get(match_id)
+        if not match or match.thread != str(ctx.channel.id) or not is_final_match(match) or match.final_superseded:
+            await ctx.send(f"{ERROR_EMOJI} The paginated message is no longer available.", ephemeral=True)
+            return
+        if attacker not in self._scout_attackers(ctx, match):
+            await ctx.send(f"{ERROR_EMOJI} You do not have permission to interact with this component!", ephemeral=True)
+            return
+        opens = scout_opens_at(match, attacker)
+        if opens is None or time.time() < opens:
+            paused = attacker in match.final_scouting_paused_sides
+            await ctx.send(f"{ERROR_EMOJI} {scout_opening_text(opens, paused=paused)}", ephemeral=True)
+            return
+        final = await EloFinal.get(PydanticObjectId(match.final_id))
+        nicknames = final.player_nicknames if final else {}
+        names = [nicknames.get(participant.user_id, "Unknown player") for participant in match.participants]
+        title = (f"Match against {names[1 - attacker]}" if match.participants[attacker].user_id == owner
+                 else f"{names[attacker]} vs. {names[1 - attacker]}")
+        text = scout_forward_text(match, attacker, title)
+        if text is None:
+            await ctx.send(f"{ERROR_EMOJI} The scout views are still being prepared. Try again shortly.",
+                           ephemeral=True)
+            return
+        try:
+            await ctx.author.send(text, allowed_mentions=ipy.AllowedMentions.none())
+        except ipy.errors.Forbidden:
+            await ctx.send(f"{text}\n\n*This message is sent here, because you have disabled direct messages.*",
+                           ephemeral=True, allowed_mentions=ipy.AllowedMentions.none())
+            return
+        await ctx.send(f"{SUCCESS_EMOJI} The scout images are sent to your DMs.", ephemeral=True)
 
     @base_group.subcommand(sub_cmd_name="view", sub_cmd_description="View the bases of the match")
     @ipy.check(ipy.has_any_role(*LVL3_ROLES))

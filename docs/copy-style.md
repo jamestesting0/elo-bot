@@ -53,7 +53,7 @@ heading with the season and round, such as **S15 · Quarterfinal Betting**. Use 
 | Estimated Gross Return, includes stake, repeated balance/stakes in bet review | Player, stake, Estimated Profit; Debt only when present |
 | Based on the pool when betting closes | Omit the repeated explanation from the review |
 | Official result / Played · player advances / Revision 2 | Show the current score/result without redundant wrapper fields |
-| Reason: Beta QA confirmed correction; retain the synthetic winner | Keep the reason in audit/private staff confirmation; omit it from player match pages |
+| Reason: Beta QA confirmed correction; retain the synthetic winner | Show it once, as `**Reason:** …` on the ended match embeds; omit it from result posts and profiles |
 | Profile Refresh | Remove it; keep Matches because it opens detail |
 | Provisioning, node, logical round | Creating a match thread, match, round |
 | Great job! Your prediction has been successfully submitted! | Prediction submitted. |

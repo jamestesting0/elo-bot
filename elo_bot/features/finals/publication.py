@@ -1,6 +1,5 @@
 from hashlib import sha256
 from secrets import token_hex
-from io import BytesIO
 import logging
 
 import anyio
@@ -13,6 +12,7 @@ from elo_bot.features.finals.rendering import render_bracket
 from elo_bot.core.finals import FinalError
 from elo_bot.discord.mentions import fetch_members, member_usernames
 from elo_bot.discord.message_edits import MessageEditUnconfirmed
+from elo_bot.discord.files import memory_file
 from elo_bot.db import EloFinal
 from elo_bot.features.finals.bracket_ui import bracket_controls, bracket_embed
 from elo_bot.features.finals.lifecycle import refresh_display_names, reload_final
@@ -29,7 +29,8 @@ async def bracket_signature(final: EloFinal, submitted: int | None = None,
     if activity is None:
         activity = await pairing_activity(final)
     # Bump "presentation" whenever the post's layout changes so recovery edits existing posts.
-    content = {"presentation": 9, "season": final.season_number, "state": final.state, "champion": final.champion,
+    # 10: re-upload images that a retried edit had sent empty.
+    content = {"presentation": 10, "season": final.season_number, "state": final.state, "champion": final.champion,
                "live": sorted(activity.live), "war": sorted(activity.war),
                "names": final.player_nicknames, "nickname_overrides": sorted(final.nickname_overrides), "active": final.active,
                "predictions": [final.predictions_ever_opened, final.prediction_state, submitted],
@@ -108,10 +109,9 @@ async def publish_bracket(bot: ipy.Client, final: EloFinal, *, allow_create: boo
             }})
             if not claimed.matched_count:
                 raise FinalError("The bracket changed while rendering. Refresh to publish its current state.")
-            with BytesIO(rendered or b"") as image:
-                file = ipy.File(image, file_name="bracket.png") if rendered else None
-                message = await publish_post(channel, reference, PostContent(embed, await bracket_controls(final, activity), file),
-                                             allow_create=allow_create)
+            file = memory_file(rendered, "bracket.png") if rendered else None
+            message = await publish_post(channel, reference, PostContent(embed, await bracket_controls(final, activity), file),
+                                         allow_create=allow_create)
             await collection.update_one({"_id": final.id}, {"$set": {
                 "bracket_message_id": str(message.id) if message is not None else None,
                 "bracket_send_attempted": message is not None,

@@ -16,6 +16,7 @@ from pymongo.errors import AutoReconnect
 
 import elo_bot.features.hosting.sequential.service as service
 from elo_bot.core.finals import FINAL_DISTRICTS
+from elo_bot.config.ids import PLAYER_ROLE, STAFF_ROLE
 from elo_bot.db import Match, Participant
 from elo_bot.db.sequential_models import LIVE_SIDE, HelperSequentialRun
 from elo_bot.features.finals import result_ui
@@ -1157,3 +1158,21 @@ class TestProgressRefresh(unittest.IsolatedAsyncioTestCase):
             await service.refresh_progress(MagicMock(), as_run({**document, "last_polled_at": 115.0, "snapshot": played}))
         self.assertEqual(edit.await_count, 2)
         self.assertIn("updated <t:115:R>", edit.await_args.kwargs["embed"].description)
+
+
+class TestReplayPermission(unittest.IsolatedAsyncioTestCase):
+    async def test_helpers_reach_the_replay_and_players_are_refused(self) -> None:
+        for roles, is_refused in (({STAFF_ROLE}, False), ({PLAYER_ROLE}, True)):
+            with self.subTest(roles=roles):
+                ctx = MagicMock(defer=AsyncMock(), send=AsyncMock(), channel_id=55, message_id=56)
+                ctx.author.has_role.side_effect = lambda role, roles=roles: role in roles
+                with patch.object(service.HelperSequentialRun, "get", new=AsyncMock(return_value=None)) as get:
+                    await service.replay_from_button(MagicMock(), ctx, PydanticObjectId())
+                message = ctx.send.await_args.args[0]
+                if is_refused:
+                    get.assert_not_awaited()
+                    self.assertIn("Only helpers can replay districts.", message)
+                else:
+                    # Past the role check, a missing run gets the ordinary stale-control answer.
+                    get.assert_awaited_once()
+                    self.assertIn("current Helper progress message", message)

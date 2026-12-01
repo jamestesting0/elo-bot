@@ -54,5 +54,16 @@ def scout_panel(match: Match, owner: str, attacker: int, district: int, *, manag
                    custom_id=f"{prefix}|position"),
         ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="▶️", disabled=district == last,
                    custom_id=f"{prefix}|page|{attacker}|{min(district + 1, last)}"),
+        ipy.Button(style=ipy.ButtonStyle.SECONDARY, label="Forward", emoji="📨",
+                   custom_id=f"{prefix}|forward|{attacker}"),
     ))
     return embed, controls
+
+
+def scout_forward_text(match: Match, attacker: int, title: str) -> str | None:
+    """Every district's scout image under a bold title and the thread, or None until all are ready."""
+    bases = match.participants[1 - attacker].bases
+    if not all(base and base.scout_view for base in bases[:len(FINAL_DISTRICTS)]):
+        return None
+    links = [f"[{district}]({base.image})" for district, base in zip(FINAL_DISTRICTS, bases, strict=False)]
+    return "\n".join([f"**{title}** in <#{match.thread}>", *links])

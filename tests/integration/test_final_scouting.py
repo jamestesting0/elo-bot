@@ -10,7 +10,7 @@ from elo_bot.db import BaseLayout, BaseLink, Match
 from elo_bot.discord import runtime
 from elo_bot.extensions.match import MatchCommands
 from elo_bot.features.finals.hosting import accept_final_start, check_final_start
-from elo_bot.features.finals.lifecycle import confirm_bracket
+from elo_bot.features.finals.lifecycle import confirm_bracket, final_for_view
 from elo_bot.features.finals.matches import bind_thread, prepare_match, schedule_final_match
 from elo_bot.features.finals import scout_images
 from elo_bot.features.finals.scouting import FINAL_BASES_LOCKED, prepare_open_scouting
@@ -287,23 +287,67 @@ class TestFinalScouting(FinalUICase):
         panel = player.send.await_args
         select_row, page_row = panel.kwargs["components"]
         self.assertIsInstance(select_row.components[0], ipy.StringSelectMenu)
-        self.assertEqual(self.pages(panel), [("◀️️", True), ("1/7", True), ("▶️", False)])
+        self.assertEqual(self.pages(panel), [("◀️️", True), ("1/7", True), ("▶️", False), ("Forward", False)])
 
         forward = await self.press(panel, "▶️", user=int(self.players[0]))
         middle = forward.edit_origin.await_args
         self.assertEqual(middle.kwargs["embed"].image.url, images[1])
         self.assertEqual([option.label for option in middle.kwargs["components"][0].components[0].options
                           if option.default], [self.source.final_districts[1]])
-        self.assertEqual(self.pages(middle), [("◀️️", False), ("2/7", True), ("▶️", False)])
+        self.assertEqual(self.pages(middle), [("◀️️", False), ("2/7", True), ("▶️", False), ("Forward", False)])
 
         last = (await self.select(middle, 0, 6, user=int(self.players[0]))).edit_origin.await_args
-        self.assertEqual(self.pages(last), [("◀️️", False), ("7/7", True), ("▶️", True)])
+        self.assertEqual(self.pages(last), [("◀️️", False), ("7/7", True), ("▶️", True), ("Forward", False)])
         back = await self.press(last, "◀️️", user=int(self.players[0]))
         self.assertEqual(back.edit_origin.await_args.kwargs["embed"].image.url, images[5])
 
         other_player = await self.press(middle, "▶️", user=int(self.players[1]))
         self.assertIn("another user's components", other_player.send.await_args.args[0])
         other_player.edit_origin.assert_not_awaited()
+
+    async def forward(self, panel, *, user: int, dm_error: Exception | None = None):
+        button = next(button for button in panel.kwargs["components"][-1].components if button.label == "Forward")
+        ctx = self.context(user, manager=False, component=True)
+        ctx.channel.id = 777
+        ctx.custom_id = button.custom_id
+        ctx.author.send = AsyncMock(side_effect=dm_error)
+        await self.cog.final_scout_forward.callback.func(self.cog, ctx)
+        return ctx
+
+    async def test_forward_dms_every_scout_image_under_the_match_title(self):
+        images = [f"https://cdn.example/{index}.webp" for index in range(7)]
+        await self.source.set({f"participants.1.bases.{index}": BaseLink(
+            link=str(index), image=url, scout_view=index != 6).model_dump() for index, url in enumerate(images)})
+        await self.schedule(20)
+        player = self.player(0)
+        await self.cog.match_base_scout.callback.func(self.cog, player)
+        panel = player.send.await_args
+
+        # One district is still being captured, so nothing partial is sent.
+        early = await self.forward(panel, user=int(self.players[0]))
+        early.author.send.assert_not_awaited()
+        self.assertEqual(early.send.await_args.args[0],
+                         f"{ERROR_EMOJI} The scout views are still being prepared. Try again shortly.")
+
+        await self.source.set({"participants.1.bases.6.scout_view": True})
+        sent = await self.forward(panel, user=int(self.players[0]))
+        opponent = (await final_for_view()).player_nicknames[self.players[1]]
+        self.assertEqual(sent.author.send.await_args.args[0], "\n".join([
+            f"**Match against {opponent}** in <#777>",
+            *(f"[{district}]({url})" for district, url in zip(self.source.final_districts, images, strict=True)),
+        ]))
+        self.assertEqual(sent.send.await_args.args[0], f"{SUCCESS_EMOJI} The scout images are sent to your DMs.")
+
+        closed = await self.forward(panel, user=int(self.players[0]),
+                                    dm_error=ipy.errors.Forbidden(MagicMock(status=403, reason="Forbidden")))
+        fallback = closed.send.await_args
+        self.assertTrue(fallback.args[0].startswith(f"**Match against {opponent}** in <#777>\n"))
+        self.assertTrue(fallback.args[0].endswith("*This message is sent here, because you have disabled direct messages.*"))
+        self.assertTrue(fallback.kwargs["ephemeral"])
+
+        other_player = await self.forward(panel, user=int(self.players[1]))
+        self.assertIn("another user's components", other_player.send.await_args.args[0])
+        other_player.author.send.assert_not_awaited()
 
     async def test_manager_switches_attackers_on_the_same_district_with_independent_opening_times(self):
         first = BaseLink(link="first", image="https://cdn.example/first.webp", scout_view=True)

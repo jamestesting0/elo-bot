@@ -4,7 +4,7 @@ from typing import Final, assert_never
 from elo_bot.config.presentation import FOOTER_TEXT
 from elo_bot.discord.embeds import footer_image
 from elo_bot.config.emojis import CROSS_EMOJI, STAR_EMOJI, TICK_EMOJI
-from elo_bot.config.ids import ELO_BLACKLIST_ROLE, LVL1_ROLES, LVL2_ROLES
+from elo_bot.config.ids import ELO_BLACKLIST_ROLE, LVL2_ROLES
 from elo_bot.core.finals import FinalError
 from elo_bot.db import Match
 from elo_bot.core.finals import FINAL_DISTRICTS, Outcome
@@ -23,13 +23,10 @@ def stored_result_fields(source: Match) -> dict[str, list[str | None]]:
     return {participant.user_id: participant.result for participant in source.participants}
 
 
-def require_result_role(ctx: ipy.InteractionContext, needs_manager: bool) -> None:
-    roles = LVL1_ROLES if needs_manager else LVL2_ROLES
-    if any(ctx.author.has_role(role) for role in roles):
-        return
-    if needs_manager:
-        raise FinalError("This match already has a result. A manager can correct it with `/match resubmit`.")
-    raise ipy.errors.CommandCheckFailure(ctx.command, ipy.has_any_role(*roles), ctx)
+def require_result_role(ctx: ipy.InteractionContext) -> None:
+    """Helpers and managers submit, correct and forfeit Final results."""
+    if not any(ctx.author.has_role(role) for role in LVL2_ROLES):
+        raise ipy.errors.CommandCheckFailure(ctx.command, ipy.has_any_role(*LVL2_ROLES), ctx)
 
 
 def result_form(final: EloFinal, node: EloFinalMatch, owner: str, previous: FinalMatchResult | None = None,
@@ -119,8 +116,7 @@ async def require_source_result_role(ctx: ipy.InteractionContext, source: Match)
         raise FinalError("Use this command in the Final's server.")
     if ctx.author.has_role(ELO_BLACKLIST_ROLE):
         raise FinalError("You are banned from using Elo commands. Please contact the staff team if you have doubts.")
-    node = final.nodes[source.final_node_id]
-    require_result_role(ctx, node.result_id is not None)
+    require_result_role(ctx)
     return final
 
 

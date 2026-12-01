@@ -17,7 +17,8 @@ from elo_bot.db import EloFinal, Match, Participant, Player
 from elo_bot.db.season_models import EloFinalMatch
 from elo_bot.features.finals.announcement_board import end_announcement
 from elo_bot.features.matches.messages import (
-    MatchMessagePublicationError, MatchMessageState, publish_match_message,
+    MatchMessagePublicationError, MatchMessageState, mark_match_message_ended, publish_match_message,
+    reason_description,
 )
 from elo_bot.features.matches.message_lock import match_message_lock
 from elo_bot.features.matches.timing import final_hosting_format_is_set, hosting_started
@@ -67,7 +68,8 @@ async def refresh_match_names(ctx: ipy.InteractionContext, final: EloFinal, user
                 status = thread.name.partition(" ")[0]
                 label = thread_label(current, node.id, players)
                 if thread.name != f"{status} {label}":
-                    await schedule_channel_name_edit(thread, status, label)
+                    # Not awaited: a rate-limited rename retries for minutes and must not hold the thread lock.
+                    schedule_channel_name_edit(thread, status, label)
                 if source.msg:
                     channel = await ctx.bot.fetch_channel(source.routing_channel_id)
                     if not isinstance(channel, (ipy.GuildText, ipy.GuildNews)):
@@ -93,23 +95,37 @@ async def refresh_match_names(ctx: ipy.InteractionContext, final: EloFinal, user
     return failed
 
 
-async def end_match_announcement(bot: ipy.Client, match_id: PydanticObjectId | str | None) -> bool:
-    """Mark a decided match's start announcement ended and remove its Spectate button.
+async def end_match_announcement(bot: ipy.Client, match_id: PydanticObjectId | str | None, *,
+                                 reason: str | None = None) -> bool:
+    """Mark a decided match's announcement and thread match messages ended and remove their Spectate buttons.
 
-    Call it only for the match whose result was just submitted: it takes that match's thread lock. A failed edit
-    returns False and the periodic match-message repair retries it.
+    A correction's or forfeit's ``reason`` becomes both embeds' description. Call it only for the match whose
+    result was just submitted: it takes that match's thread lock. A failed edit returns False and the periodic
+    match-message repair retries it.
     """
     source = await Match.get(PydanticObjectId(match_id)) if match_id else None
-    if source is None or not source.msg or not source.thread:
+    if source is None or not source.thread:
         return True
+    description = reason_description(reason)
     try:
         async with match_message_lock(source.thread):
             current = await Match.get(source.id)
-            if current is None or not current.msg:
+            if current is None:
+                return True
+            # A result submitted without stored scores leaves the thread's match message started.
+            thread = await bot.fetch_channel(int(current.thread))
+            if thread is not None:
+                for message_id in dict.fromkeys(filter(None, current.old_msgs)):
+                    message = await thread.fetch_message(int(message_id))
+                    if message is not None and message.author.id == bot.user.id:
+                        # Like a normal match: a live match's controls go, a war side keeps them for corrections.
+                        await mark_match_message_ended(message, clear_controls=not current.is_war,
+                                                       description=description)
+            if not current.msg:
                 return True
             channel = await bot.fetch_channel(current.routing_channel_id)
             if channel is not None:
-                await end_announcement(bot, channel, int(current.msg), current.id)
+                await end_announcement(bot, channel, int(current.msg), current.id, description=description)
     except (ipy.errors.HTTPException, MessageEditUnconfirmed):
         logging.exception("Could not end the announcement of Final match %s", match_id)
         return False

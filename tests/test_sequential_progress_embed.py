@@ -76,15 +76,15 @@ class TestSequentialProgressEmbed(unittest.TestCase):
         rows = ui.progress_embed(run, match).description.split("\n\n", 1)[1].splitlines()
 
         # A verified score shows its stars; an unverified one shows counted attacks and the latest destruction.
-        self.assertIn("**Barbarian Camp** · Attacked · Scores pending · `2⭐ 73%` · `2 attacks · 100%`", rows[0])
+        self.assertIn("**Barbarian Camp** · Attacked · Scores pending · `2⭐ 73%` · `2🗡️ 100%`", rows[0])
         # The invalid second attempt is not counted while the challenge is still being attacked.
-        self.assertIn("**Balloon Lagoon** · Challenge sent · `1 attack · 35%` · `-`", rows[1])
+        self.assertIn("**Balloon Lagoon** · Challenge sent · `1🗡️ 35%` · `-`", rows[1])
         self.assertEqual(rows[2], "➖ Builder's Workshop")
 
         # A score stored for one player (here by hand, unlike Helper's 2⭐ 73%) wins over Helper's value.
         match.participants[0].result[0] = "2.70"
         rows = ui.progress_embed(run, match).description.split("\n\n", 1)[1].splitlines()
-        self.assertIn("`2⭐ 70%` · `2 attacks · 100%`", rows[0])
+        self.assertIn("`2⭐ 70%` · `2🗡️ 100%`", rows[0])
 
         match.participants[0].result[0], match.participants[1].result[0] = "2.73", "3.100"
         rows = ui.progress_embed(run, match).description.split("\n\n", 1)[1].splitlines()

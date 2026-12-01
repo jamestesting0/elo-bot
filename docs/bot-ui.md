@@ -512,7 +512,8 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   when its content changes, so the timestamp is the last change, not the last Helper check
   (`Helper status unavailable · since …` while checks fail). A row shows when a challenge
   was sent, an attack finished, or scores were stored. Until scores are stored, a row shows Helper's live
-  values per player, in match order without P1/P2 labels: `1 attack · 35%` while attacks come in, then
+  values per player, in match order without P1/P2 labels: `1🗡️ 35%` (attacks so far, latest destruction) while
+  attacks come in, then
   `2⭐ 73%` once Helper verifies the score.
   Job IDs and run details stay in `/match helper status`.
 - Continue opens a private district picker with the first unfinished district selected. Starting later

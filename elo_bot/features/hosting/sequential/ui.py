@@ -96,9 +96,10 @@ def live_score(score: HelperSequentialScore) -> str | None:
     counted = [attack for attack in score.attacks if attack.selected_for_score is not False][:2]
     if not counted:
         return None
-    attacks = f"{len(counted)} attack{'s' if len(counted) > 1 else ''}"
+    # Written like a score (`2⭐ 73%`): the attack count, then the latest destruction.
+    attacks = f"{len(counted)}🗡️"
     destruction = next((attack.destruction for attack in reversed(counted) if attack.destruction is not None), None)
-    return attacks if destruction is None else f"{attacks} · {destruction:g}%"
+    return attacks if destruction is None else f"{attacks} {destruction:g}%"
 
 
 def stored_entries(match: Match | None, side: int, district: str) -> dict[int, str | None]:

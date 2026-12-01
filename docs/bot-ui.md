@@ -20,7 +20,8 @@ matches, leaderboards for ranked rows, base and history views for pagination) an
 Never hard-code a color, footer, emoji ID or image URL that already has a constant.
 
 EloBot's custom icons use its Discord application emoji bank. The catalog in
-`assets/emojis/application_sources.json` records each source. Startup selects the main or beta IDs from
+`assets/emojis/application_sources.json` names each emoji's source image, kept beside it in `assets/emojis/`
+(`elo_footer` keeps one avatar per app). The sync uploads only these files. Startup selects the main or beta IDs from
 `assets/emojis/application_ids.json`. After an approved asset addition, run
 `venv/bin/python scripts/sync_application_emojis.py beta` first, then run it for `main` after verification.
 The sync uploads missing names and records their IDs. It preserves existing app and server emojis.
@@ -494,7 +495,7 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   a reason and confirms that the opponent advances. Any bets on the forfeited match are refunded.
 - **Stream Link** (message command, helpers and managers) on a Final match post in the Final channel opens a
   one-field form prefilled with the saved link. A link adds a Watch link button beside Spectate; an empty field
-  removes it. Discord shows link buttons in grey, so its blurple ▶ comes from the `watch` application emoji.
+  removes it. Discord shows link buttons in grey, so its red YouTube icon comes from the `youtube` application emoji.
   The link is saved on the match, so Watch survives the match ending (Spectate goes, Watch stays as the VOD),
   restarts and repairs, and the bracket's "🔍 View a match" card shows it too. Clearing a match post's controls
   never removes its link buttons.

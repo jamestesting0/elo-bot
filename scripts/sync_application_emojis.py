@@ -1,18 +1,15 @@
 import argparse
 import base64
-from concurrent.futures import ThreadPoolExecutor
-from functools import partial
 from io import BytesIO
 import json
 import os
 from pathlib import Path
-import subprocess
 import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from dotenv import load_dotenv
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,49 +37,17 @@ def request(path: str, token: str, payload: dict | None = None) -> dict:
             raise RuntimeError(f"Discord returned HTTP {error.code} for {req.method} {path}") from None
 
 
-def avatar_image(token: str) -> bytes:
-    bot = request("/users/@me", token)
-    if not bot.get("avatar"):
-        raise RuntimeError("The bot has no custom avatar to use in the footer.")
-    url = f"https://cdn.discordapp.com/avatars/{bot['id']}/{bot['avatar']}.png?size=128"
-    response = subprocess.run(["curl", "-fsS", "--max-time", "10", url], capture_output=True, check=True)
-    with Image.open(BytesIO(response.stdout)) as source:
-        image = source.convert("RGBA")
-    mask = Image.new("L", image.size)
-    ImageDraw.Draw(mask).ellipse((0, 0, image.width - 1, image.height - 1), fill=255)
-    image.putalpha(ImageChops.multiply(image.getchannel("A"), mask))
-    with BytesIO() as output:
-        image.save(output, format="PNG")
-        return output.getvalue()
+def source_file(entry: dict, version: str) -> Path:
+    return EMOJI_DIR / (entry["files"][version] if "files" in entry else entry["file"])
 
 
-def source_image(entry: dict, *, avatar: bytes | None = None) -> str:
-    animated = entry.get("animated", False)
-    extension = "gif" if animated else "png"
-    if entry.get("avatar"):
-        if avatar is None:
-            raise ValueError("The bot avatar was not supplied.")
-        data = avatar
-    elif filename := entry.get("file"):
-        data = (EMOJI_DIR / filename).read_bytes()
-    else:
-        legacy = entry["legacy_id"]
-        urls = (
-            f"https://cdn.discordapp.com/emojis/{legacy}.{extension}",
-            f"https://media.discordapp.net/emojis/{legacy}.{extension}?size=128",
-        )
-        for url in urls:
-            response = subprocess.run(["curl", "-fsS", "--max-time", "10", url], capture_output=True, check=False)
-            if response.returncode == 0:
-                data = response.stdout
-                break
-        else:
-            raise RuntimeError(f"Cannot download emoji {legacy}")
+def source_image(path: Path, animated: bool) -> str:
+    data = path.read_bytes()
     if len(data) > MAX_BYTES:
-        raise ValueError("Emoji exceeds Discord's upload limit")
+        raise ValueError(f"{path.name} exceeds Discord's upload limit")
     with Image.open(BytesIO(data)) as image:
         if bool(getattr(image, "is_animated", False)) != animated:
-            raise ValueError("Emoji animation differs from the catalog")
+            raise ValueError(f"{path.name} animation differs from the catalog")
         extension = image.format.lower()
         image.verify()
     return f"data:image/{extension};base64,{base64.b64encode(data).decode()}"
@@ -98,9 +63,9 @@ def sync(version: str) -> None:
     sources = json.loads((EMOJI_DIR / "application_sources.json").read_text())
     existing = {emoji["name"]: emoji for emoji in request(endpoint, token)["items"]}
     missing = {name: entry for name, entry in sources.items() if name not in existing}
-    avatar = avatar_image(token) if any(entry.get("avatar") for entry in missing.values()) else None
-    with ThreadPoolExecutor(max_workers=8) as executor:
-        images = dict(zip(missing, executor.map(partial(source_image, avatar=avatar), missing.values()), strict=True))
+    images = {
+        name: source_image(source_file(entry, version), entry.get("animated", False)) for name, entry in missing.items()
+    }
     for name, data in images.items():
         request(endpoint, token, {"name": name, "image": data})
         print(f"{version}: uploaded {name}", flush=True)

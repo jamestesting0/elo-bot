@@ -1,44 +1,58 @@
 {
   "SuperMiner": {
+    "file": "SuperMiner.png",
     "legacy_id": "1117878503564652649"
   },
   "alex": {
+    "file": "alex.png",
     "legacy_id": "1194625714281009232"
   },
   "botdeveloper": {
+    "file": "botdeveloper.png",
     "legacy_id": "1294394777411915796"
   },
   "challenge_override": {
     "file": "items/challenge_override.png"
   },
   "clan": {
+    "file": "clan.png",
     "legacy_id": "889118685841743922"
   },
   "cocstar": {
+    "file": "cocstar.png",
     "legacy_id": "826130043251982416"
   },
   "coctrophy": {
+    "file": "coctrophy.png",
     "legacy_id": "890210394524770306"
   },
   "dh5": {
+    "file": "dh5.png",
     "legacy_id": "1213709280889536522"
   },
   "district_choice": {
     "file": "items/district_choice.png"
   },
   "downkey": {
+    "file": "downkey.png",
     "legacy_id": "1213689168350150696"
   },
   "elitebb": {
+    "file": "elitebb.png",
     "legacy_id": "1333357024725045279"
   },
   "elo_footer": {
-    "avatar": true
+    "files": {
+      "beta": "elo_footer/beta.png",
+      "main": "elo_footer/main.png"
+    }
   },
   "elomanager": {
+    "file": "elomanager.png",
     "legacy_id": "1294394779487961118"
   },
   "error": {
+    "file": "error.png",
     "legacy_id": "827078558140334100"
   },
   "exp_potion": {
@@ -46,25 +60,32 @@
   },
   "giveaway": {
     "animated": true,
+    "file": "giveaway.gif",
     "legacy_id": "822063886067826761"
   },
   "goldpass": {
+    "file": "goldpass.png",
     "legacy_id": "947797613825105950"
   },
   "golme": {
+    "file": "golme.png",
     "legacy_id": "1076988404773945414"
   },
   "grandbuilder": {
+    "file": "grandbuilder.png",
     "legacy_id": "1294298302069739642"
   },
   "important": {
     "animated": true,
+    "file": "important.gif",
     "legacy_id": "885813921552957450"
   },
   "knight": {
+    "file": "knight.png",
     "legacy_id": "1212989400611291176"
   },
   "legendtrophy": {
+    "file": "legendtrophy.png",
     "legacy_id": "837969340627550259"
   },
   "live": {
@@ -73,6 +94,7 @@
   },
   "loading": {
     "animated": true,
+    "file": "loading.gif",
     "legacy_id": "823977927732625440"
   },
   "queue_priority_pro": {
@@ -85,88 +107,115 @@
     "file": "items/rank_protection.png"
   },
   "stafficon": {
+    "file": "stafficon.png",
     "legacy_id": "822135593059876895"
   },
   "success": {
+    "file": "success.png",
     "legacy_id": "827078558220288030"
   },
   "superchad": {
+    "file": "superchad.png",
     "legacy_id": "1038633927176376381"
   },
   "swordsclashing": {
     "animated": true,
+    "file": "swordsclashing.gif",
     "legacy_id": "911680328660295690"
   },
   "th1": {
+    "file": "th1.png",
     "legacy_id": "1029674082947563520"
   },
   "th10": {
+    "file": "th10.png",
     "legacy_id": "1029674084902109194"
   },
   "th11": {
+    "file": "th11.png",
     "legacy_id": "1036199860602417182"
   },
   "th12": {
+    "file": "th12.png",
     "legacy_id": "826132048548462728"
   },
   "th13": {
+    "file": "th13.png",
     "legacy_id": "826516473446268979"
   },
   "th14": {
+    "file": "th14.png",
     "legacy_id": "1029671664985853952"
   },
   "th15": {
+    "file": "th15.png",
     "legacy_id": "1029066441678401596"
   },
   "th16": {
+    "file": "th16.png",
     "legacy_id": "1184217457083301978"
   },
   "th2": {
+    "file": "th2.png",
     "legacy_id": "1198390520058216549"
   },
   "th3": {
+    "file": "th3.png",
     "legacy_id": "1029674081198538783"
   },
   "th4": {
+    "file": "th4.png",
     "legacy_id": "1029674079780872202"
   },
   "th5": {
+    "file": "th5.png",
     "legacy_id": "1029674077994098708"
   },
   "th6": {
+    "file": "th6.png",
     "legacy_id": "1029674076379283508"
   },
   "th7": {
+    "file": "th7.png",
     "legacy_id": "1029674074567352351"
   },
   "th8": {
+    "file": "th8.png",
     "legacy_id": "1029674073049010266"
   },
   "th9": {
+    "file": "th9.png",
     "legacy_id": "1029674071362912277"
   },
   "token": {
+    "file": "token.png",
     "legacy_id": "1555865080711876660"
   },
   "touchgrass": {
+    "file": "touchgrass.png",
     "legacy_id": "1054896140824359053"
   },
   "upkey": {
+    "file": "upkey.png",
     "legacy_id": "1213689170342715443"
   },
   "war": {
+    "file": "war.png",
     "legacy_id": "1050832305410805760"
   },
   "watch": {
     "file": "watch.png"
   },
   "whitecross": {
+    "file": "whitecross.png",
     "legacy_id": "892818096665006141"
   },
   "whitetick": {
+    "file": "whitetick.png",
     "legacy_id": "892818096291733616"
   },
   "youtube": {
+    "file": "youtube.png",
     "legacy_id": "1124367780788056074"
   }
 }

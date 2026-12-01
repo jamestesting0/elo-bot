@@ -23,9 +23,8 @@ _EMOJIS = {
     name: ipy.PartialEmoji(name=name, id=_fallback_id(name, entry), animated=entry.get("animated", False))
     for name, entry in _SOURCES.items()
 }
-TOKEN_ITEM_EMOJIS = {
-    name: _EMOJIS[name] for name, entry in _SOURCES.items() if "file" in entry and _EMOJIS[name].id
-}
+_TOKEN_ITEM_NAMES = [name for name, entry in _SOURCES.items() if entry.get("file", "").startswith("items/")]
+TOKEN_ITEM_EMOJIS = {name: _EMOJIS[name] for name in _TOKEN_ITEM_NAMES if _EMOJIS[name].id}
 
 
 def application_emoji(name: str) -> ipy.PartialEmoji:
@@ -39,8 +38,7 @@ def configure_application_emojis(version: str) -> None:
     for name, entry in _SOURCES.items():
         emoji = _EMOJIS[name]
         emoji.id = ids.get(name) or _fallback_id(name, entry)
-        if "file" in entry and emoji.id:
-            TOKEN_ITEM_EMOJIS[name] = emoji
+    TOKEN_ITEM_EMOJIS.update({name: _EMOJIS[name] for name in _TOKEN_ITEM_NAMES if _EMOJIS[name].id})
 
 
 def render_emoji_markup(text: str) -> str:
@@ -68,7 +66,7 @@ GIVEAWAY_EMOJI = application_emoji("giveaway")
 CLASHING_SWORD_EMOJI = application_emoji("swordsclashing")
 LOADING_EMOJI = application_emoji("loading")
 LIVE_EMOJI = application_emoji("live")
-WATCH_EMOJI = application_emoji("watch")
+WATCH_EMOJI = application_emoji("youtube")
 REFRESH_EMOJI: Final = "🔄"
 RANK_EMOJIS = ["🥇", "🥈", "🥉"]
 RANK_REVERSED_EMOJIS = ["🤡", "🐷", "🌚"]

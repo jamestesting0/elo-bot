@@ -20,7 +20,7 @@ from elo_bot.features.finals.head_to_head import final_matchup_attachment
 from elo_bot.features.finals.labels import final_nickname
 from elo_bot.features.finals.lifecycle import reload_final
 from elo_bot.features.finals.posts import PUBLICATION_LOCKS, PostReference, locate_post
-from elo_bot.features.tokens.presentation import market_summary
+from elo_bot.features.tokens.presentation import market_players, market_status
 
 
 BETTING_LINKS = {"Quarterfinals": "QF Betting", "Semifinals": "SF Betting", "Final": "Final Betting"}
@@ -89,7 +89,8 @@ def round_betting_components(
     lines = []
     options = []
     for market in markets:
-        lines.append(f"`{market.node_id}` {market_summary(final, market, members)}")
+        # One line per market, as the board lists several.
+        lines.append(f"`{market.node_id}` {market_players(final, market, members)} · {market_status(market)}")
         if market.state == "OPEN" and _allows_bets(final):
             names = [final.player_nicknames.get(user, user) for user in market.contestants]
             detail = " vs. ".join(" ".join(name.split()) for name in names)

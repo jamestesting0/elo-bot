@@ -50,8 +50,8 @@ class TestFinalBettingView(FinalUICase):
         await self.bet("103", self.right, 2000)
         # Betting is casual, so bets show while the market is still open.
         live = self.lines((await self.view()).send.await_args)
-        self.assertTrue(live[0].endswith(f"· Open · 6,000 {TOKEN_EMOJI}"))
-        self.assertEqual(live[2], f"2 bets · 4,000 {TOKEN_EMOJI} (67%)")
+        self.assertTrue(live[0].endswith(f"** · 6,000 {TOKEN_EMOJI}"))
+        self.assertEqual(live[2], f"Open · 2 bets · 4,000 {TOKEN_EMOJI} (67%)")
 
         await close_market(self.market.id)
         # Public by default, like the other view commands; hidden keeps it private.
@@ -60,10 +60,10 @@ class TestFinalBettingView(FinalUICase):
         self.assertFalse(panel.kwargs["ephemeral"])
         self.assertEqual(panel.kwargs["embed"].title, "**QF1 · Bets on Player 1**")
         lines = self.lines(panel)
-        self.assertTrue(lines[0].endswith(f"· Closed · 6,000 {TOKEN_EMOJI}"))
+        self.assertTrue(lines[0].endswith(f"** · 6,000 {TOKEN_EMOJI}"))
         # The title already names the match, so the line leaves out the board's `QF1` code.
         self.assertFalse(lines[0].startswith("`QF1`"))
-        self.assertEqual(lines[2], f"2 bets · 4,000 {TOKEN_EMOJI} (67%)")
+        self.assertEqual(lines[2], f"Closed · 2 bets · 4,000 {TOKEN_EMOJI} (67%)")
         # Largest stake first.
         self.assertIn(bettor("102"), lines[4])
         self.assertTrue(lines[4].startswith("1. ") and lines[4].endswith(f"· 3,000 {TOKEN_EMOJI}"))
@@ -77,7 +77,7 @@ class TestFinalBettingView(FinalUICase):
         other = await self.press(panel, select.components[0].custom_id, values=["1"])
         right = other.edit_origin.await_args
         self.assertEqual(right.kwargs["embed"].title, "**QF1 · Bets on Player 8**")
-        self.assertEqual(self.lines(right)[2], f"1 bet · 2,000 {TOKEN_EMOJI} (33%)")
+        self.assertEqual(self.lines(right)[2], f"Closed · 1 bet · 2,000 {TOKEN_EMOJI} (33%)")
 
         stranger = await self.press(panel, select.components[0].custom_id, user=5, values=["1"])
         self.assertIn("another user's components", stranger.send.await_args.args[0])

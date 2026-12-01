@@ -12,7 +12,7 @@ from elo_bot.discord.mentions import fetch_members, mention_user
 from elo_bot.discord.pagination import build_page_button
 from elo_bot.features.finals.embeds import final_embed
 from elo_bot.features.finals.labels import market_label, pairing_label
-from elo_bot.features.tokens.presentation import market_summary, pool_shares
+from elo_bot.features.tokens.presentation import market_players, pool_shares
 
 PAGE_SIZE = 15
 
@@ -62,9 +62,10 @@ async def bets_view(final: EloFinal, market: FinalBettingMarket, owner: str, sid
     pool = market.pools.get(contestant, 0)
     shares = pool_shares(market)
     share = f" ({shares[contestant]}%)" if shares else ""
-    lines = [market_summary(final, market, members), "",
-             # The title already names the player these bets are on.
-             f"{len(rows)} {'bet' if len(rows) == 1 else 'bets'} · {pool:,} {TOKEN_EMOJI}{share}", ""]
+    # The title names the match and the player; the market's status leads the line about these bets.
+    lines = [f"{market_players(final, market, members)} · {sum(market.pools.values()):,} {TOKEN_EMOJI}", "",
+             f"{market_label(market)} · {len(rows)} {'bet' if len(rows) == 1 else 'bets'} · "
+             f"{pool:,} {TOKEN_EMOJI}{share}", ""]
     for rank, bet in enumerate(shown, start=(page - 1) * PAGE_SIZE + 1):
         profit = profits.get(bet.wallet_id)
         payout = f" → +{profit:,} {TOKEN_EMOJI}" if profit is not None else ""

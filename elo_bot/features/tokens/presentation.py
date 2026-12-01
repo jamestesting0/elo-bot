@@ -13,15 +13,17 @@ from elo_bot.features.finals.embeds import final_embed
 from elo_bot.features.finals.labels import final_player_link, market_label
 
 
-def market_summary(final: EloFinal, market: FinalBettingMarket, members: dict[str, ipy.Member | None]) -> str:
-    """A market's players, state and pool; a paid market marks the winner ▲ and the loser ▼.
+def market_players(final: EloFinal, market: FinalBettingMarket, members: dict[str, ipy.Member | None]) -> str:
+    """The market's players; a paid market marks the winner ▲ and the loser ▼."""
+    return " vs. ".join(
+        final_player_link(final, user, members.get(user))
+        + (f" {WIN_EMOJI if user == market.desired_winner else LOSS_EMOJI}" if market.state == "PAID" else "")
+        for user in market.contestants)
 
-    The betting board puts the match code in front; the bets view names it in its title.
-    """
-    players = [final_player_link(final, user, members.get(user))
-               + (f" {WIN_EMOJI if user == market.desired_winner else LOSS_EMOJI}" if market.state == "PAID" else "")
-               for user in market.contestants]
-    return f"{' vs. '.join(players)} · {market_label(market)} · {sum(market.pools.values()):,} {TOKEN_EMOJI}"
+
+def market_status(market: FinalBettingMarket) -> str:
+    """The market's state and total pool, e.g. ``Paid · 17,000 🎟``."""
+    return f"{market_label(market)} · {sum(market.pools.values()):,} {TOKEN_EMOJI}"
 
 
 def pool_shares(market: FinalBettingMarket) -> dict[str, int]:

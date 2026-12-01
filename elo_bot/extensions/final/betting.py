@@ -82,13 +82,14 @@ class Betting:
     @betting_group.subcommand(sub_cmd_name="view", sub_cmd_description="View who bet on a match once betting closes")
     @slash_option(name="match", description="Match, e.g. QF1", opt_type=OptionType.STRING, required=True, autocomplete=True)
     @slash_option(name="final_season", description="Final season", opt_type=OptionType.INTEGER, autocomplete=True)
+    @slash_option(name="hidden", description="Only show this to you", opt_type=OptionType.BOOLEAN)
     @final_action
-    async def final_betting_view(self, ctx: SlashContext, match: str, final_season: int = None):
-        await ctx.defer(ephemeral=True)
+    async def final_betting_view(self, ctx: SlashContext, match: str, final_season: int = None, hidden: bool = False):
+        await ctx.defer(ephemeral=hidden)
         edition = await self._edition(ctx, final_season)
         market = await self._node_market(edition, match)
         embed, controls = await bets_view(edition, market, str(ctx.author.id), 0, 1, await member_guild(ctx))
-        await ctx.send(embed=embed, components=controls, ephemeral=True)
+        await ctx.send(embed=embed, components=controls, ephemeral=hidden)
 
     async def _bets_page(self, ctx: ipy.ComponentContext | ipy.ModalContext, market_id: str
                          ) -> tuple[EloFinal, FinalBettingMarket] | None:

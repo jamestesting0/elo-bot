@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import interactions as ipy
 from beanie import PydanticObjectId
 
-from elo_bot.config.emojis import LIVE_EMOJI, LOSS_EMOJI, STAR_EMOJI, WIN_EMOJI
+from elo_bot.config.emojis import LIVE_EMOJI, LOSS_EMOJI, STAR_EMOJI, TOKEN_EMOJI, WIN_EMOJI
 from elo_bot.core.finals import FINAL_DISTRICTS
 from elo_bot.db import EloFinal
 from elo_bot.db.final_models import FinalMatchResult, FinalResultSnapshot
@@ -15,7 +15,7 @@ from elo_bot.features.finals.bracket_ui import bracket_controls, bracket_embed
 from elo_bot.features.finals.labels import NO_ACTIVITY, PairingActivity
 from elo_bot.features.finals.publication import bracket_signature
 from elo_bot.features.finals.result_ui import score_embed
-from elo_bot.features.tokens.presentation import market_pool_lines
+from elo_bot.features.tokens.presentation import market_pool_lines, pool_shares
 from elo_bot.features.tokens.round_betting import round_betting_components
 
 
@@ -184,7 +184,7 @@ class TestFinalPresentation(unittest.IsolatedAsyncioTestCase):
                     self.assertIn(f"Right {WIN_EMOJI}", embed.description)
                     self.assertEqual(len(embed.fields), 1)
 
-    async def test_market_pools_render_real_multipliers_and_omit_closed_controls(self):
+    async def test_market_pools_render_whole_percent_shares_and_omit_closed_controls(self):
         final = self.edition()
         final.active = True
         market = FinalBettingMarket.model_construct(id="market", node_id="QF2", contestants=["3", "4"],
@@ -194,8 +194,8 @@ class TestFinalPresentation(unittest.IsolatedAsyncioTestCase):
             with self.subTest(state=state):
                 market.state = state
                 pool = market_pool_lines(market, {"3": "Left", "4": "Right"})
-                self.assertIn("×2.50", pool)
-                self.assertIn("×1.67", pool)
+                self.assertEqual(pool.splitlines(), [f"Left · 4,000 {TOKEN_EMOJI} (40%)",
+                                                     f"Right · 6,000 {TOKEN_EMOJI} (60%)"])
                 card, *controls = round_betting_components(
                     final, "Quarterfinals", [market], {"3": None, "4": None}, [],
                 )
@@ -208,4 +208,18 @@ class TestFinalPresentation(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(card[-1].content, v2_footer_text())
                 self.assertEqual(bool(controls), state == "OPEN")
         market.pools = {}
-        self.assertEqual(market_pool_lines(market, {"3": "Left", "4": "Right"}).count("×—"), 2)
+        self.assertEqual(market_pool_lines(market, {"3": "Left", "4": "Right"}).splitlines(),
+                         [f"Left · 0 {TOKEN_EMOJI}", f"Right · 0 {TOKEN_EMOJI}"])
+
+    def test_pool_shares_are_whole_percents_that_add_up_to_one_hundred(self):
+        market = FinalBettingMarket.model_construct(contestants=["3", "4"], pools={})
+        # Plain rounding would give 33% + 66% or 1% + 100%; the leftover point goes to the larger remainder.
+        for pools, expected in (((1, 2), [33, 67]), ((2, 1), [67, 33]), ((1, 199), [1, 99]),
+                                ((26_501, 20_000), [57, 43]), ((5, 0), [100, 0]), ((7, 7), [50, 50])):
+            with self.subTest(pools=pools):
+                market.pools = dict(zip(market.contestants, pools, strict=True))
+                shares = pool_shares(market)
+                self.assertEqual([shares[user] for user in market.contestants], expected)
+                self.assertEqual(sum(shares.values()), 100)
+        market.pools = {}
+        self.assertEqual(pool_shares(market), {})

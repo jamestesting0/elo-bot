@@ -2741,10 +2741,12 @@
    "nsfw": false,
    "options": [
     "SlashCommandOption()",
+    "SlashCommandOption()",
     "SlashCommandOption()"
    ],
    "parameters": {
     "final_season": "SlashCommandParameter(name='final_season', type=<class int>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "hidden": "SlashCommandParameter(name='hidden', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=False, converter=None, _option_name=None)",
     "match": "SlashCommandParameter(name='match', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
    },
    "post_run_callback": null,
@@ -9330,10 +9332,12 @@
    "nsfw": false,
    "options": [
     "SlashCommandOption()",
+    "SlashCommandOption()",
     "SlashCommandOption()"
    ],
    "parameters": {
     "final_season": "SlashCommandParameter(name='final_season', type=<class int>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "hidden": "SlashCommandParameter(name='hidden', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=False, converter=None, _option_name=None)",
     "match": "SlashCommandParameter(name='match', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
    },
    "post_run_callback": null,
@@ -27592,6 +27596,21 @@
           "name_localizations": null,
           "required": false,
           "type": 4
+         },
+         {
+          "autocomplete": false,
+          "channel_types": null,
+          "choices": [],
+          "description": "Only show this to you",
+          "description_localizations": null,
+          "max_length": null,
+          "max_value": null,
+          "min_length": null,
+          "min_value": null,
+          "name": "hidden",
+          "name_localizations": null,
+          "required": false,
+          "type": 5
          }
         ],
         "type": 1
@@ -33277,6 +33296,21 @@
           "name_localizations": null,
           "required": false,
           "type": 4
+         },
+         {
+          "autocomplete": false,
+          "channel_types": null,
+          "choices": [],
+          "description": "Only show this to you",
+          "description_localizations": null,
+          "max_length": null,
+          "max_value": null,
+          "min_length": null,
+          "min_value": null,
+          "name": "hidden",
+          "name_localizations": null,
+          "required": false,
+          "type": 5
          }
         ],
         "type": 1

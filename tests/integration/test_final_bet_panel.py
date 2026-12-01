@@ -53,8 +53,9 @@ class TestFinalBetPanel(FinalUICase):
         panel.custom_id = f"betback|{self.market.id}|9"
         await self.cog.bet_back.callback.func(self.cog, panel)
         embed = panel.edit_origin.await_args.kwargs["embed"]
-        self.assertIn(f"500 {TOKEN_EMOJI} · ×3.00", embed.description)
-        self.assertIn(f"1,000 {TOKEN_EMOJI} · ×1.50", embed.description)
+        # Pool shares are whole percents that add up to 100.
+        self.assertIn(f"500 {TOKEN_EMOJI} (33%)", embed.description)
+        self.assertIn(f"1,000 {TOKEN_EMOJI} (67%)", embed.description)
         self.assertTrue(embed.description.splitlines()[-1].endswith(f" · 500 {TOKEN_EMOJI}"))
         self.assertEqual([(field.name, field.value) for field in embed.fields][:2],
                          [("**Estimated Profit**", f"1,000 {TOKEN_EMOJI}"), ("**Available Tokens**", f"4,500 {TOKEN_EMOJI}")])

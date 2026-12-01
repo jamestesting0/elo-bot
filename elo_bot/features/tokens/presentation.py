@@ -22,13 +22,29 @@ def market_summary(final: EloFinal, market: FinalBettingMarket, members: dict[st
             f"{sum(market.pools.values()):,} {TOKEN_EMOJI}")
 
 
+def pool_shares(market: FinalBettingMarket) -> dict[str, int]:
+    """Each player's share of the pool in whole percent, adding up to exactly 100; empty before any bet.
+
+    Shares are rounded down and the leftover points go to the largest remainders, so 1:2 reads 33% and 67%.
+    """
+    pools = [market.pools.get(user, 0) for user in market.contestants]
+    total = sum(pools)
+    if not total:
+        return {}
+    shares = [pool * 100 // total for pool in pools]
+    by_remainder = sorted(range(len(pools)), key=lambda index: -(pools[index] * 100 % total))
+    for index in by_remainder[:100 - sum(shares)]:
+        shares[index] += 1
+    return dict(zip(market.contestants, shares, strict=True))
+
+
 def market_pool_lines(market: FinalBettingMarket, names: dict[str, str]) -> str:
-    total = sum(market.pools.values())
+    shares = pool_shares(market)
     lines = []
     for user in market.contestants:
-        pool = market.pools.get(user, 0)
-        multiplier = f"×{total / pool:.2f}" if pool else "×—"
-        lines.append(f"{names[user]} · {pool:,} {TOKEN_EMOJI} · {multiplier}")
+        # Written like the bets view's `· 2,500 🎟 (15%)`; there is no share before the first bet.
+        share = f" ({shares[user]}%)" if shares else ""
+        lines.append(f"{names[user]} · {market.pools.get(user, 0):,} {TOKEN_EMOJI}{share}")
     return "\n".join(lines)
 
 

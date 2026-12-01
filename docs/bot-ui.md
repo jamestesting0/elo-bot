@@ -109,7 +109,9 @@ embed.set_footer(text=FOOTER_TEXT, icon_url=footer_image())
   prompts use `self.bot.mention_command("player register", scope)` for a clickable mention; either is
   acceptable, never a bare slash command.
 - **Numbers:** inline code for values in rows and stat lists, thousands separators for counts and tokens
-  (`f"{amount:,}"`), Elo without a separator (`1335 Elo`), two decimals for averages and percentages (`f"{rate:.2f}%"`), an arrow from a count to
+  (`f"{amount:,}"`), Elo without a separator (`1335 Elo`), two decimals for averages and percentages (`f"{rate:.2f}%"`;
+  a betting pool's share is the exception: a whole percent in brackets from `pool_shares`, so both players add up
+  to 100%, e.g. `2,500 🎟 (15%)`), an arrow from a count to
   its derived rate (`` `12` → `66.67%` ``), the token icon after amounts (`1,250 {TOKEN_EMOJI}`), and
   `ORDINAL_REPRESENTATIONS` for "1st base" style positions.
 - **Times:** Discord timestamps, never formatted dates. `RelativeTime` for ages, countdowns, expiry and
@@ -258,7 +260,8 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
 - Prediction leaderboards rank by accuracy, then by correct picks. Rows use rank or medal, name,
   `correct/eligible` and an arrow to the percentage,
   for example `` 🥇 **@Dominik** `0/1` → `0.00%` ``. Do not repeat Correct Predictions and Accuracy on every row.
-- A bet chooser shows the current bet and Available Tokens; Debt appears only when present and explains the
+- A bet chooser lists each player's pool with its share, `SenFGr · 26,501 🎟 (57%)` (no share before the first
+  bet), then the current bet and Available Tokens; Debt appears only when present and explains the
   restriction. Review shows player, stake and Estimated Profit, plus Debt when present. Omit gross return and
   repeated wallet statistics. Cancellation review shows the proposed refund, not a completed refund.
 - Current match results show the necessary scores, totals and outcome without Official result or Revision
@@ -362,11 +365,12 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   as each post becomes available.
   Betting rows show the match, market status and pool total. A paid market marks the winner ▲ and the loser ▼
   (`WIN_EMOJI`, `LOSS_EMOJI`), like the bracket.
-- `/final betting view match:` (anyone, private) shows who bet on a match once its betting closes; an open market
-  answers `Bets are shown once betting closes.` The card repeats the board's match line, then one player's bets:
-  `**Name** · 12 bets · 10,000 🎟 (59%)` and ranked rows `1. **Alice** — 3,000 🎟`, largest stake first, 15 per
-  page. A paid market adds each winner's profit (`→ +4,059 🎟`). A 👥 select switches player; the standard pager
-  (`◀️️`, `1/2` jump, `▶️`) follows it, and only the viewer can use them.
+- `/final betting view match:` (anyone; public unless `hidden:True`, like the other view commands) shows who bet
+  on a match once its betting closes; an open market answers `Bets are shown once betting closes.` The card,
+  titled **QF3 · Bets on Name**, repeats the board's match line, then `12 bets · 10,000 🎟 (59%)` and ranked rows
+  `1. **Alice** — 3,000 🎟`, largest stake first, 15 per page. A paid market adds each winner's profit
+  (`→ +4,059 🎟`). A 👥 select switches player; the standard pager (`◀️️`, `1/2` jump, `▶️`) follows it, and only
+  the person who ran the command can use them.
 - During setup, the manager dashboard shows **Add** and **Invite** while seats are open.
   Each opens a modal with one user select capped at the open seats; every picked player is checked on their own
   and the outcome goes above the refreshed dashboard (`✅ Invited A, B`, then one `❌ Name: reason` line each).

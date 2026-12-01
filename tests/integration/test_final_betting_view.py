@@ -26,9 +26,9 @@ class TestFinalBettingView(FinalUICase):
         await apply_bet(BetAction(market_id=self.market.id, user_id=user, contestant=contestant, amount=amount,
                                   expected_version=0, action_key=f"view:{user}"))
 
-    async def view(self, user: int = 9):
+    async def view(self, user: int = 9, **options):
         ctx = self.context(user, manager=False)
-        await self.cog.final_betting_view.callback.func(self.cog, ctx, match="QF1")
+        await self.cog.final_betting_view.callback.func(self.cog, ctx, match="QF1", **options)
         return ctx
 
     async def press(self, panel, custom_id: str, *, user: int = 9, values=None):
@@ -51,12 +51,14 @@ class TestFinalBettingView(FinalUICase):
         self.assertEqual(hidden.send.await_args.args[0], f"{ERROR_EMOJI} Bets are shown once betting closes.")
 
         await close_market(self.market.id)
+        # Public by default, like the other view commands; hidden keeps it private.
+        self.assertTrue((await self.view(hidden=True)).send.await_args.kwargs["ephemeral"])
         panel = (await self.view()).send.await_args
-        self.assertTrue(panel.kwargs["ephemeral"])
+        self.assertFalse(panel.kwargs["ephemeral"])
         self.assertEqual(panel.kwargs["embed"].title, "**QF1 · Bets on Player 1**")
         lines = self.lines(panel)
         self.assertTrue(lines[0].endswith(f"· Closed · 6,000 {TOKEN_EMOJI}"))
-        self.assertEqual(lines[2], f"**Player 1** · 2 bets · 4,000 {TOKEN_EMOJI} (67%)")
+        self.assertEqual(lines[2], f"2 bets · 4,000 {TOKEN_EMOJI} (67%)")
         # Largest stake first.
         self.assertIn(bettor("102"), lines[4])
         self.assertTrue(lines[4].startswith("1. ") and lines[4].endswith(f"— 3,000 {TOKEN_EMOJI}"))
@@ -70,7 +72,7 @@ class TestFinalBettingView(FinalUICase):
         other = await self.press(panel, select.components[0].custom_id, values=["1"])
         right = other.edit_origin.await_args
         self.assertEqual(right.kwargs["embed"].title, "**QF1 · Bets on Player 8**")
-        self.assertEqual(self.lines(right)[2], f"**Player 8** · 1 bet · 2,000 {TOKEN_EMOJI} (33%)")
+        self.assertEqual(self.lines(right)[2], f"1 bet · 2,000 {TOKEN_EMOJI} (33%)")
 
         stranger = await self.press(panel, select.components[0].custom_id, user=5, values=["1"])
         self.assertIn("another user's components", stranger.send.await_args.args[0])

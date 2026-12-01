@@ -10,7 +10,7 @@ from elo_bot.discord.embeds import footer_image
 from elo_bot.discord.mentions import fetch_members, mention_user
 from elo_bot.discord.pagination import build_page_button
 from elo_bot.features.finals.embeds import final_embed
-from elo_bot.features.tokens.presentation import market_summary
+from elo_bot.features.tokens.presentation import market_summary, pool_shares
 
 PAGE_SIZE = 15
 
@@ -51,12 +51,12 @@ async def bets_view(final: EloFinal, market: FinalBettingMarket, owner: str, sid
     names = {user: final.player_nicknames.get(user) or getattr(members.get(user), "display_name", None) or user
              for user in market.contestants}
     profits = winner_profits(market)
-    total = sum(market.pools.values())
     pool = market.pools.get(contestant, 0)
-    share = f" ({round(pool * 100 / total)}%)" if total else ""
+    shares = pool_shares(market)
+    share = f" ({shares[contestant]}%)" if shares else ""
     lines = [market_summary(final, market, members), "",
-             f"**{names[contestant]}** · {len(rows)} {'bet' if len(rows) == 1 else 'bets'} · "
-             f"{pool:,} {TOKEN_EMOJI}{share}", ""]
+             # The title already names the player these bets are on.
+             f"{len(rows)} {'bet' if len(rows) == 1 else 'bets'} · {pool:,} {TOKEN_EMOJI}{share}", ""]
     for rank, bet in enumerate(shown, start=(page - 1) * PAGE_SIZE + 1):
         profit = profits.get(bet.wallet_id)
         payout = f" → +{profit:,} {TOKEN_EMOJI}" if profit is not None else ""

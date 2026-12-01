@@ -366,7 +366,8 @@ class MatchResultStoreCommands:
                     "Stored result message %s remains pending recovery for match %s", old_message_id, match.token,
                 )
         if release_clan:
-            await free_clan(match.host_clans[player], expected_thread=str(match.thread))
+            # A played Final side keeps its clan Locked for recording replays until a manager frees it.
+            await free_clan(match.host_clans[player], expected_thread=str(match.thread), locked=is_final_match(match))
         await remove_helper_task(match.thread, match.participants[player].user_id)
         await autoqueue_completed_match_participants(self.bot, match.token, (match.participants[player].user_id,))
 

@@ -346,7 +346,9 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   its selection date, the season is extended and all dates move to the next boundary.
 - On the Clan Availability dashboard, Elo Managers select a clan to lock or free it: an available clan becomes
   **Locked**: no match can claim it and no bases are stored there. A locked or occupied clan becomes available;
-  a clan held by a Helper replay is freed when the replay ends.
+  a clan held by a Helper replay is freed when the replay ends. A played Elo Final match does not free its host
+  clan: once a side's scores are stored or the result is saved, the clan becomes **Locked**, reserved for recording
+  replays, until a manager frees it here. Normal matches, aborts, auto-wins and deleted threads free it as before.
 - `/embed sticky:True` keeps Elo Information or Elo Final at the bottom of the channel like `/sticky`. The bot
   reposts it itself so its buttons keep working; the live dashboards cannot be sticky.
   A repost saves the replacement before removing the previous copy. Deleting the current sticky unsticks it.

@@ -32,7 +32,7 @@ class Status:
     async def _recover(self, edition, *, restore_posts=False):
         async def release(source):
             await clear_match_base_stores(source, reset_stored_flags=True, bot=self.bot, reason="finished")
-            await free_match_clans(source)
+            await free_match_clans(source, locked=True)
         async def deleted(source):
             await clear_match_base_stores(source, reset_stored_flags=True, bot=self.bot, reason="thread_deleted")
             await free_match_clans(source)

@@ -707,9 +707,25 @@ class TestMatchResultAutomation(unittest.IsolatedAsyncioTestCase):
         clear_store.assert_not_awaited()
         self.assertEqual(fresh.participants[0].base_store, stored)
         self.assertTrue(fresh.participants[0].opponent_bases_stored)
-        free_clan.assert_awaited_once_with("#ONE", expected_thread="321")
+        free_clan.assert_awaited_once_with("#ONE", expected_thread="321", locked=False)
         remove_task.assert_awaited_once_with("321", "111")
         finalize.assert_awaited_once_with("TOKEN")
+
+    async def test_a_stored_final_side_keeps_its_clan_locked_for_replays(self) -> None:
+        for final, locked in ((True, True), (False, False)):
+            with self.subTest(final=final):
+                match = self._match(results=[COMPLETE.copy(), [None, None, None]])
+                match.old_msgs = [None, None]
+                if final:
+                    match.format = "elo_final_seven"
+                with (
+                    patch_sites(('elo_bot.extensions.match.result_store.free_clan', 'elo_bot.extensions.match.dashboards.free_clan', 'elo_bot.features.matches.resources.free_clan'), new_callable=AsyncMock) as free_clan,
+                    patch("elo_bot.extensions.match.result_store.remove_helper_task", new_callable=AsyncMock),
+                    patch("elo_bot.extensions.match.result_store.autoqueue_completed_match_participants",
+                          new_callable=AsyncMock),
+                ):
+                    await self.cog._finish_stored_result_side(match, 0)
+                free_clan.assert_awaited_once_with(match.host_clans[0], expected_thread="321", locked=locked)
 
     async def test_http_autostore_merges_trusted_score_and_finalizes_without_confirmation(self) -> None:
         from tests._helper_score_fixture import HelperScoreState

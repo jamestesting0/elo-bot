@@ -319,6 +319,7 @@ async def _release_resource_clan_locked(
         clan_tag: str,
         expected_thread: str | None,
         expected_availability: str | None,
+        released: str = "Available",
 ) -> bool:
     clan = await Clan.find_one({"tag": clan_tag})
     if not clan:
@@ -330,7 +331,7 @@ async def _release_resource_clan_locked(
     if clan.availability_str.endswith(REPLAY_CLAN_SUFFIX):
         return False
     write = await Clan.get_pymongo_collection().update_one(
-        {"tag": clan_tag, "availability_str": clan.availability_str}, {"$set": {"availability_str": "Available"}},
+        {"tag": clan_tag, "availability_str": clan.availability_str}, {"$set": {"availability_str": released}},
     )
     return write.matched_count == 1
 
@@ -340,19 +341,22 @@ async def free_clan(
         *,
         expected_thread: str | None = None,
         expected_availability: str | None = None,
+        locked: bool = False,
 ) -> bool:
+    """Release the clan; ``locked`` hands it over Locked instead of Available, until a manager frees it."""
     if not clan_tag:
         return False
 
+    released = LOCKED_CLAN if locked else "Available"
     reservation = current_resource_clan_reservation(clan_tag)
     if reservation:
         try:
-            return await _release_resource_clan_locked(clan_tag, expected_thread, expected_availability)
+            return await _release_resource_clan_locked(clan_tag, expected_thread, expected_availability, released)
         finally:
             reservation.release()
     lock = RESOURCE_CLAN_LOCKS.setdefault(clan_tag, asyncio.Lock())
     async with lock:
-        return await _release_resource_clan_locked(clan_tag, expected_thread, expected_availability)
+        return await _release_resource_clan_locked(clan_tag, expected_thread, expected_availability, released)
 
 
 async def lock_clan(reservation: ResourceClanReservation) -> bool:
@@ -378,13 +382,14 @@ async def has_unresolved_thread_job(thread_id: str, clan_tag: str) -> bool:
     ) is not None
 
 
-async def free_match_clans(match: Match) -> None:
+async def free_match_clans(match: Match, *, locked: bool = False) -> None:
+    """Release the match's host clans; a played Final passes ``locked`` so its clans stay reserved for replays."""
     clan_tags = match.host_clans if match.is_war else match.host_clans[:1]
     for clan_tag in dict.fromkeys(clan_tags):
         if clan_tag and (
             not is_final_match(match) or not await has_unresolved_thread_job(str(match.thread), clan_tag)
         ):
-            await free_clan(clan_tag, expected_thread=str(match.thread))
+            await free_clan(clan_tag, expected_thread=str(match.thread), locked=locked)
 
 
 @create_async_task

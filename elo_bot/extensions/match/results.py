@@ -245,7 +245,8 @@ class MatchResultCommands:
                 ))
                 async def release_final(source):
                     await clear_match_base_stores(source, reset_stored_flags=True, bot=self.bot, reason="finished")
-                    await free_match_clans(source)
+                    # A played Final keeps its clan Locked, reserved for recording replays, until a manager frees it.
+                    await free_match_clans(source, locked=True)
             except (FinalError, ValidationError) as error:
                 await send_interaction_message(f"{ERROR_EMOJI} " + (str(error) if isinstance(error, FinalError)
                     else "Both players need seven valid stars.destruction results."))

@@ -102,8 +102,8 @@ class TestMatchClanRelease(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             free_clan.await_args_list,
             [
-                call("#FIRST", expected_thread="321"),
-                call("#SECOND", expected_thread="321"),
+                call("#FIRST", expected_thread="321", locked=False),
+                call("#SECOND", expected_thread="321", locked=False),
             ],
         )
 

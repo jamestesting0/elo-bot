@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import interactions as ipy
 
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
-from elo_bot.db import Clan
+from elo_bot.db import Clan, Match
 from elo_bot.features.base_store.repository import sync_base_store_slots
 from elo_bot.extensions.embed import EmbedCommands
 from elo_bot.features.matches import resources
@@ -66,3 +66,21 @@ class TestClanAvailabilitySelect(FinalScenarioCase):
         self.assertEqual(await self.select("#ECHO"),
                          f"{ERROR_EMOJI} A Helper replay is using this clan. It is freed when the replay ends.")
         self.assertEqual(await self.availability("#ECHO"), held)
+
+    async def test_a_finished_final_keeps_its_clan_locked_and_a_normal_match_frees_it(self):
+        # A played Final's clan stays reserved for recording replays until a manager frees it.
+        thread = "<#777> <@1> vs <@2> <t:1:R>"
+        await Clan(name="Foxtrot", tag="#FOX", availability_str=thread).insert()
+        await Clan(name="Golf", tag="#GOLF", availability_str=thread).insert()
+
+        final = Match.model_construct(thread="777", is_war=False, host_clans=["#FOX", None],
+                                      format="elo_final_seven")
+        normal = Match.model_construct(thread="777", is_war=False, host_clans=["#GOLF", None])
+        with patch("elo_bot.features.matches.resources.has_unresolved_thread_job", new=AsyncMock(return_value=False)):
+            await resources.free_match_clans(final, locked=True)
+        await resources.free_match_clans(normal)
+
+        self.assertEqual(await self.availability("#FOX"), "Locked")
+        self.assertEqual(await self.availability("#GOLF"), "Available")
+        # Selecting it on the dashboard frees it as usual.
+        self.assertEqual(await self.select("#FOX"), f"{SUCCESS_EMOJI} **Foxtrot** is available.")

@@ -6,7 +6,7 @@ import interactions as ipy
 from elo_bot.config.emojis import IMPORTANT_EMOJI, REFRESH_EMOJI, TOKEN_EMOJI
 from elo_bot.config.presentation import FOOTER_TEXT
 from elo_bot.discord.embeds import footer_image
-from elo_bot.core.finals import FINAL_PICK_COUNT, FINAL_SEATS, NODE_IDS, ROUND_NODES
+from elo_bot.core.finals import FINAL_PICK_COUNT, FINAL_SEATS, NODE_IDS, ROUND_NODES, round_of
 from elo_bot.db import EloFinal
 from elo_bot.db.final_invitation_models import FinalInvitation
 from elo_bot.db.token_models import FinalBettingMarket
@@ -34,33 +34,49 @@ class DashboardState:
     activity: PairingActivity = NO_ACTIVITY
 
 
-def next_round(state: DashboardState) -> str | None:
-    """Select the earliest playable round with unfinished thread or betting work."""
+@dataclass(frozen=True, slots=True)
+class StartWork:
+    """What starting matches would do now: pairings that need a thread or betting, and rounds whose board is pending."""
+    pairings: tuple[str, ...] = ()
+    boards: tuple[str, ...] = ()
+
+    def __bool__(self) -> bool:
+        return bool(self.pairings or self.boards)
+
+    def rounds(self) -> list[str]:
+        return [name for name in ROUND_NODES
+                if name in self.boards or any(round_of(node_id) == name for node_id in self.pairings)]
+
+    def label(self, final: EloFinal) -> str:
+        """``Semifinals`` when every pairing of the round starts together, otherwise the pairings, e.g. ``SF1``."""
+        parts = []
+        for name in self.rounds():
+            ids = [node_id for node_id in self.pairings if round_of(node_id) == name]
+            playable = [key for key in ROUND_NODES[name] if key in final.nodes and not final.nodes[key].bye]
+            parts += [name] if not ids or ids == playable else ids
+        return " & ".join(parts)
+
+
+def start_work(state: DashboardState) -> StartWork:
+    """Pairings ready to start once their own players are known, without waiting for the rest of their round."""
     final = state.final
     if not final.active or final.repair_pending or final.state in {"CANCELLING", "CANCELLED"}:
-        return None
-    previous = ()
-    for name, ids in ROUND_NODES.items():
-        nodes = [final.nodes[key] for key in ids if key in final.nodes]
-        if not nodes or all(node.winner for node in nodes):
-            previous = ids
+        return StartWork()
+    pairings = []
+    for key in NODE_IDS:
+        node = final.nodes.get(key)
+        if node is None or node.bye or node.winner or node.result_id or not all(node.contestants):
             continue
-        if previous and any(not final.nodes[key].winner for key in previous):
-            return None
-        for node in nodes:
-            if node.bye or node.winner or node.result_id or not all(node.contestants):
-                continue
-            if not node.thread_id:
-                return name
-            market = next((market for market in state.markets if market.node_id == node.id
-                           and market.contestant_revision == node.contestant_revision), None)
-            if market is None:
-                if node.first_actual_started_at is None:
-                    return name
-        if round_post_pending(final, name, state.markets):
-            return name
-        return None
-    return None
+        if any(not final.nodes[feeder].winner for feeder in node.feeders):
+            continue
+        market = next((market for market in state.markets if market.node_id == node.id
+                       and market.contestant_revision == node.contestant_revision), None)
+        if not node.thread_id or (market is None and node.first_actual_started_at is None):
+            pairings.append(key)
+    boards = [name for name, ids in ROUND_NODES.items()
+              if any(final.nodes[key].thread_id for key in ids if key in final.nodes)
+              and round_post_pending(final, name, state.markets)]
+    return StartWork(tuple(pairings), tuple(boards))
 
 
 def attention(state: DashboardState) -> list[str]:
@@ -107,9 +123,8 @@ def available_actions(state: DashboardState) -> list[tuple[str, str]]:
     elif (not final.predictions_ever_opened and not final.first_actual_started_at
           and not any(node.result_id for node in final.nodes.values() if not node.bye)):
         actions.append(("open", "Open Predictions"))
-    round_name = next_round(state)
-    if round_name:
-        actions.append(("round", f"Start {round_name}"))
+    if work := start_work(state):
+        actions.append(("round", f"Start {work.label(final)}"))
     if final.champion and not recovery_pending(state) and all(
             market.state in {"PAID", "REFUNDED"} and not market.escrow for market in state.markets):
         actions.append(("end", "End Final"))

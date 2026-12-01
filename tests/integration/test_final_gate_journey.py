@@ -184,14 +184,30 @@ class TestFinalGateJourney(FinalUICase):
             self.assertIsNone((await final_for_view()).nodes["QF1"].result_id)
             await self.record_result("QF1")
             self.assertEqual((await FinalBettingMarket.get(market.id)).state, "PAID")
-            for node in ("QF2", "QF3", "QF4"):
+            await self.record_result("QF2")
+            print("GATE_JOURNEY refused tie/results: QF1 and QF2 decided, QF1 payout committed")
+
+            async def start(expected: str) -> None:
+                started = self.context()
+                await self.cog.final_round_start.callback.func(self.cog, started)
+                self.assertTrue(started.send.await_args.args[0].startswith(f"{SUCCESS_EMOJI} {expected} started."))
+
+            # SF1's players are known while QF3 and QF4 are still played, so it starts on its own. Its betting
+            # board opens, but the bracket waits for the whole round before it is posted again.
+            bracket = (await final_for_view()).bracket_message_id
+            await start("SF1")
+            early = await final_for_view()
+            self.assertTrue(early.nodes["SF1"].thread_id)
+            self.assertIsNone(early.nodes["SF2"].thread_id)
+            self.assertEqual((early.bracket_message_id, early.bracket_reposted_round), (bracket, None))
+            first_board = self.posts[early.betting_posts["Semifinals"].message_id]
+            for node in ("QF3", "QF4"):
                 await self.record_result(node)
-            print("GATE_JOURNEY refused tie/results: Quarterfinals decided, QF1 payout committed")
-            for round_name, nodes in (("Semifinals", ("SF1", "SF2")), ("Final", ("F1",))):
+            for round_name, label, nodes in (("Semifinals", "SF2", ("SF1", "SF2")), ("Final", "Final", ("F1",))):
                 before = await final_for_view()
                 old_bracket = self.posts[before.bracket_message_id]
-                await self.cog.final_round_start.callback.func(self.cog, self.context())
-                # Match posts push the bracket up: a later round posts it again, then its betting board below it.
+                await start(label)
+                # The round's last match started: the bracket is posted again, then its betting board below it.
                 current = await final_for_view()
                 self.assertEqual(current.bracket_reposted_round, round_name)
                 self.assertNotEqual(current.bracket_message_id, before.bracket_message_id)
@@ -199,6 +215,8 @@ class TestFinalGateJourney(FinalUICase):
                 self.posts[current.bracket_message_id].pin.assert_awaited_once()
                 self.assertLess(int(current.bracket_message_id),
                                 int(current.betting_posts[round_name].message_id))
+                if round_name == "Semifinals":
+                    first_board.delete.assert_awaited_once()
                 for node in nodes:
                     await self.record_result(node)
             self.assertEqual((await final_for_view()).champion, "1")

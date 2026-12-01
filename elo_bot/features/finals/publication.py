@@ -77,19 +77,20 @@ async def _forget_bracket_post(final: EloFinal, **also: str | None) -> bool:
     return bool(forgotten.matched_count)
 
 
-async def repost_bracket(bot: ipy.Client, final: EloFinal, round_name: str) -> str | None:
+async def repost_bracket(bot: ipy.Client, final: EloFinal, round_name: str) -> tuple[bool, str | None]:
     """Post the bracket again at the bottom of the Final channel when a later round starts, then delete the old post.
 
     Match announcements push the bracket up the channel. Each round reposts it once: the round is claimed in the same
     write that releases the old post, so a retried or concurrent round start does not post it again. If nothing was
     posted, the old post stays the bracket and the error is raised. Once the new post exists, the old one is deleted
-    even if a later step failed. A note is returned if only the old post could not be deleted.
+    even if a later step failed. Returns whether this call posted it, and a note if only the old post could not be
+    deleted.
     """
     lock = PUBLICATION_LOCKS.setdefault(str(final.id), anyio.Lock())
     async with lock:
         final = await reload_final(final)
         if final.bracket_reposted_round == round_name or not final.bracket_message_id or not final.active:
-            return None
+            return False, None
         old_id, old_nonce, previous_round = final.bracket_message_id, final.bracket_send_nonce, final.bracket_reposted_round
         if not await _forget_bracket_post(final, bracket_reposted_round=round_name):
             raise FinalError("The bracket changed while it was being posted again. Start the round again.")
@@ -115,8 +116,8 @@ async def repost_bracket(bot: ipy.Client, final: EloFinal, round_name: str) -> s
     if message is None:
         # The Final was cancelled meanwhile, so no new post was made.
         await keep_old_post()
-        return None
-    return await _delete_bracket_post(bot, final, old_id)
+        return False, None
+    return True, await _delete_bracket_post(bot, final, old_id)
 
 
 async def _delete_bracket_post(bot: ipy.Client, final: EloFinal, message_id: str) -> str | None:

@@ -10,7 +10,7 @@ from elo_bot.db.token_models import FinalBettingMarket
 from elo_bot.features.finals.bracket import advance_nodes, automatic_pairs, build_bracket
 from elo_bot.features.finals.bracket_editor import editor_view, swapped_pairs
 from elo_bot.features.finals.dashboard import (
-    DashboardState, available_actions, dashboard_controls, dashboard_embed, next_round,
+    DashboardState, available_actions, dashboard_controls, dashboard_embed, start_work,
 )
 from elo_bot.features.tokens.round_betting import _signature
 
@@ -37,33 +37,48 @@ class TestFinalDashboard(unittest.TestCase):
         self.assertEqual(player.fields[0].value, "Not opened · 42 submitted")
         self.assertEqual(available_actions(state), [("bracket", "Create Bracket")])
 
-    def test_round_actions_stop_at_unresolved_predecessors_and_offer_recovery_first(self):
+    def test_start_offers_each_pairing_once_its_players_are_known_and_offers_recovery_first(self):
         final = self.edition()
         final.nodes = build_bracket(final, automatic_pairs(final))
         final.state = "BRACKET_READY"
-        self.assertEqual(next_round(DashboardState(final)), "Quarterfinals")
-        self.assertEqual([action for action, _ in available_actions(DashboardState(final))], ["open", "round"])
+        work = start_work(DashboardState(final))
+        self.assertEqual((work.pairings, work.label(final)), (("QF1", "QF2", "QF3", "QF4"), "Quarterfinals"))
+        self.assertEqual(available_actions(DashboardState(final)),
+                         [("open", "Open Predictions"), ("round", "Start Quarterfinals")])
         final.prediction_state = "OPEN"
         self.assertEqual(available_actions(DashboardState(final))[0], ("close", "Close Predictions"))
         for key in ("QF1", "QF2", "QF3", "QF4"):
             final.nodes[key].thread_id = str(100 + int(key[-1]))
-        self.assertEqual(next_round(DashboardState(final)), "Quarterfinals")
-        markets = [FinalBettingMarket.model_construct(id=f"market-{key}", node_id=key,
-            contestant_revision=final.nodes[key].contestant_revision, announcement_id=str(index),
-            contestants=list(final.nodes[key].contestants))
-            for index, key in enumerate(("QF1", "QF2", "QF3", "QF4"))]
-        for market in markets:
-            market.announcement_signature = "round:123"
+        # Threads exist but betting has not opened yet, so the quarterfinals can still be resumed.
+        self.assertEqual(start_work(DashboardState(final)).pairings, ("QF1", "QF2", "QF3", "QF4"))
+
+        def market(key):
+            return FinalBettingMarket.model_construct(
+                id=f"market-{key}", node_id=key, contestant_revision=final.nodes[key].contestant_revision,
+                announcement_signature="round:123", contestants=list(final.nodes[key].contestants))
+
+        markets = [market(key) for key in ("QF1", "QF2", "QF3", "QF4")]
         final.betting_posts["Quarterfinals"] = FinalBettingPost(message_id="123",
             signature=_signature(final, "Quarterfinals", markets))
         state = DashboardState(final, markets)
-        self.assertIsNone(next_round(state))
-        for key in ("QF1", "QF2", "QF3", "QF4"):
+        self.assertFalse(start_work(state))
+
+        # Two quarterfinals are decided: their semifinal can start while the others are still played.
+        for key in ("QF1", "QF2"):
             final.nodes[key].winner = final.nodes[key].contestants[0]
         advance_nodes(final.nodes)
-        self.assertEqual(next_round(state), "Semifinals")
+        self.assertEqual((start_work(state).pairings, start_work(state).label(final)), (("SF1",), "SF1"))
+        self.assertIn(("round", "Start SF1"), available_actions(state))
+        for key in ("QF3", "QF4"):
+            final.nodes[key].winner = final.nodes[key].contestants[0]
+        advance_nodes(final.nodes)
+        self.assertEqual(start_work(state).label(final), "Semifinals")
+        final.nodes["SF1"].thread_id = "201"
+        markets.append(market("SF1"))
+        self.assertEqual(start_work(DashboardState(final, markets)).pairings, ("SF2",))
+
         final.repair_pending = True
-        self.assertIsNone(next_round(state))
+        self.assertFalse(start_work(state))
         self.assertEqual(available_actions(DashboardState(final))[0], ("recover", "Retry Now"))
 
     def test_manager_dashboard_links_threads_without_leaking_them(self):
@@ -75,8 +90,10 @@ class TestFinalDashboard(unittest.TestCase):
         final.lineup_message_id, final.bracket_message_id = "10", "11"
         final.betting_posts = {"Quarterfinals": FinalBettingPost(message_id="12", channel_id=457),
                                "Semifinals": FinalBettingPost(attempted=True)}
-        market = FinalBettingMarket.model_construct(id="market", node_id="QF2", state="OPEN", pools={"3": 1000})
-        paid = FinalBettingMarket.model_construct(id="paid", node_id="QF1", state="PAID", desired_winner="0")
+        market = FinalBettingMarket.model_construct(id="market", node_id="QF2", state="OPEN", pools={"3": 1000},
+                                                    contestant_revision=0)
+        paid = FinalBettingMarket.model_construct(id="paid", node_id="QF1", state="PAID", desired_winner="0",
+                                                  contestant_revision=0)
         state = DashboardState(final, [market, paid], 42)
         manager = dashboard_embed(state, {}, manager=True)
         player = dashboard_embed(state, {}, manager=False)

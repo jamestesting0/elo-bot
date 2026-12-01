@@ -424,14 +424,19 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
 - `/final bracket create` opens one seeded draft owned by the manager after lineup confirmation. The select swaps exactly two
   slots. Reset restores Elo seeding; Confirm publishes and pins the saved bracket; Cancel discards the
   draft. Confirm uses `SUCCESS` and `TICK_EMOJI`; Cancel uses `DANGER` and `CROSS_EMOJI`.
-- Starting a round lists each thread or its error, opens the round's betting markets and offers Close
-  Predictions while predictions remain open. The dashboard and slash commands use the same actions. Match posts
-  push the bracket up the Final channel, so starting the semifinals or the Final posts the bracket again (pinned;
-  the old post is deleted) and then the round's betting board below it, once per round. Earlier match posts that
-  replied to the old bracket then show Discord's "Original message was deleted". If the new bracket post fails, the
-  old one stays the bracket, the round start reports it and the betting board is still posted so betting opens;
-  starting the round again posts the bracket (below that board). If the new post went out but pinning or a check
-  failed, the old post is still deleted and `/final recover` finishes the new one.
+- A pairing starts as soon as its own players are known: once QF1 and QF2 are decided, SF1 can start while QF3
+  and QF4 are still played. The dashboard's start button names what it starts, `Start Quarterfinals` or
+  `Start Semifinals` when a whole round starts together, otherwise the pairings (`Start SF1`), and `/final round
+  start` does the same. Starting lists each thread or its error, opens those pairings' betting markets and their
+  round's betting board, and offers Close Predictions while predictions remain open. Scheduling, accepting a start
+  and submitting a result likewise check only that pairing's own players (`require_pairing_ready`).
+- Match posts push the bracket up the Final channel, so once every match of the semifinals (or the Final) has
+  started, the bracket is posted again (pinned; the old post is deleted) and then the round's betting board below
+  it, once per round: an earlier board of a partly started round is posted anew and the old one deleted. Earlier
+  match posts that replied to the old bracket then show Discord's "Original message was deleted". If the new
+  bracket post fails, the old one stays the bracket, the start reports it and the betting board is still posted so
+  betting opens; starting again posts the bracket (below that board). If the new post went out but pinning or a
+  check failed, the old post is still deleted and `/final recover` finishes the new one.
 - Predictions live on the pinned bracket post: a Predictions field (`Open · 42 submitted`) and, while
   predictions are open, a Predict button that is removed when they close. The private wizard lists the
   page's pairings in the embed with one winner select each (seed Elo in the options), then Back and

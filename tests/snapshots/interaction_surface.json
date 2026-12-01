@@ -3909,7 +3909,7 @@
     888075522536505394,
     1033924790513311756
    ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Create or resume the round's match threads'>",
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Start every match whose players are known'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='start'>",
    "type": "SlashCommand"
   },
@@ -10500,7 +10500,7 @@
     888075522536505394,
     1033924790513311756
    ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Create or resume the round's match threads'>",
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Start every match whose players are known'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='start'>",
    "type": "SlashCommand"
   },
@@ -27967,7 +27967,7 @@
         "contexts": [
          0
         ],
-        "description": "Create or resume the round's match threads",
+        "description": "Start every match whose players are known",
         "description_localizations": null,
         "integration_types": [
          0
@@ -33667,7 +33667,7 @@
         "contexts": [
          0
         ],
-        "description": "Create or resume the round's match threads",
+        "description": "Start every match whose players are known",
         "description_localizations": null,
         "integration_types": [
          0

@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Sequence
 from contextlib import ExitStack, suppress
 from hashlib import sha256
@@ -178,7 +179,9 @@ async def _load_round_markets(final: EloFinal, round_name: str) -> list[FinalBet
         "node_id": {"$in": list(ROUND_NODES[round_name])}}).to_list()
 
 
-async def publish_betting_round(bot: ipy.Client, final: EloFinal, round_name: str, *, audit: bool = False) -> None:
+async def publish_betting_round(bot: ipy.Client, final: EloFinal, round_name: str, *, audit: bool = False,
+                                replace: bool = False) -> None:
+    """Create or update the round's betting board; ``replace`` posts a new board instead of editing the current one."""
     lock = PUBLICATION_LOCKS.setdefault(f"round-betting:{final.id}:{round_name}", anyio.Lock())
     async with lock:
         path = f"betting_posts.{round_name}"
@@ -208,7 +211,8 @@ async def publish_betting_round(bot: ipy.Client, final: EloFinal, round_name: st
                                if isinstance(row, ipy.ActionRow)
                                for control in row.components))
 
-            board = await locate_post(channel, PostReference(nonce, bot.user.id, post.message_id, post.attempted, matches_board))
+            board = None if replace else await locate_post(
+                channel, PostReference(nonce, bot.user.id, post.message_id, post.attempted, matches_board))
             if board is None and (not final.active or final.state in {"CANCELLING", "CANCELLED"}):
                 await collection.update_one({"_id": final.id}, {"$unset": {path: ""}})
                 return
@@ -244,6 +248,28 @@ async def publish_betting_round(bot: ipy.Client, final: EloFinal, round_name: st
             with suppress(PyMongoError):
                 await collection.update_one({"_id": final.id}, {"$set": {f"{path}.error": str(error)}})
             raise FinalError(f"{BETTING_LINKS[round_name]} update pending. Use `/final recover`.") from error
+
+
+async def repost_betting_round(bot: ipy.Client, final: EloFinal, round_name: str) -> str | None:
+    """Post the round's betting board again below a reposted bracket, then delete the old board.
+
+    The new board is posted first, so betting never loses its board; its nonce derives from the old board's id. A note
+    is returned if the old board could not be deleted.
+    """
+    post = (await reload_final(final)).betting_posts.get(round_name)
+    old_id = post.message_id if post is not None else None
+    await publish_betting_round(bot, final, round_name, audit=True, replace=old_id is not None)
+    if old_id is None:
+        return None
+    try:
+        channel = await bot.fetch_channel(post.channel_id or FINAL_CHANNEL)
+        old = await channel.fetch_message(int(old_id)) if channel else None
+        if old is not None:
+            await old.delete()
+    except ipy.errors.HTTPException:
+        logging.exception("Could not delete the previous %s betting board of Final %s", round_name, final.id)
+        return f"The {round_name} betting board was posted again, but the previous board could not be deleted."
+    return None
 
 
 async def _write_board(channel, board, final, round_name, markets, nonce) -> tuple[ipy.Message, bool]:

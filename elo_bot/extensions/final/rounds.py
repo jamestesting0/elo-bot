@@ -9,22 +9,22 @@ from elo_bot.discord.members import member_guild
 from elo_bot.discord.mentions import fetch_members
 from elo_bot.extensions.final.checks import final_action
 from elo_bot.extensions.final.groups import final, round_group
-from elo_bot.features.finals.bracket import require_round_ready
-from elo_bot.features.finals.dashboard import DashboardState, dashboard_controls, next_round
+from elo_bot.features.finals.bracket import round_started
+from elo_bot.features.finals.dashboard import DashboardState, dashboard_controls, start_work
 from elo_bot.features.finals.lifecycle import refresh_display_names, reload_final
 from elo_bot.features.finals.matches import bind_thread, prepare_match
 from elo_bot.features.finals.publication import repost_bracket
 from elo_bot.features.matches import lifecycle as lifecycle_module
 from elo_bot.features.matches.thread_messages import ThreadMessageBindingError
 from elo_bot.features.tokens.bets import open_market
-from elo_bot.features.tokens.round_betting import publish_betting_round
+from elo_bot.features.tokens.round_betting import publish_betting_round, repost_betting_round
 
 
 class Rounds:
     final = final
     round_group = round_group
 
-    @round_group.subcommand(sub_cmd_name="start", sub_cmd_description="Create or resume the round's match threads")
+    @round_group.subcommand(sub_cmd_name="start", sub_cmd_description="Start every match whose players are known")
     @ipy.check(ipy.has_any_role(*LVL1_ROLES))
     @final_action
     async def final_round_start(self, ctx: SlashContext):
@@ -62,41 +62,48 @@ class Rounds:
         return thread, betting, errors
 
     async def _start_round(self, edition, guild):
+        """Start every pairing whose players are known; a later round need not wait for the rest of its round."""
         # Thread names and the bracket use bracket names, so pick up display-name changes first.
         edition = await refresh_display_names(edition, await fetch_members(guild, edition.entrant_ids))
         state = await self._dashboard_state(edition)
-        round_name = next_round(state)
-        if round_name is None:
-            raise FinalError("No round is ready to start.")
-        nodes = require_round_ready(edition, round_name)
+        work = start_work(state)
+        if not work:
+            raise FinalError("No match is ready to start.")
+        label = work.label(edition)
         completed = []
         failed = False
         markets = []
-        for node_id in nodes:
-            node = edition.nodes[node_id]
-            if node.bye or node.winner is not None or node.result_id is not None:
-                continue
+        for node_id in work.pairings:
             thread, betting, errors = await self._provision_node(edition, state, node_id)
             if betting:
                 markets.append(node_id)
             completed.append(f"`{node_id}`" + (f" <#{thread}>" if thread else "")
                              + (f" {ERROR_EMOJI} " + " ".join(errors) if errors else ""))
             failed = failed or bool(errors)
-        if round_name != next(iter(ROUND_NODES)):
-            # Match posts push the bracket up the channel: post it again, followed by this round's betting board.
+        current = await reload_final(edition)
+        for round_name in work.rounds():
+            reposted = False
+            if round_name != next(iter(ROUND_NODES)) and round_started(current, round_name):
+                # Once all of a later round's matches have started, their posts have pushed the bracket up the
+                # channel: post it again, then the round's betting board below it.
+                try:
+                    reposted, note = await repost_bracket(self.bot, current, round_name)
+                    if note:
+                        completed.append(f"{IMPORTANT_EMOJI} {note}")
+                except FinalError as error:
+                    failed = True
+                    completed.append(f"{IMPORTANT_EMOJI} {error}")
             try:
-                if note := await repost_bracket(self.bot, edition, round_name):
-                    completed.append(f"{IMPORTANT_EMOJI} {note}")
+                if reposted:
+                    if note := await repost_betting_round(self.bot, current, round_name):
+                        completed.append(f"{IMPORTANT_EMOJI} {note}")
+                else:
+                    await publish_betting_round(self.bot, current, round_name)
             except FinalError as error:
                 failed = True
                 completed.append(f"{IMPORTANT_EMOJI} {error}")
-        try:
-            await publish_betting_round(self.bot, edition, round_name)
-        except FinalError as error:
-            failed = True
-            completed.append(f"{IMPORTANT_EMOJI} {error}")
-        status = (f"{IMPORTANT_EMOJI} {round_name} partly started." if failed else
-                  f"{SUCCESS_EMOJI} {round_name} started.")
+        status = (f"{IMPORTANT_EMOJI} {label} partly started." if failed else
+                  f"{SUCCESS_EMOJI} {label} started.")
         if markets:
             market_names = ", ".join(markets[:-1]) + " and " + markets[-1] if len(markets) > 1 else markets[0]
             status += f" Betting is open for {market_names}."

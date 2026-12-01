@@ -3,10 +3,10 @@ import time
 
 from beanie import PydanticObjectId
 
-from elo_bot.features.finals.bracket import require_round_ready
+from elo_bot.features.finals.bracket import require_pairing_ready
 from elo_bot.features.finals.persistence import transaction
 from elo_bot.features.finals.matches import require_current_match
-from elo_bot.core.finals import FinalError, round_of
+from elo_bot.core.finals import FinalError
 from elo_bot.db import EloFinal, Match
 from elo_bot.db import Clan
 from elo_bot.db.token_models import FinalBettingMarket
@@ -20,8 +20,7 @@ def require_startable(final: EloFinal, current: Match, source: Match, player: in
     if (node.contestants != [participant.user_id for participant in source.participants]
             or node.result_id is not None or final.state in {"CANCELLING", "CANCELLED", "COMPLETED"}):
         raise FinalError("This match belongs to an earlier pairing or an official result. Use `/final bracket view`.")
-    round_name = round_of(node.id)
-    require_round_ready(final, round_name)
+    require_pairing_ready(final, node.id)
     if final.prediction_state == "OPEN":
         raise FinalError("Predictions are still open. Ask a manager to close them before starting.")
     if isinstance(current.final_replay_run_id, PydanticObjectId):

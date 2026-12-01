@@ -1,6 +1,6 @@
 import unittest
 
-from elo_bot.features.finals.bracket import advance_nodes, automatic_pairs, build_bracket, require_round_ready
+from elo_bot.features.finals.bracket import advance_nodes, automatic_pairs, build_bracket, require_pairing_ready
 from elo_bot.core.finals import FinalError
 from elo_bot.db import EloFinal
 
@@ -42,11 +42,19 @@ class TestFinalBracket(unittest.TestCase):
         with self.assertRaises(FinalError):
             build_bracket(final, pairs)
 
-    def test_early_semifinal_pair_does_not_authorize_round_start(self):
-        final = self.edition(5)
+    def test_a_semifinal_is_ready_once_its_own_quarterfinals_are_decided(self):
+        final = self.edition(8)
         final.nodes = build_bracket(final, automatic_pairs(final))
+        final.active = True
         with self.assertRaises(FinalError):
-            require_round_ready(final, "Semifinals")
+            require_pairing_ready(final, "SF1")
+        for key in ("QF1", "QF2"):
+            final.nodes[key].winner = final.nodes[key].contestants[0]
+        advance_nodes(final.nodes)
+        # QF3 and QF4 are still being played; SF1 does not wait for them, but SF2 does.
+        self.assertIs(require_pairing_ready(final, "SF1"), final.nodes["SF1"])
+        with self.assertRaises(FinalError):
+            require_pairing_ready(final, "SF2")
 
     def test_changed_winner_invalidates_only_its_played_descendants(self):
         final = self.edition(8)

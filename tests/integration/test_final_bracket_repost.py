@@ -17,7 +17,7 @@ class TestFinalBracketRepost(FinalUICase):
         self.first = self.posts[self.final.bracket_message_id]
 
     async def test_a_round_reposts_the_bracket_once_and_deletes_the_old_post(self):
-        self.assertIsNone(await repost_bracket(self.bot, self.final, "Semifinals"))
+        self.assertEqual(await repost_bracket(self.bot, self.final, "Semifinals"), (True, None))
         current = await final_for_view()
         self.assertNotEqual(current.bracket_message_id, self.final.bracket_message_id)
         self.assertEqual(current.bracket_reposted_round, "Semifinals")
@@ -26,7 +26,7 @@ class TestFinalBracketRepost(FinalUICase):
 
         # Starting the same round again (e.g. after a partial start) does not post a third bracket.
         sent = self.channel.send.await_count
-        self.assertIsNone(await repost_bracket(self.bot, current, "Semifinals"))
+        self.assertEqual(await repost_bracket(self.bot, current, "Semifinals"), (False, None))
         self.assertEqual(self.channel.send.await_count, sent)
 
     async def test_a_failed_repost_keeps_the_old_post_as_the_bracket(self):
@@ -58,14 +58,15 @@ class TestFinalBracketRepost(FinalUICase):
         self.assertEqual(current.bracket_reposted_round, "Semifinals")
         self.first.delete.assert_awaited_once()
         sent = self.channel.send.await_count
-        self.assertIsNone(await repost_bracket(self.bot, current, "Semifinals"))
+        self.assertEqual(await repost_bracket(self.bot, current, "Semifinals"), (False, None))
         self.assertEqual(self.channel.send.await_count, sent)
 
     async def test_a_note_says_when_only_the_old_post_could_not_be_deleted(self):
         self.first.delete.side_effect = ipy.errors.Forbidden(MagicMock(status=403, reason="Forbidden"))
 
         with self.assertLogs(level="ERROR"):
-            note = await repost_bracket(self.bot, self.final, "Semifinals")
+            reposted, note = await repost_bracket(self.bot, self.final, "Semifinals")
 
+        self.assertTrue(reposted)
         self.assertEqual(note, "The bracket was posted again, but the previous bracket post could not be deleted.")
         self.assertEqual((await final_for_view()).bracket_reposted_round, "Semifinals")

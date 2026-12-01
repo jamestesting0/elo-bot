@@ -9,10 +9,10 @@ from pymongo.errors import PyMongoError
 
 from elo_bot.discord.channel_edits import schedule_channel_name_edit
 from elo_bot.discord.message_edits import MessageEditUnconfirmed
-from elo_bot.features.finals.bracket import require_round_ready
+from elo_bot.features.finals.bracket import require_pairing_ready
 from elo_bot.features.finals.labels import final_member_names, thread_label
 from elo_bot.features.finals.persistence import transaction
-from elo_bot.core.finals import FINAL_DISTRICTS, FinalError, ROUND_NODES, round_of
+from elo_bot.core.finals import FINAL_DISTRICTS, FinalError
 from elo_bot.db import EloFinal, Match, Participant, Player
 from elo_bot.db.season_models import EloFinalMatch
 from elo_bot.features.finals.announcement_board import end_announcement
@@ -142,7 +142,7 @@ async def schedule_final_match(source: Match, timestamp: int, *, player: int | N
         final = EloFinal.model_validate(final_row)
         node = require_current_match(final, current)
         await ongoing_final(final.id, session=session)
-        require_round_ready(final, round_of(node.id))
+        require_pairing_ready(final, node.id)
         if node.result_id or final.state in {"CANCELLING", "CANCELLED", "COMPLETED"}:
             raise FinalError("This pairing already has an official result or is closed.")
         sides = (0, 1) if player is None else (player,)
@@ -175,11 +175,7 @@ async def schedule_final_match(source: Match, timestamp: int, *, player: int | N
 async def prepare_match(final: EloFinal, node_id: str) -> Match | None:
     async def prepare(session):
         current = await ongoing_final(final.id, session=session)
-        round_name = next((name for name, nodes in ROUND_NODES.items() if node_id in nodes), None)
-        if round_name is None:
-            raise FinalError("Choose a match from `/final bracket view`.")
-        require_round_ready(current, round_name)
-        node = current.nodes[node_id]
+        node = require_pairing_ready(current, node_id)
         if node.bye:
             return None
         if node.result_id:

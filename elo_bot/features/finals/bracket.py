@@ -101,14 +101,21 @@ def advance_nodes(nodes: dict[str, EloFinalMatch]) -> list[str]:
     return changed
 
 
-def require_round_ready(final: EloFinal, round_name: str) -> tuple[str, ...]:
-    if round_name not in ROUND_NODES:
-        raise FinalError("Choose Quarterfinals, Semifinals or Final.")
+def round_started(final: EloFinal, round_name: str) -> bool:
+    """Every playable pairing of the round has its match thread or a result."""
+    return all(final.nodes[key].thread_id or final.nodes[key].winner
+               for key in ROUND_NODES[round_name] if key in final.nodes and not final.nodes[key].bye)
+
+
+def require_pairing_ready(final: EloFinal, node_id: str) -> EloFinalMatch:
+    """A pairing can be played once the matches feeding it are decided, without waiting for the rest of its round."""
     if final.state in {"CANCELLING", "CANCELLED"}:
         raise FinalError("This Final was cancelled.")
     if final.repair_pending or not final.active or not final.nodes:
         raise FinalError("This Final is not ready. Use `/final recover` for pending work.")
-    previous = {"Semifinals": "Quarterfinals", "Final": "Semifinals"}.get(round_name)
-    if previous and any(not final.nodes[node].winner for node in ROUND_NODES[previous]):
-        raise FinalError("Resolve every preceding-round pairing before starting this round.")
-    return ROUND_NODES[round_name]
+    node = final.nodes.get(node_id)
+    if node is None:
+        raise FinalError("Choose a match from `/final bracket view`.")
+    if any(not final.nodes[feeder].winner for feeder in node.feeders):
+        raise FinalError("Both players of this pairing must be decided before it can start.")
+    return node

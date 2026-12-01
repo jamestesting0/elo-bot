@@ -17,7 +17,7 @@ from elo_bot.db import EloFinal, Match, Participant, Player
 from elo_bot.db.season_models import EloFinalMatch
 from elo_bot.features.finals.announcement_board import end_announcement
 from elo_bot.features.matches.messages import (
-    MatchMessagePublicationError, MatchMessageState, mark_match_message_ended, publish_match_message,
+    MatchMessagePublicationError, MatchMessageState, end_thread_match_messages, publish_match_message,
     reason_description,
 )
 from elo_bot.features.matches.message_lock import match_message_lock
@@ -115,12 +115,7 @@ async def end_match_announcement(bot: ipy.Client, match_id: PydanticObjectId | s
             # A result submitted without stored scores leaves the thread's match message started.
             thread = await bot.fetch_channel(int(current.thread))
             if thread is not None:
-                for message_id in dict.fromkeys(filter(None, current.old_msgs)):
-                    message = await thread.fetch_message(int(message_id))
-                    if message is not None and message.author.id == bot.user.id:
-                        # Like a normal match: a live match's controls go, a war side keeps them for corrections.
-                        await mark_match_message_ended(message, clear_controls=not current.is_war,
-                                                       description=description)
+                await end_thread_match_messages(thread, current, description=description)
             if not current.msg:
                 return True
             channel = await bot.fetch_channel(current.routing_channel_id)

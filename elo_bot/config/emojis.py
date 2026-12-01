@@ -68,6 +68,7 @@ GIVEAWAY_EMOJI = application_emoji("giveaway")
 CLASHING_SWORD_EMOJI = application_emoji("swordsclashing")
 LOADING_EMOJI = application_emoji("loading")
 LIVE_EMOJI = application_emoji("live")
+WATCH_EMOJI = application_emoji("watch")
 REFRESH_EMOJI: Final = "🔄"
 RANK_EMOJIS = ["🥇", "🥈", "🥉"]
 RANK_REVERSED_EMOJIS = ["🤡", "🐷", "🌚"]

@@ -1,4 +1,4 @@
-from elo_bot.discord.message_edits import MessageEditUnconfirmed, edit_channel_message
+from elo_bot.discord.message_edits import MessageEditUnconfirmed
 from elo_bot.core.finals import is_final_match
 from copy import deepcopy
 import asyncio
@@ -24,13 +24,12 @@ from elo_bot.features.base_store.live import live_pair_ready, live_stores
 from elo_bot.features.base_store.start import StoredStartState
 from elo_bot.features.hosting.start_ui import scheduled_start_message, spectate_button, start_components
 from elo_bot.discord.channel_edits import schedule_channel_name_edit
-from elo_bot.config.presentation import FOOTER_TEXT, GREEN_COLOR, RED_COLOR
+from elo_bot.config.presentation import FOOTER_TEXT, GREEN_COLOR
 from elo_bot.discord.embeds import embed_color, footer_image
 from elo_bot.config.ids import MATCH_CHANNEL
 from elo_bot.config.emojis import IMPORTANT_EMOJI, SUCCESS_EMOJI
 from elo_bot.features.matches.messages import (
-    MatchMessagePublicationError, MatchMessageState, link_rows, match_message_embeds, match_title, match_title_parts,
-    publish_match_message,
+    MatchMessagePublicationError, MatchMessageState, mark_match_message_aborted, publish_match_message,
 )
 from elo_bot.features.matches.announcements import (
     announcement_embed, clan_value, field_value, host_value, update_announcement,
@@ -412,14 +411,7 @@ async def _abort_live_start_locked(
                 message = await channel.fetch_message(message_id) if channel else None
                 if message is None:
                     continue
-            embeds = deepcopy(message.embeds) or [ipy.Embed()]
-            code, _ = match_title_parts(embeds[0].title)
-            embeds[0].title = match_title("**Match Aborted**", code)
-            embeds[0].description = None
-            if is_public:
-                embeds[0].color = RED_COLOR
-            await edit_channel_message(message, embeds=match_message_embeds(embeds),
-                                       components=link_rows(message.components))
+            await mark_match_message_aborted(message, public=is_public)
         except ipy.errors.NotFound:
             continue
         except ipy.errors.HTTPException as error:

@@ -48,9 +48,7 @@ from elo_bot.features.hosting.self_hosted.invitations import invite_eligible_pla
 from elo_bot.features.matches.cleanup import has_reserved_match_slots
 from elo_bot.features.matches.lifecycle import get_district_options
 from elo_bot.features.matches.message_lock import match_message_lock
-from elo_bot.features.matches.messages import (
-    mark_match_message_ended,
-)
+from elo_bot.features.matches.messages import end_thread_match_messages, mark_match_message_ended
 from elo_bot.features.matches.resources import free_match_clans, remove_helper_task
 from elo_bot.features.matches.tips import choose_tip
 from elo_bot.features.players.data_boundary import PLAYER_DATA_BOUNDARY, PlayerDataReset
@@ -415,14 +413,7 @@ class MatchResultCommands:
         try:
             await self._publish_result_embeds_locked(mongo_match, match_thread, finished_embed)
 
-            for old_msg_id in dict.fromkeys(mongo_match.old_msgs):
-                if old_msg_id:
-                    try:
-                        old_msg = await match_thread.fetch_message(old_msg_id)
-                        if old_msg:
-                            await mark_match_message_ended(old_msg, clear_controls=not mongo_match.is_war)
-                    except ipy.errors.NotFound:
-                        pass
+            await end_thread_match_messages(match_thread, mongo_match)
         except (ipy.errors.HTTPException, PyMongoError, ResultOperationConflict):
             logging.exception("Result publication incomplete for match %s", token)
             await send_interaction_message(
@@ -803,6 +794,28 @@ class MatchResultCommands:
             ephemeral=True,
         )
 
+    async def _end_autowin_messages(self, thread: ipy.ThreadChannel, match: Match) -> bool:
+        """An auto-win ends the match: its thread messages and public post stop offering controls.
+
+        False when an edit failed; the match-message repair retries it, since a completed auto-win counts as decided.
+        """
+        try:
+            async with match_message_lock(match.thread):
+                # Re-read under the lock: a start or schedule may have posted new messages since the claim.
+                current = await Match.find_one({"_id": match.id})
+                if current is None:
+                    return True
+                await end_thread_match_messages(thread, current)
+                if current.msg:
+                    channel = await self.bot.fetch_channel(MATCH_CHANNEL)
+                    message = await channel.fetch_message(int(current.msg)) if channel else None
+                    if message is not None:
+                        await mark_match_message_ended(message, clear_controls=True)
+        except ipy.errors.HTTPException:
+            logging.exception("Could not end the messages of auto-won match %s", match.token)
+            return False
+        return True
+
     async def _publish_result_embeds_locked(
             self, match: Match, match_thread: ipy.GuildPublicThread, finished_embed: ipy.Embed,
     ) -> None:
@@ -1032,9 +1045,12 @@ class MatchResultCommands:
 
                 await autoqueue_completed_match_participants(self.bot, match_token, (player1_id, player2_id))
                 await mark_autowin(match, completed=True)
+                messages_ended = await self._end_autowin_messages(ctx.channel, match)
                 await ctx.send(
                     f"{SUCCESS_EMOJI} An auto-win has been given to {winning_user.mention}, "
-                    f"and {losing_user.mention} is penalized.{reservation_notice}",
+                    f"and {losing_user.mention} is penalized.{reservation_notice}"
+                    + ("" if messages_ended else
+                       f"\n\n{IMPORTANT_EMOJI} *The match messages could not be updated yet. They will be retried.*"),
                     ephemeral=True,
                 )
                 schedule_channel_name_edit(ctx.channel, "🔴")

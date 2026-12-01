@@ -1,9 +1,14 @@
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import interactions as ipy
 
 from pymongo.errors import OperationFailure
 
+from elo_bot.config.emojis import SUCCESS_EMOJI
+from elo_bot.config.presentation import GREEN_COLOR, RED_COLOR
 from elo_bot.db import BaseStore, Helper, Match, Player
+from elo_bot.features.hosting.start_ui import spectate_button, start_components
 
 
 from tests._autowin_fixture import AutowinStateMixin
@@ -12,6 +17,48 @@ import elo_bot.extensions.match.base_store as match_base_store_module
 import elo_bot.extensions.match.results as match_results_module
 
 class TestAutowinStateConsistency(AutowinStateMixin, unittest.IsolatedAsyncioTestCase):
+    def started_message(self, message_id: int, *components) -> MagicMock:
+        message = MagicMock(id=message_id, embeds=[ipy.Embed(title="**Match Started**", color=GREEN_COLOR)],
+                            components=[ipy.ActionRow(*components)], edit=AsyncMock())
+        message.author.id = self.bot.user.id
+        return message
+
+    async def test_autowin_ends_the_live_match_messages_and_removes_their_controls(self) -> None:
+        # Auto-wins used to leave the thread message and public post on Match Started with working buttons.
+        thread_message = self.started_message(501, start_components(self.match, 0, show_clan_select=False)[0]
+                                              .components[0])
+        public = self.started_message(600, spectate_button("live_spectate|AUTOWIN|1"))
+        self.rows[Match][0].update(old_msgs=[501, 501], msg="600", is_war=False)
+        ctx = self.context()
+        ctx.channel.fetch_message = AsyncMock(return_value=thread_message)
+        self.bot.fetch_channel = AsyncMock(return_value=MagicMock(fetch_message=AsyncMock(return_value=public)))
+
+        await self.invoke(ctx)
+
+        for message in (thread_message, public):
+            message.edit.assert_awaited_once()
+            edit = message.edit.await_args.kwargs
+            self.assertEqual(edit["embeds"][0].title, "**Match Ended**")
+            self.assertEqual(edit["embeds"][0].color, RED_COLOR)
+            self.assertEqual(edit["components"], [])
+
+    async def test_a_failed_message_edit_keeps_the_autowin_and_tells_the_operator(self) -> None:
+        thread_message = self.started_message(501, spectate_button("live_spectate|AUTOWIN|1"))
+        thread_message.edit.side_effect = ipy.errors.HTTPException(MagicMock(status=502, reason="Bad Gateway"))
+        self.rows[Match][0].update(old_msgs=[501, 501], is_war=False)
+        ctx = self.context()
+        ctx.channel.fetch_message = AsyncMock(return_value=thread_message)
+
+        with self.assertLogs(level="ERROR"):
+            await self.invoke(ctx)
+
+        # The auto-win is durable; the repair retries the messages, and the operator is told.
+        self.assertTrue(self.rows[Match][0]["autowin_completed"])
+        reply = ctx.send.await_args.args[0]
+        self.assertTrue(reply.startswith(str(SUCCESS_EMOJI)))
+        self.assertIn("The match messages could not be updated yet. They will be retried.", reply)
+        self.schedule.assert_called_once()
+
     async def test_second_player_failure_retries_without_awarding_the_winner_twice(self) -> None:
         # Given: the winner commits before the loser fails.
         self.fail_player = "222"

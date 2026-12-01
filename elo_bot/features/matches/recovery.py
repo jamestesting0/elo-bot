@@ -13,7 +13,7 @@ from elo_bot.features.matches.messages import (
     match_title, match_title_parts, reason_description,
 )
 from elo_bot.features.matches.publication_state import restore_match_publication
-from elo_bot.core.match_results import is_valid_match_result_entry
+from elo_bot.core.match_results import is_match_decided, is_valid_match_result_entry
 from elo_bot.db import Match
 from elo_bot.db.final_models import FinalMatchResult
 
@@ -94,9 +94,7 @@ async def _attempt_repair_message(message: ipy.Message, *, bound: bool, ended: b
 
 
 async def _repair_match(bot: ipy.Client, match: Match) -> None:
-    completed = bool(match.result_operation and match.result_operation.completed) or (
-        is_final_match(match) and bool(match.final_result_id)
-    )
+    completed = is_match_decided(match)
     side_ended = [
         completed or (len(side.result) == len(match.final_districts) and all(
             result is not None and is_valid_match_result_entry(result) for result in side.result
@@ -153,7 +151,7 @@ async def _repair_match(bot: ipy.Client, match: Match) -> None:
         if message is not None and (ended or match.public_message_publication or _is_match_message(message, bot)):
             await _attempt_repair_message(
                 message, bound=True, ended=ended, active=any(match.times), match=match,
-                clear_controls=ended and is_final_match(match), description=description,
+                clear_controls=ended, description=description,
             )
 
 

@@ -163,7 +163,10 @@ control only when it gives the user an action they need: Matches opens useful de
 on profiles was removed because it added nothing (leaderboards keep theirs). Retire controls with
 `components=[]` after completion, cancellation or expiry, and disable betting controls once betting closes.
 An ended match message never keeps 👀 Spectate (`mark_match_message_ended` removes it); an ended war side keeps
-its other controls so its scores can still be corrected.
+its other controls so its scores can still be corrected. A decided match (`is_match_decided`: a recorded result, an
+official Final result or a completed auto-win) ends its thread messages through `end_thread_match_messages`, and the
+message repair applies the same rule, so an auto-win also clears a live match's buttons and its public post's.
+Link buttons such as Watch are never cleared. Live and war aborts share `mark_match_message_aborted`.
 
 **Queue pause.** `/queue disable` stops new joins and scheduled ranked pairing. Players already waiting stay
 in the queue. `/queue enable` lets matchmaking resume; matches already created are not cancelled.
@@ -457,10 +460,11 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
 - `/final match forfeit` (helpers and managers) takes the forfeiting player and finds their unfinished pairing. The staff member enters
   a reason and confirms that the opponent advances. Any bets on the forfeited match are refunded.
 - **Stream Link** (message command, helpers and managers) on a Final match post in the Final channel opens a
-  one-field form prefilled with the saved link. A link adds a 📺 Watch link button beside Spectate; an empty
-  field removes it. The link is saved on the match, so Watch survives the match ending (Spectate goes, Watch
-  stays as the VOD), restarts and repairs, and the bracket's "🔍 View a match" card shows it too. Clearing a
-  match post's controls never removes its link buttons.
+  one-field form prefilled with the saved link. A link adds a Watch link button beside Spectate; an empty field
+  removes it. Discord shows link buttons in grey, so its blurple ▶ comes from the `watch` application emoji.
+  The link is saved on the match, so Watch survives the match ending (Spectate goes, Watch stays as the VOD),
+  restarts and repairs, and the bracket's "🔍 View a match" card shows it too. Clearing a match post's controls
+  never removes its link buttons.
 - Final match management is LVL2 (helpers and managers): hosting, results and corrections, forfeits, and Helper
   runs including district replays. Final administration stays LVL1: start, roster, bracket, rounds, scouting either side, predictions,
   betting, recover, end, cancel and the dashboard.

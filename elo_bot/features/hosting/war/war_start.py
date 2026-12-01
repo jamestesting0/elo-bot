@@ -1,18 +1,16 @@
-from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import assert_never
 
 import coc
 import interactions as ipy
-from elo_bot.discord.message_edits import edit_channel_message
 from elo_bot.discord.mentions import mention_user
 
 from elo_bot.features.base_store.publication import BaseStoreMessageConflict, mark_store_reserved
 from elo_bot.features.hosting.start_ui import scheduled_start_message, start_components
 from elo_bot.features.matches.resources import ResourceClanReservation, ResourceMatchSideReservation
 from elo_bot.discord.channel_edits import schedule_channel_name_edit
-from elo_bot.features.matches.messages import MatchMessageState, match_message_embeds, publish_match_message
+from elo_bot.features.matches.messages import MatchMessageState, mark_match_message_aborted, publish_match_message
 from elo_bot.features.matches.message_lock import coordinated_match_message, match_message_lock
 from elo_bot.features.base_store.start import FreshWarStartState, StoredStartState, held_store
 from elo_bot.config.presentation import FOOTER_TEXT
@@ -284,10 +282,7 @@ async def _abort_war_start_locked(ctx: ipy.ComponentContext | ipy.SlashContext, 
     publication_error: ipy.errors.HTTPException | None = None
     try:
         if abort.message is not None:
-            embeds = deepcopy(abort.message.embeds) or [ipy.Embed()]
-            embeds[0].title = "**Match Aborted**"
-            embeds[0].description = None
-            await edit_channel_message(abort.message, embeds=match_message_embeds(embeds), components=[])
+            await mark_match_message_aborted(abort.message, public=False)
     except ipy.errors.NotFound:
         publication_error = None
     except ipy.errors.HTTPException as error:

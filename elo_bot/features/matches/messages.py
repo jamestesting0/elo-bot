@@ -10,6 +10,7 @@ from beanie import PydanticObjectId
 from pydantic import JsonValue
 from pymongo.errors import PyMongoError
 
+from elo_bot.config.emojis import WATCH_EMOJI
 from elo_bot.config.ids import FINAL_CHANNEL, FINAL_NOTIFICATION_ROLE
 from elo_bot.config.presentation import RED_COLOR
 from elo_bot.discord.embeds import embed_color, embed_edit_payload
@@ -93,7 +94,7 @@ def with_watch_button(components: Sequence[ipy.BaseComponent], url: str | None) 
         elif kept := [component for component in row.components if not _is_link(component)]:
             rows.append(ipy.ActionRow(*kept))
     if url:
-        watch = ipy.Button(style=ipy.ButtonStyle.LINK, label="Watch", emoji="📺", url=url)
+        watch = ipy.Button(style=ipy.ButtonStyle.LINK, label="Watch", emoji=WATCH_EMOJI, url=url)
         row = next((row for row in rows if isinstance(row, ipy.ActionRow) and len(row.components) < 5
                     and all(isinstance(component, ipy.Button) for component in row.components)), None)
         if row is None:
@@ -138,6 +139,30 @@ async def mark_match_message_ended(message: ipy.Message, *, clear_controls: bool
             await edit_channel_message(message, embeds=match_message_embeds(embeds), components=rows)
         else:
             await edit_channel_message(message, embeds=match_message_embeds(embeds))
+
+
+async def end_thread_match_messages(thread: ipy.GuildText | ipy.ThreadChannel, match: Match, *,
+                                    description: str | None = None) -> None:
+    """Mark a decided match's start messages in its thread ended; a war side keeps its controls."""
+    for message_id in dict.fromkeys(filter(None, match.old_msgs)):
+        try:
+            message = await thread.fetch_message(int(message_id))
+            if message is not None:
+                await mark_match_message_ended(message, clear_controls=not match.is_war, description=description)
+        except ipy.errors.NotFound:
+            # A deleted message still in the cache fails only at the edit.
+            continue
+
+
+async def mark_match_message_aborted(message: ipy.Message, *, public: bool) -> None:
+    """Retitle a match message Match Aborted and remove its controls, keeping link buttons such as Watch."""
+    embeds = deepcopy(message.embeds) or [ipy.Embed()]
+    code, _ = match_title_parts(embeds[0].title)
+    embeds[0].title = match_title("**Match Aborted**", code)
+    embeds[0].description = None
+    if public:
+        embeds[0].color = RED_COLOR
+    await edit_channel_message(message, embeds=match_message_embeds(embeds), components=link_rows(message.components))
 
 
 @dataclass(frozen=True, slots=True)

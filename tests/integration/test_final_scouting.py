@@ -101,7 +101,8 @@ class TestFinalScouting(FinalUICase):
             callback = self.cog.match_abort
             module = "elo_bot.features.hosting.live.live_start"
         error = ipy.errors.HTTPException(MagicMock(status=502, reason="Bad Gateway")) if publication_fails else None
-        with patch(f"{module}.edit_channel_message", new=AsyncMock(side_effect=error)), \
+        # Both aborts edit through the shared mark_match_message_aborted.
+        with patch("elo_bot.features.matches.messages.edit_channel_message", new=AsyncMock(side_effect=error)), \
                 patch(f"{module}.mark_store_reserved", new=AsyncMock(return_value=True)), \
                 patch(f"{module}.schedule_channel_name_edit"):
             if publication_fails:

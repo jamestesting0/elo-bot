@@ -36,15 +36,25 @@ def is_valid_complete_match_result(value: str, entry_count: int = MATCH_RESULT_E
     )
 
 
-def is_match_finished(match: "Match", player: int | None = None) -> bool:
-    if isinstance(getattr(match, "final_result_id", None), str) or getattr(match, "final_superseded", False) is True:
+def is_match_decided(match: "Match") -> bool:
+    """The match has its outcome: a recorded result, an official Final result or a completed auto-win."""
+    if isinstance(getattr(match, "final_result_id", None), str):
         return True
-    if getattr(match, "is_autowin", False) is True or getattr(match, "autowin_completed", False) is True:
+    if getattr(match, "autowin_completed", False) is True:
+        return True
+    # Auto-wins from before autowin_winner_id existed were only marked is_autowin.
+    if getattr(match, "is_autowin", False) is True and getattr(match, "autowin_winner_id", None) is None:
         return True
     if isinstance(getattr(match, "recorded_match_id", None), str):
         return True
     operation = getattr(match, "result_operation", None)
-    if operation is not None and getattr(operation, "completed", False) is True:
+    return operation is not None and getattr(operation, "completed", False) is True
+
+
+def is_match_finished(match: "Match", player: int | None = None) -> bool:
+    if is_match_decided(match) or getattr(match, "final_superseded", False) is True:
+        return True
+    if getattr(match, "is_autowin", False) is True:
         return True
 
     participants = match.participants[player:player + 1] if player is not None else match.participants[:2]

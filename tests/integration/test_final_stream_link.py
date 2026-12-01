@@ -73,6 +73,7 @@ class TestFinalStreamLink(FinalUICase):
         # Watch sits beside Spectate on the announcement.
         self.assertEqual(buttons(self.post.components), [("Spectate", None), ("Watch", STREAM)])
         self.assertEqual(self.post.components[0].components[1].style, ipy.ButtonStyle.LINK)
+        self.assertEqual(self.post.components[0].components[1].emoji.name, "watch")
 
         reopened = (await self.open_form(self.post)).send_modal.await_args.args[0]
         self.assertEqual(reopened.components[0].value, STREAM)

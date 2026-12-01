@@ -125,6 +125,8 @@ class Match(Document):
     thread_message_id: int | None = None
     msg: Optional[str] = None
     public_message_publication: MatchMessagePublication | None = None
+    # A Final match's stream (and later VOD), shown as the Watch button on its announcement.
+    stream_url: str | None = None
     primary_base_quality: Optional[str] = None
     secondary_base_quality: Optional[str] = None
     base_submission: Optional[bool] = True

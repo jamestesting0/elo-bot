@@ -70,6 +70,39 @@ def _is_spectate(component: ipy.BaseComponent) -> bool:
     return str(getattr(component, "custom_id", "") or "").startswith(_SPECTATE_PREFIXES)
 
 
+def _is_link(component: ipy.BaseComponent) -> bool:
+    return getattr(component, "style", None) == ipy.ButtonStyle.LINK
+
+
+def link_rows(components: Sequence[ipy.BaseComponent]) -> list[ipy.ActionRow]:
+    """A message's link buttons. They open a page rather than act on the match, so clearing controls keeps them."""
+    return [ipy.ActionRow(*links) for row in components if isinstance(row, ipy.ActionRow)
+            if (links := [component for component in row.components if _is_link(component)])]
+
+
+def has_match_controls(components: Sequence[ipy.BaseComponent]) -> bool:
+    return any(not _is_link(component) for row in components for component in getattr(row, "components", (row,)))
+
+
+def with_watch_button(components: Sequence[ipy.BaseComponent], url: str | None) -> list[ipy.BaseComponent]:
+    """The controls with the Watch button for ``url`` (replacing an older one), or without it for None."""
+    rows: list[ipy.BaseComponent] = []
+    for row in components:
+        if not isinstance(row, ipy.ActionRow):
+            rows.append(row)
+        elif kept := [component for component in row.components if not _is_link(component)]:
+            rows.append(ipy.ActionRow(*kept))
+    if url:
+        watch = ipy.Button(style=ipy.ButtonStyle.LINK, label="Watch", emoji="📺", url=url)
+        row = next((row for row in rows if isinstance(row, ipy.ActionRow) and len(row.components) < 5
+                    and all(isinstance(component, ipy.Button) for component in row.components)), None)
+        if row is None:
+            rows.append(ipy.ActionRow(watch))
+        else:
+            row.components.append(watch)
+    return rows
+
+
 async def mark_match_message_ended(message: ipy.Message, *, clear_controls: bool = False,
                                    description: str | None = None) -> None:
     """Mark a match message ended; an ended match has nothing to spectate, so Spectate always goes.
@@ -87,14 +120,14 @@ async def mark_match_message_ended(message: ipy.Message, *, clear_controls: bool
             or message.embeds[0].color != RED_COLOR
             or any(embed.description in _PUBLICATION_PLACEHOLDERS for embed in message.embeds)
             or (description is not None and message.embeds[0].description != description)
-            or (clear_controls and message.components) or has_spectate):
+            or (clear_controls and has_match_controls(message.components)) or has_spectate):
         embeds = deepcopy(message.embeds)
         embeds[0].title = match_title("**Match Ended**", code)
         embeds[0].color = RED_COLOR
         if description is not None:
             embeds[0].description = description
         if clear_controls:
-            await edit_channel_message(message, embeds=match_message_embeds(embeds), components=[])
+            await edit_channel_message(message, embeds=match_message_embeds(embeds), components=link_rows(message.components))
         elif has_spectate:
             rows = []
             for row in message.components:
@@ -227,6 +260,8 @@ async def _publish_match_message(
         if not replace_controls:
             components = message.components
     components = components or ()
+    if public_final and match.stream_url and (existing_message is None or replace_controls):
+        components = with_watch_button(components, match.stream_url)
     final_embeds = embed_edit_payload(embed)
     publication = MatchMessagePublication(
         pending=True, message_id=int(message.id), is_war=expected.is_war, participants=expected.participants,

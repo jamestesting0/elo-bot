@@ -456,6 +456,11 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   keep the scouting window.
 - `/final match forfeit` (helpers and managers) takes the forfeiting player and finds their unfinished pairing. The staff member enters
   a reason and confirms that the opponent advances. Any bets on the forfeited match are refunded.
+- **Stream Link** (message command, helpers and managers) on a Final match post in the Final channel opens a
+  one-field form prefilled with the saved link. A link adds a 📺 Watch link button beside Spectate; an empty
+  field removes it. The link is saved on the match, so Watch survives the match ending (Spectate goes, Watch
+  stays as the VOD), restarts and repairs, and the bracket's "🔍 View a match" card shows it too. Clearing a
+  match post's controls never removes its link buttons.
 - Final match management is LVL2 (helpers and managers): hosting, results and corrections, forfeits, and Helper
   runs including district replays. Final administration stays LVL1: start, roster, bracket, rounds, scouting either side, predictions,
   betting, recover, end, cancel and the dashboard.

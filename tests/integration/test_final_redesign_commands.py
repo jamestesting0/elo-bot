@@ -57,6 +57,7 @@ class TestFinalRedesignCommands(FinalScenarioCase):
             actor_id="9", operation_key="selector", expected_version=0,
             contestant_revision=node.contestant_revision, attempt=node.attempt,
             scores={node.contestants[0]: ["3.100"] * 7, node.contestants[1]: ["2.80"] * 7}))
+        await (await Match.get(result.source_match_id)).set({"stream_url": "https://twitch.tv/vod"})
         final = await final_for_view()
         controls = await bracket_controls(final)
         await final.set({"active": False, "state": "COMPLETED"})
@@ -71,6 +72,9 @@ class TestFinalRedesignCommands(FinalScenarioCase):
         self.assertEqual(payload["file"].file_name, "scoreboard.png")
         self.assertEqual(payload["embed"].image.url, "attachment://scoreboard.png")
         self.assertNotIn("700%", payload["embed"].description)
+        # The stream link stays reachable from the bracket after the match.
+        self.assertEqual([(button.label, button.url) for row in payload["components"] for button in row.components],
+                         [("Watch", "https://twitch.tv/vod")])
         self.assertEqual((await EloFinal.get(final.id)).model_dump(), before)
         self.assertEqual(await FinalMatchResult.count(), 1)
         self.assertEqual((await FinalMatchResult.get(result.id)).version, 1)

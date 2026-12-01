@@ -12,6 +12,7 @@ from elo_bot.config.presentation import RED_COLOR
 from elo_bot.discord.message_edits import edit_channel_message
 from elo_bot.discord.files import memory_file
 from elo_bot.features.matches.messages import (
+    link_rows,
     mark_match_message_ended,
     match_message_embeds,
     match_title,
@@ -56,7 +57,8 @@ async def attach_scoreboard(message: ipy.Message, rendered: bytes, *, ended: boo
     await edit_channel_message(
         message, embeds=match_message_embeds(embeds), attachments=[],
         file=memory_file(rendered, SCOREBOARD_FILE), require_confirmation=True,
-        **({"components": []} if ended else {}),
+        # An ended match keeps only its link buttons, such as Watch.
+        **({"components": link_rows(message.components)} if ended else {}),
     )
 
 
@@ -81,5 +83,6 @@ async def end_announcement(bot: ipy.Client, channel: ipy.GuildText, message_id: 
         embeds[0].image = None
         if description is not None:
             embeds[0].description = description
-        await edit_channel_message(message, embeds=match_message_embeds(embeds), attachments=[], components=[])
+        await edit_channel_message(message, embeds=match_message_embeds(embeds), attachments=[],
+                                   components=link_rows(message.components))
         SHOWN_BOARDS.pop(match_id, None)

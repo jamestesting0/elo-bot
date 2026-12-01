@@ -14,6 +14,7 @@ from elo_bot.features.finals.labels import (
     NO_ACTIVITY, PairingActivity, final_player_link, match_line, match_mode, matchup, prediction_label,
 )
 from elo_bot.features.matches.announcements import host_value
+from elo_bot.features.matches.messages import with_watch_button
 from elo_bot.features.hosting.start_ui import spectate_button
 
 
@@ -144,4 +145,6 @@ async def match_view(final: EloFinal, node: EloFinalMatch,
         if matchup_file is not None:
             embed.set_image(url=f"attachment://{matchup_file.file_name}")
     embed.set_footer(text=FOOTER_TEXT, icon_url=footer_image())
+    if source is not None and source.stream_url:
+        controls = with_watch_button(controls, source.stream_url)
     return embed, controls, matchup_file

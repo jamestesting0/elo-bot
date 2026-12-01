@@ -29,7 +29,7 @@ from elo_bot.discord.embeds import embed_color, footer_image
 from elo_bot.config.ids import MATCH_CHANNEL
 from elo_bot.config.emojis import IMPORTANT_EMOJI, SUCCESS_EMOJI
 from elo_bot.features.matches.messages import (
-    MatchMessagePublicationError, MatchMessageState, match_message_embeds, match_title, match_title_parts,
+    MatchMessagePublicationError, MatchMessageState, link_rows, match_message_embeds, match_title, match_title_parts,
     publish_match_message,
 )
 from elo_bot.features.matches.announcements import (
@@ -418,7 +418,8 @@ async def _abort_live_start_locked(
             embeds[0].description = None
             if is_public:
                 embeds[0].color = RED_COLOR
-            await edit_channel_message(message, embeds=match_message_embeds(embeds), components=[])
+            await edit_channel_message(message, embeds=match_message_embeds(embeds),
+                                       components=link_rows(message.components))
         except ipy.errors.NotFound:
             continue
         except ipy.errors.HTTPException as error:

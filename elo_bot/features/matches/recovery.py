@@ -9,8 +9,8 @@ from pymongo.errors import PyMongoError
 from elo_bot.config.ids import MATCH_CHANNEL
 from elo_bot.features.matches.message_lock import match_message_lock
 from elo_bot.features.matches.messages import (
-    _PUBLICATION_PLACEHOLDERS, mark_match_message_ended, match_message_embeds, match_title, match_title_parts,
-    reason_description,
+    _PUBLICATION_PLACEHOLDERS, has_match_controls, link_rows, mark_match_message_ended, match_message_embeds,
+    match_title, match_title_parts, reason_description,
 )
 from elo_bot.features.matches.publication_state import restore_match_publication
 from elo_bot.core.match_results import is_valid_match_result_entry
@@ -51,15 +51,16 @@ async def _repair_message(message: ipy.Message, *, bound: bool, ended: bool, act
             await edit_channel_message(message, embeds=match_message_embeds(message.embeds))
     elif pending or not bound or not active:
         if status == "**Match Aborted**":
-            if message.components:
-                await edit_channel_message(message, components=[])
+            if has_match_controls(message.components):
+                await edit_channel_message(message, components=link_rows(message.components))
             return
         description = (
             "This message could not be verified against the current match. "
             "Ask a staff member to check the match status."
         )
         if (status == "**Match Update Incomplete**"
-                and message.embeds[0].description == description and not pending and not message.components):
+                and message.embeds[0].description == description and not pending
+                and not has_match_controls(message.components)):
             return
         embeds = deepcopy(message.embeds)
         embeds[0].title = match_title("**Match Update Incomplete**", code)
@@ -68,7 +69,7 @@ async def _repair_message(message: ipy.Message, *, bound: bool, ended: bool, act
             "Match message recovery could not restore message %s: bound=%s active=%s title=%r placeholder=%s",
             message.id, bound, active, message.embeds[0].title, pending,
         )
-        await edit_channel_message(message, embeds=match_message_embeds(embeds), components=[])
+        await edit_channel_message(message, embeds=match_message_embeds(embeds), components=link_rows(message.components))
 
 
 async def _attempt_repair_message(message: ipy.Message, *, bound: bool, ended: bool, active: bool,

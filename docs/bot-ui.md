@@ -487,7 +487,9 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   seven scout images of the viewed side under `**Match against Name** in #thread` (a manager's view reads
   `**A vs. B**`), once every image is ready. LVL1 managers can also select
   either player's attacking view. Each view follows that player's schedule and shows the other player's
-  bases. Missing submissions are filled with Excellent Helper bases and scouted.
+  bases. Missing submissions are filled with Excellent Helper bases and scouted. Each automatically
+  assigned Helper link can appear only once across the entire Final. If a district runs out of eligible
+  links, its slot stays open. Player-submitted bases do not count toward this limit.
   A manual abort pauses scouting for both live players or the aborted war side. If you reschedule,
   scouting reopens 30 minutes before the new time and uses any saved scout images. Helper rollbacks
   keep the scouting window.

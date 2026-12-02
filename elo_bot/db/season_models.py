@@ -117,6 +117,8 @@ class EloFinal(Document):
     result_revision: int = 0
     revision: int = 0
     entrant_ids: list[str] = Field(default_factory=list)
+    # None until the first draw imports Helper assignments from pre-existing matches.
+    used_helper_base_links: list[str] | None = None
     # Each entrant's Elo when they were added; it seeds the bracket.
     seed_elo: dict[str, int | None] = Field(default_factory=dict)
     opponent_picks: FinalOpponentPicks | None = None

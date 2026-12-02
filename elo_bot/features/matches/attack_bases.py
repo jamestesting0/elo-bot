@@ -13,9 +13,10 @@ from elo_bot.discord import runtime
 from elo_bot.core.finals import is_final_match, FinalError
 from elo_bot.features.matches.base_selection import district_base_quality, ensure_secondary_base_index, get_base_quality
 from elo_bot.db.final_models import FinalMatchResult
-from elo_bot.features.finals.matches import require_ongoing_match
+from elo_bot.features.finals.lifecycle import ongoing_final
+from elo_bot.features.finals.matches import require_current_match, require_ongoing_match
+from elo_bot.features.finals.persistence import transaction
 from elo_bot.features.finals.scout_images import request_scout_views
-from elo_bot.features.matches.controls import update_match
 
 
 class _BaseCandidate(BaseModel):
@@ -71,6 +72,9 @@ def missing_bases_message(match: Match, sides: tuple[int, ...] = (0, 1)) -> str 
         return None
     where = ("any district" if len(missing) == len(match.final_districts)
              else ", ".join(f"**{district}**" for district in missing))
+    if is_final_match(match):
+        return (f"{ERROR_EMOJI} No unused Excellent Helper base is available for {where}. "
+                "If submissions are open, use `/match base submit`.")
     return f"{ERROR_EMOJI} No base is available for {where}. Players can submit their own with `/match base submit`."
 
 
@@ -88,11 +92,47 @@ async def choose_bases(token: str, player: ipy.User, opponent: ipy.User,
     opponent_index = next(i for i, participant in enumerate(match.participants)
                           if participant.user_id == str(opponent.id))
     match = await ensure_secondary_base_index(match, opponent_index, primary_quality, secondary_quality)
+    if final:
+        async def draw(session):
+            edition = await ongoing_final(match.final_id, session=session)
+            current = await Match.get(match.id, session=session)
+            if current is None:
+                raise FinalError("This Final match is unavailable.")
+            require_current_match(edition, current)
+            used = set(edition.used_helper_base_links or ())
+            if edition.used_helper_base_links is None:
+                previous = await Match.find({"final_id": match.final_id}, session=session).to_list()
+                used.update(base.link for prior in previous for side in prior.participants
+                            for base in side.bases if base and base.base_quality)
+            embeds, assigned = await _select_bases(current, player, opponent_index, primary_quality,
+                                                   secondary_quality, used)
+            if assigned:
+                result = await Match.get_pymongo_collection().update_one({
+                    "_id": current.id, "final_result_id": None, "final_result_operation": None,
+                    **dict.fromkeys(assigned),
+                }, {"$set": assigned, "$inc": {"final_base_page_revision": 1}}, session=session)
+                if not result.matched_count:
+                    raise FinalError("The match changed. Its bases were not changed.")
+            if assigned or edition.used_helper_base_links is None:
+                await edition.set({"used_helper_base_links": sorted(used)}, session=session)
+            return current, embeds, bool(assigned)
+
+        match, embeds, assigned = await transaction(draw)
+        if assigned and (bot := getattr(runtime, "bot", None)) is not None:
+            request_scout_views(bot, match.id, opponent_index)
+    else:
+        embeds, _ = await _select_bases(match, player, opponent_index, primary_quality, secondary_quality, None)
+        await match.save_changes()
+    return match if return_match_data else embeds
+
+
+async def _select_bases(match: Match, player: ipy.User, opponent_index: int, primary_quality: str,
+                        secondary_quality: str, used_helper_links: set[str] | None):
     seed = match.participants[opponent_index].secondary_base_index
     embeds = []
     index = -1
     now = datetime.now().timestamp()
-    opponent_participant = next(p for p in match.participants if p.user_id == str(opponent.id))
+    opponent_participant = match.participants[opponent_index]
     player_participant = next(p for p in match.participants if p.user_id == str(player.id))
     assigned = {}
     on_going_bases: list[str] | None = None
@@ -128,7 +168,7 @@ async def choose_bases(token: str, player: ipy.User, opponent: ipy.User,
                 BaseLayout.district == match.final_districts[index],
                 BaseLayout.builder_id != str(player.id),
                 BaseLayout.quality == base_quality,
-                NotIn(BaseLayout.link, bases_for_opponent),
+                NotIn(BaseLayout.link, bases_for_opponent + list(used_helper_links or ())),
                 NotIn(BaseLayout.link, on_going_bases),
                 BaseLayout.expiration_date > now
             ).project(_BaseCandidate).to_list()
@@ -139,7 +179,7 @@ async def choose_bases(token: str, player: ipy.User, opponent: ipy.User,
                 embed.description = f"{IMPORTANT_EMOJI} Base missing.\n"
                 continue
 
-            if final and final_history is None:
+            if used_helper_links is not None and final_history is None:
                 final_history = await _final_base_history(str(player.id))
             final_hits, final_usage = final_history or ({}, {})
 
@@ -178,24 +218,12 @@ async def choose_bases(token: str, player: ipy.User, opponent: ipy.User,
                 image=chosen_base.image_url,
                 base_quality=chosen_base.quality,
             )
-            if final:
+            if used_helper_links is not None:
+                used_helper_links.add(chosen_base.link)
                 assigned[f"participants.{opponent_index}.bases.{index}"] = opponent_participant.bases[index].model_dump()
         else:
             embed.set_image(base.image)
 
         embeds.append(embed)
 
-    if final:
-        if assigned:
-            if not await update_match(match, {"_id": match.id, **dict.fromkeys(assigned)}, {
-                    "$set": assigned, "$inc": {"final_base_page_revision": 1}}):
-                raise FinalError("The match changed. Its bases were not changed.")
-            if (bot := getattr(runtime, "bot", None)) is not None:
-                request_scout_views(bot, match.id, opponent_index)
-    else:
-        await match.save_changes()
-
-    if return_match_data:
-        return match
-
-    return embeds
+    return embeds, assigned

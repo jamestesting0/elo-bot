@@ -6,7 +6,7 @@ import interactions as ipy
 
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.game import DISTRICT_CODES_REVERSED
-from elo_bot.db import BaseLayout, BaseLink, Match
+from elo_bot.db import BaseLayout, BaseLink, EloFinal, Match
 from elo_bot.discord import runtime
 from elo_bot.extensions.match import MatchCommands
 from elo_bot.features.finals.hosting import accept_final_start, check_final_start
@@ -14,7 +14,7 @@ from elo_bot.features.finals.lifecycle import confirm_bracket, final_for_view
 from elo_bot.features.finals.matches import bind_thread, prepare_match, schedule_final_match
 from elo_bot.features.finals import scout_images
 from elo_bot.features.finals.scouting import FINAL_BASES_LOCKED, prepare_open_scouting
-from elo_bot.features.matches.attack_bases import choose_bases
+from elo_bot.features.matches.attack_bases import choose_bases, missing_bases_message
 from elo_bot.integrations.helper_api import (
     HelperJobCreateRejected, HelperJobCreateUnavailable, HelperJobCreated, HelperTrackingFailure,
 )
@@ -199,6 +199,68 @@ class TestFinalScouting(FinalUICase):
                                                 ephemeral=True)
         locked.send.assert_awaited_once_with(f"{ERROR_EMOJI} Your bases are locked because your opponent has started.",
                                              ephemeral=True)
+
+    async def test_parallel_pairings_share_one_helper_link_even_after_its_slot_is_cleared(self):
+        other = await prepare_match(self.final, "QF2")
+        district = self.source.final_districts[0]
+        link = self.link(district)
+        await BaseLayout(district=district, link=link, image_url="layout", quality="Excellent",
+                         expiration_date=time.time() + 3600).insert()
+        second_district = self.source.final_districts[1]
+        alternatives = {self.link(second_district) + suffix for suffix in ("1", "2")}
+        for alternative in alternatives:
+            await BaseLayout(district=second_district, link=alternative, image_url="layout", quality="Excellent",
+                             expiration_date=time.time() + 3600).insert()
+
+        async def draw(match):
+            attacker, defender = match.participants
+            return await choose_bases(match.token, MagicMock(id=attacker.user_id), MagicMock(id=defender.user_id),
+                                      return_match_data=True)
+
+        with patch.object(runtime, "bot", None, create=True), patch(
+                "elo_bot.features.matches.attack_bases.random.choices",
+                side_effect=lambda candidates, **_: [min(candidates, key=lambda base: base.link)]):
+            drawn = await asyncio.gather(draw(self.source), draw(other))
+            self.assertEqual({match.participants[1].bases[1].link for match in drawn}, alternatives)
+            winners = [match for match in drawn if match.participants[1].bases[0]]
+            self.assertEqual(len(winners), 1)
+            saved = await Match.get(winners[0].id)
+            self.assertEqual(saved.participants[1].bases[0].link, link)
+            await saved.set({"participants.1.bases.0": None})
+            retry = await draw(saved)
+            self.assertIsNone(retry.participants[1].bases[0])
+            refusal = missing_bases_message(retry, (1,))
+            self.assertIn(f"No unused Excellent Helper base is available for **{district}**", refusal)
+            self.assertNotIn(second_district, refusal)
+
+    async def test_first_draw_imports_only_existing_helper_assignments(self):
+        other = await prepare_match(self.final, "QF2")
+        generated, submitted = [self.link(d) for d in self.source.final_districts[:2]]
+        await self.source.set({
+            "participants.0.bases.0": BaseLink(link=generated, image="helper", base_quality="Excellent").model_dump(),
+            "participants.0.bases.1": BaseLink(link=submitted, image="player", scout_view=True).model_dump(),
+        })
+        for district, link in zip(other.final_districts, (generated, submitted)):
+            await BaseLayout(district=district, link=link, image_url="layout", quality="Excellent",
+                             expiration_date=time.time() + 3600).insert()
+        attacker, defender = other.participants
+        with patch.object(runtime, "bot", None, create=True):
+            drawn = await choose_bases(other.token, MagicMock(id=attacker.user_id), MagicMock(id=defender.user_id),
+                                       return_match_data=True)
+        self.assertIsNone(drawn.participants[1].bases[0])
+        self.assertEqual(drawn.participants[1].bases[1].link, submitted)
+
+    async def test_failed_helper_link_reservation_rolls_back_slot_before_scouting(self):
+        district = self.source.final_districts[0]
+        await BaseLayout(district=district, link=self.link(district), image_url="layout", quality="Excellent",
+                         expiration_date=time.time() + 3600).insert()
+        with patch.object(EloFinal, "set", new=AsyncMock(side_effect=RuntimeError("write failed"))), \
+                patch("elo_bot.features.matches.attack_bases.request_scout_views") as scout:
+            with self.assertRaisesRegex(RuntimeError, "write failed"):
+                await choose_bases(self.source.token, MagicMock(id=self.players[0]), MagicMock(id=self.players[1]))
+        self.assertIsNone((await Match.get(self.source.id)).participants[1].bases[0])
+        self.assertIsNone((await EloFinal.get(self.final.id)).used_helper_base_links)
+        scout.assert_not_called()
 
     async def test_assigning_helper_bases_starts_private_capture_before_scouting_opens(self):
         await self.schedule(60)

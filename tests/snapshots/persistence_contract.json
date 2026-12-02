@@ -2258,6 +2258,21 @@
       ],
       "default": null,
       "title": "Thread Cleanup At"
+     },
+     "used_helper_base_links": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Used Helper Base Links"
      }
     },
     "required": [

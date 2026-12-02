@@ -3,7 +3,7 @@
 - `/match queue` closes when the season's last raid weekend begins.
 - The season ends the following Monday, when the raid weekend finishes. Unfinished matches are deleted then.
 
-*If the Elo Final has not started 3 days after selection, the season extends to the next season end. All dates move with it.*
+*If the Elo Final has not started 2 weeks after selection, the season extends to the next season end. All dates move with it.*
 
 **Season Reset**
 At reset, you keep your floor plus 60% of the Elo above it, capped at 1400 Elo. Your starting floor is:

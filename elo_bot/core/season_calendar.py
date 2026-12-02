@@ -4,10 +4,10 @@ from datetime import UTC, datetime, timedelta
 SEASON_START_MONTHS = (2, 4, 6, 8, 10, 12)
 # Seasons turn over when the raid weekend ends: Monday 07:00 UTC.
 RAID_HOUR_UTC = 7
-SELECTION_BEFORE_END = timedelta(days=10)
+SELECTION_BEFORE_END = timedelta(weeks=2)
 QUEUE_CLOSE_BEFORE_END = timedelta(days=3)
-# A season whose Final has not started three days after its selection date runs on to the next boundary.
-EXTENSION_GRACE = timedelta(days=3)
+# A season whose Final has not started two weeks after its selection date runs on to the next boundary.
+EXTENSION_GRACE = timedelta(weeks=2)
 # `/season reset` runs around a boundary, sometimes a day early; the season it opens ends at a later one.
 RESET_TOLERANCE = timedelta(days=14)
 

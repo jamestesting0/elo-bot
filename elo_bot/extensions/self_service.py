@@ -12,6 +12,7 @@ from elo_bot.features.hosting.live.request import (
 )
 import elo_bot.features.base_store.live_controls as live_store_controls
 from elo_bot.features.base_store import controls as base_store_controls
+from elo_bot.features.base_store.match_adapters import sync_base_store_slots
 from elo_bot.features.base_store.models import StoredBaseActionRequest
 import elo_bot.features.hosting.war.helper_spectate as helper_spectate
 import elo_bot.features.hosting.self_hosted.hosting as self_hosting
@@ -169,7 +170,9 @@ class SelfCommands(ipy.Extension):
                 StoredBaseActionRequest(str(match.token), index, store.reservation_id, store.message_id),
             )
             return
-        clans = await Clan.find_all().to_list()
+        # Helper stores the opponent's bases in an empty slot, so only clans with one can host.
+        free_slots = await sync_base_store_slots(bot=self.bot)
+        clans = [clan for clan in await Clan.find_all().to_list() if free_slots.get(clan.tag)]
         available_clans = [clan for clan in clans if clan.availability_str == "Available"]
         if not available_clans:
             await ctx.send(

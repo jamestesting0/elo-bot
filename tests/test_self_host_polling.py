@@ -12,6 +12,7 @@ from elo_bot.features.hosting.war import result_store_task
 from elo_bot.extensions.self_service import SelfCommands
 from elo_bot.integrations.helper_api import HelperJob
 from elo_bot.config.emojis import CROSS_EMOJI, ERROR_EMOJI, LOADING_EMOJI, SUCCESS_EMOJI
+from elo_bot.config.game import BASE_STORE_SLOTS
 from tests._patch_sites import patch_sites
 
 
@@ -54,6 +55,9 @@ class TestSelfHostPolling(unittest.IsolatedAsyncioTestCase):
         self.bot.coc_client.get_player = AsyncMock(return_value=MagicMock(clan=None))
         self.start_war = AsyncMock(return_value=MagicMock(id=777))
         self.abort_war_start = AsyncMock(return_value=True)
+        # Every clan has an empty base slot unless a test says otherwise.
+        self.enterContext(patch("elo_bot.extensions.self_service.sync_base_store_slots", new=AsyncMock(
+            return_value=MagicMock(**{"get.return_value": list(BASE_STORE_SLOTS)}))))
         self.cog = SelfCommands(self.bot)
         self.cog.helper_api_base_url = f"http://127.0.0.1:{port}"
         self.cog.helper_api_key = "test-key"

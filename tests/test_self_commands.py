@@ -108,6 +108,9 @@ class TestSelfCommands(unittest.IsolatedAsyncioTestCase):
         self.self_commands_player_model = self.self_commands_player_patcher.start()
         self.addCleanup(self.self_commands_player_patcher.stop)
         self.self_commands_player_model.find_one = AsyncMock(return_value=MagicMock(tag="#PLAYER"))
+        # Every clan has an empty base slot unless a test says otherwise.
+        self.enterContext(patch("elo_bot.extensions.self_service.sync_base_store_slots", new=AsyncMock(
+            return_value=MagicMock(**{"get.return_value": list(BASE_STORE_SLOTS)}))))
         self.cog = SelfCommands(self.bot)
         self.cog.helper_api_base_url = f"http://127.0.0.1:{port}"
         self.cog.helper_api_key = "test-key"

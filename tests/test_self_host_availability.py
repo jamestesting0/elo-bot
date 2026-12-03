@@ -8,6 +8,8 @@ import interactions as ipy
 
 import elo_bot.features.hosting.self_hosted.hosting as self_hosting
 from elo_bot.extensions.self_service import SelfCommands
+from elo_bot.config.emojis import ERROR_EMOJI
+from elo_bot.config.game import BASE_STORE_SLOTS
 from elo_bot.config.ids import BOT_ID
 import elo_bot.features.matches.resources as resources_module
 import elo_bot.extensions.match.base_store as match_base_store_module
@@ -33,6 +35,9 @@ class TestSelfHostAvailability(unittest.IsolatedAsyncioTestCase):
         weekend_patcher = patch("elo_bot.extensions.self_service.is_raid_weekend", return_value=False)
         weekend_patcher.start()
         self.addCleanup(weekend_patcher.stop)
+        # Every clan has an empty base slot unless a test says otherwise.
+        self.enterContext(patch("elo_bot.extensions.self_service.sync_base_store_slots", new=AsyncMock(
+            return_value=MagicMock(**{"get.return_value": list(BASE_STORE_SLOTS)}))))
         self.cog = SelfCommands(self.bot)
         self.cog.helper_api_base_url = "http://127.0.0.1:1"
         self.cog.helper_api_key = "test-key"
@@ -162,6 +167,62 @@ class TestSelfHostAvailability(unittest.IsolatedAsyncioTestCase):
         # Then their current clan is selected before the shuffled fallback.
         self.bot.coc_client.get_clan.assert_awaited_once_with("#CURRENT")
         self.assertIs(automatic_host.await_args.args[2].clan, resolved_current)
+
+    async def test_self_host_skips_preferred_clan_whose_base_slots_are_held(self) -> None:
+        # Given the caller's current clan is available, but stored bases hold both of its slots.
+        ctx = self.make_context()
+        match = self.make_match()
+        full = MagicMock(tag="#FULL", availability_str="Available")
+        free = MagicMock(tag="#FREE", availability_str="Available")
+        resolved_free = MagicMock(tag="#FREE", name="Free Helper")
+        self.bot.coc_client.get_clan = AsyncMock(return_value=resolved_free)
+        self.bot.coc_client.get_player = AsyncMock(side_effect=[
+            MagicMock(clan=MagicMock(tag="#FULL")),
+            MagicMock(clan=None),
+        ])
+
+        with patch("elo_bot.extensions.self_service.Match") as match_model, \
+                patch("elo_bot.extensions.self_service.Clan") as clan_model, \
+                patch("elo_bot.extensions.self_service.sync_base_store_slots",
+                      new=AsyncMock(return_value={"#FULL": [], "#FREE": ["Slot 2"]})), \
+                patch("elo_bot.features.hosting.self_hosted.hosting.random.shuffle"), \
+                patch("elo_bot.extensions.self_service.host_war_automatically", new_callable=AsyncMock) as automatic_host:
+            match_model.find_one = AsyncMock(return_value=match)
+            clan_model.find_all.return_value.to_list = AsyncMock(return_value=[full, free])
+            clan_model.find_one = AsyncMock(return_value=free)
+
+            # When the caller requests automatic hosting without choosing a clan.
+            await self.cog.self_host_war.callback.func(self.cog, ctx)
+
+        # Then the clan with an empty slot hosts the match.
+        self.bot.coc_client.get_clan.assert_awaited_once_with("#FREE")
+        self.assertIs(automatic_host.await_args.args[2].clan, resolved_free)
+
+    async def test_self_host_refuses_when_no_available_clan_has_an_empty_slot(self) -> None:
+        # Given the only available clan has both slots held by stored bases.
+        ctx = self.make_context()
+        match = self.make_match()
+        full = MagicMock(tag="#FULL", availability_str="Available")
+        full.name = "Full Helper"
+
+        with patch("elo_bot.extensions.self_service.Match") as match_model, \
+                patch("elo_bot.extensions.self_service.Clan") as clan_model, \
+                patch("elo_bot.extensions.self_service.sync_base_store_slots",
+                      new=AsyncMock(return_value={"#FULL": []})), \
+                patch("elo_bot.extensions.self_service.confirm_pending_opponent_bases", new=AsyncMock(return_value=True)), \
+                patch("elo_bot.extensions.self_service.host_war_automatically", new_callable=AsyncMock) as automatic_host:
+            match_model.find_one = AsyncMock(return_value=match)
+            clan_model.find_all.return_value.to_list = AsyncMock(return_value=[full])
+
+            # When the caller requests automatic hosting.
+            await self.cog.self_host_war.callback.func(self.cog, ctx)
+
+        # Then nothing is hosted, and the full clan is not offered as available.
+        automatic_host.assert_not_awaited()
+        self.assertEqual(
+            ctx.send.await_args.args[0],
+            f"{ERROR_EMOJI} There are no available helper clans.\n\nAvailable clans:\n- None",
+        )
 
     async def test_self_host_finished_opponent_uses_recorded_attack_clan(self) -> None:
         # Given the caller is now in the clan where the opponent completed this match.

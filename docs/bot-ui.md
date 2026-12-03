@@ -223,6 +223,10 @@ Test the first, middle and last pages, invalid jumps and another user's click.
   🟡 created or waiting (and after a war abort), 🔵 both sides scheduled without both hosts,
   🟢 hosts set or the match is live, 🔴 result submitted. The name is a display: a rename can lag or fail, so
   actions decide from the saved match (`is_match_decided`) and treat a 🔴 name only as an extra block.
+- A private `LOADING_EMOJI` reply such as `Storing both players' bases…` is the command's status line. When
+  the work ends, edit that same message with the success or failure (`ctx.edit(message, content=...)`)
+  instead of sending another reply, so no loading message is left looking unfinished. Send a new reply only
+  for separate information, such as instructions that follow the result.
 - Owner notifications and image uploads to the owner DM use `silent=True`.
 
 Cached leaderboard results are labelled when a player-history refresh fails. The bot retries on its own.

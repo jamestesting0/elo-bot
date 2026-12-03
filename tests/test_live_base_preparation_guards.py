@@ -37,14 +37,14 @@ class TestLiveBasePreparationGuards(unittest.IsolatedAsyncioTestCase):
             {CLAN: ['Slot 1', 'Slot 2']}, {CLAN: ['Slot 2']},
         ])
         await self.store()
-        self.assertIn('no longer has both base slots free', self.f.ctx.send.await_args.args[0])
+        self.assertIn('no longer has both base slots free', self.f.ctx.edit.await_args.kwargs["content"])
         self.assertFalse(self.f.writes)
         self.assertFalse(self.f.http.create_payloads)
 
     async def test_missing_base_reports_the_player_and_district_without_claiming_slots(self):
         self.f.document['participants'][0]['bases'][0] = None
         await self.store()
-        message = self.f.ctx.send.await_args.args[0]
+        message = self.f.ctx.edit.await_args.kwargs["content"]
         self.assertIn('No eligible base', message)
         self.assertIn('<@222>', message)
         self.assertIn('Barbarian Camp', message)
@@ -61,7 +61,7 @@ class TestLiveBasePreparationGuards(unittest.IsolatedAsyncioTestCase):
         await self.store()
         self.assertFalse(self.f.http.create_payloads)
         self.assertTrue(all(p['base_store'] is None for p in self.f.document['participants']))
-        self.assertIn('changed', self.f.ctx.send.await_args.args[0])
+        self.assertIn('changed', self.f.ctx.edit.await_args.kwargs["content"])
 
     async def test_changed_base_after_first_job_prevents_second_and_success_controls(self):
         original = self.f.write.side_effect

@@ -6,7 +6,7 @@ from elo_bot.discord.mentions import mention_user
 
 
 def live_base_snapshot_filter(match: Match) -> dict[str, JsonValue]:
-    # Mongo compares whole embedded documents by field order as well as values.
+    """Match the stored layouts by link; a Final adds scout images to the same bases while Helper stores them."""
     query: dict[str, JsonValue] = {}
     for side, participant in enumerate(match.participants):
         prefix = f"participants.{side}.bases"
@@ -15,7 +15,7 @@ def live_base_snapshot_filter(match: Match) -> dict[str, JsonValue]:
             if base is None:
                 query[f"{prefix}.{index}"] = None
             else:
-                query.update({f"{prefix}.{index}.{key}": value for key, value in base.model_dump().items()})
+                query[f"{prefix}.{index}.link"] = base.link
     return query
 
 

@@ -9,6 +9,7 @@ from elo_bot.features.base_store import live_service
 from elo_bot.features.base_store import live_publication
 from elo_bot.features.base_store import clan_lookup
 from elo_bot.features.base_store import schedule_clan
+from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.game import HOST_CLAN_CHOICES
 from elo_bot.config.presentation import CLAN_LINK_PREFIX
 from elo_bot.features.base_store.live import live_pair_ready, ready_live_reservation_id
@@ -201,9 +202,11 @@ class TestLiveBaseStorage(unittest.IsolatedAsyncioTestCase):
             self.f.runtime, self.f.ctx, await self.f.find({"token": "LIVE"}), clan_tag=other,
         )
 
-        # Then: nothing is reserved or sent to Helper.
-        self.assertIn(f"**{HOST_CLAN_CHOICES[1].name}** does not have both base slots free.",
-                      self.f.ctx.send.await_args.args[0])
+        # Then: nothing is reserved or sent to Helper, and the loading message shows why.
+        loading = self.f.ctx.send.await_args
+        self.assertIn("Storing both players' bases", loading.args[0])
+        self.assertEqual(self.f.ctx.edit.await_args.kwargs["content"],
+                         f"{ERROR_EMOJI} **{HOST_CLAN_CHOICES[1].name}** does not have both base slots free.")
         self.assertFalse(self.f.writes)
         self.assertFalse(self.f.http.create_payloads)
 
@@ -248,3 +251,23 @@ class TestLiveBaseStorage(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(store["ready"] for store in stores))
         self.assertEqual(stores[0]["message_id"], stores[1]["message_id"])
         self.assertEqual(self.f.messages[stores[0]["message_id"]].embeds[0].title, "**Bases Stored**")
+
+    async def test_scout_images_added_while_helper_stores_do_not_make_storage_incomplete(self):
+        # Given: a Final adds scout images to the chosen bases while Helper stores them.
+        async def store(_runtime, _ctx, payload):
+            for participant in self.f.document["participants"]:
+                for base in participant["bases"]:
+                    base.update(image="scout-image", scout_view=True)
+            return terminal_job("store_bases", "succeeded")
+
+        self.enterContext(patch.object(live_service, "store_bases_interactively", new=AsyncMock(side_effect=store)))
+
+        # When: both players' bases are stored.
+        await self.store()
+
+        # Then: both slots are ready and the loading message reports success.
+        stores = [p["base_store"] for p in self.f.document["participants"]]
+        self.assertTrue(all(store["ready"] for store in stores))
+        self.assertEqual(self.f.messages[stores[0]["message_id"]].embeds[0].title, "**Bases Stored**")
+        self.assertEqual(self.f.ctx.edit.await_args_list[-1].kwargs["content"],
+                         f"{SUCCESS_EMOJI} Both players' bases were stored successfully.")

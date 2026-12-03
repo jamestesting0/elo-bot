@@ -129,22 +129,30 @@ async def store_self_live_bases(
     if reason := live_storage_error(source):
         await ctx.send(f"{ERROR_EMOJI} {reason}", ephemeral=True)
         return
+    loading = None
     if not raid_autostore:
         if not await confirm_store_bases_availability(runtime, ctx):
             return
-        await ctx.send(f"{LOADING_EMOJI} Storing both players' bases…", ephemeral=True)
+        loading = await ctx.send(f"{LOADING_EMOJI} Storing both players' bases…", ephemeral=True)
+
+    async def respond(content: str) -> None:
+        # The outcome replaces "Storing both players' bases…" so that message never looks unfinished.
+        if loading is None:
+            await ctx.send(content, ephemeral=True)
+        else:
+            await ctx.edit(loading, content=content)
     pair_clan = await _pair_clan(runtime, source, clan_tag)
     if isinstance(pair_clan, BaseStorePreparationFailure):
-        await ctx.send(pair_clan.message, ephemeral=True)
+        await respond(pair_clan.message)
         return
     reservations = await live_start.reserve_live_start(str(source.token), pair_clan)
     if not isinstance(reservations, LiveStartReservations):
-        await ctx.send(f"{ERROR_EMOJI} The match or its helper clan is already in use. Please try again.", ephemeral=True)
+        await respond(f"{ERROR_EMOJI} The match or its helper clan is already in use. Please try again.")
         return
     try:
         prepared = await prepare_live_storage(runtime, source, pair_clan)
         if isinstance(prepared, BaseStorePreparationFailure):
-            await ctx.send(prepared.message, ephemeral=True)
+            await respond(prepared.message)
             return
         await runtime._base_store_sync_slots(pair_clan)
         if raid_autostore and not await _attach_pending_message(ctx, prepared):
@@ -168,18 +176,17 @@ async def store_self_live_bases(
                 complete = False
                 break
         if await publish_live_storage(runtime, ctx, prepared, helper_id=helper_id):
-            await ctx.send(
+            await respond(
                 f"{SUCCESS_EMOJI} Both players' bases were stored successfully." if complete
-                else f"{ERROR_EMOJI} Base storage is incomplete. The slots remain reserved; use Undo before retrying.",
-                ephemeral=True,
+                else f"{ERROR_EMOJI} Base storage is incomplete. The slots remain reserved; use Undo before retrying."
             )
             sides = (0, 1) if prepared.is_war else (0,)
             if complete and any(source.scheduled_host_clans[side] != pair_clan for side in sides):
                 await show_stored_host_clan(ctx, runtime.coc_client, prepared, sides, pair_clan)
     except (ipy.errors.HTTPException, PyMongoError):
         logging.exception("Paired base storage could not be completed for match %s", source.token)
-        await ctx.send(f"{ERROR_EMOJI} Base storage could not be confirmed. No reservations were released. "
-                       "Run the same store command again to recover its controls.", ephemeral=True)
+        await respond(f"{ERROR_EMOJI} Base storage could not be confirmed. No reservations were released. "
+                      "Run the same store command again to recover its controls.")
     finally:
         reservations.release()
 

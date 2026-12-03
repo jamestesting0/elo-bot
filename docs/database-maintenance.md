@@ -39,3 +39,29 @@ python scripts/check_base_link_index.py --database elo_bot
 The only possible write is creating the unique index when it is absent. No index
 is dropped or converted. If a build fails, do not delete data or disable
 constraints to pass the check.
+
+## Impossible base records
+
+Each base record is `[attacker, stars, destruction]` plus the attack time on newer records. Score entry
+now accepts only 0–3 stars and 0–100% destruction, but older records can hold impossible values
+(for example 86 stars), which inflate a base's Average Stars and its performance rank. The report
+lists each affected base with the record's position and its stars and destruction, without attacker IDs:
+
+```sh
+python scripts/repair_base_records.py --database elo_bot
+```
+
+After a tested backup, remove the reported records. A base whose records changed during the run is
+left unchanged and listed under `changed_during_run`; run the command again for it.
+
+```sh
+python scripts/repair_base_records.py --database elo_bot --apply
+python scripts/repair_base_records.py --database elo_bot
+```
+
+Only records with impossible values are removed. Valid records, including old ones without an attack
+time, stay.
+
+The report also lists recorded-match district scores outside that range under `recorded_match_scores`
+(match ID, player 1 or 2, district and values). They feed the Hitrate boards and `/player hitrates`, but they
+also produced Elo changes, so the script never edits them; correct them by hand with the match's result.

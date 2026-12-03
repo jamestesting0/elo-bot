@@ -24,7 +24,7 @@ from __future__ import annotations
 import json
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
 from interactions.models.discord.message import process_message_payload
@@ -55,7 +55,27 @@ class _Field:
         return (self.name, "!=", other)
 
 
+class _Ranking:
+    """The fields MongoDB computes for a computed sort (tests/integration covers the real pipeline)."""
+
+    def __init__(self, bases, events):
+        self._bases = bases
+        self._events = events
+
+    async def to_list(self):
+        self._events.append("rank")
+        return [SimpleNamespace(
+            id=base.id,
+            entries=len(base.records),
+            stars=sum(r[1] for r in base.records) / len(base.records) if base.records else None,
+            destruction=sum(r[2] for r in base.records) / len(base.records) if base.records else None,
+            latest_attack=max((r[3] for r in base.records if len(r) > 3), default=None),
+        ) for base in self._bases]
+
+
 class _ListQuery:
+    events: list = []
+
     def __init__(self, bases, filters, skip=0, limit=None, newest_first=False):
         self._bases = bases
         self._filters = list(filters)
@@ -70,8 +90,8 @@ class _ListQuery:
         self.sorted_by = field
         return _ListQuery(self._bases, self._filters, self._skip, self._limit, field == "-_id")
 
-    def project(self, _model):
-        return self
+    def aggregate(self, _pipeline, projection_model):
+        return _Ranking(self._matching(), self.events)
 
     def skip(self, n):
         return _ListQuery(self._bases, self._filters, n, self._limit, self._newest_first)
@@ -407,7 +427,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
             district="Barbarian Camp", embed_type="Performance", quality="Excellent",
             builder_id="111", page=1, total=2, field="**Performance**",
         )
-        district_ctx.defer.assert_not_awaited()
+        district_ctx.defer.assert_awaited_once_with(edit_origin=True)
         district_ctx.edit.assert_not_awaited()
         district_ctx.edit_origin.assert_awaited()
 
@@ -423,7 +443,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
             values=["Defense Log"],
         )
         await self.cog.base_list_embed_type_select.callback(embed_ctx)
-        embed_ctx.defer.assert_not_awaited()
+        embed_ctx.defer.assert_awaited_once_with(edit_origin=True)
         embed_ctx.edit.assert_not_awaited()
         embed_ctx.edit_origin.assert_awaited()
         converted = _discord_json_payload(embed_ctx.edit_origin.await_args.kwargs)
@@ -439,7 +459,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
             values=["Any"],
         )
         await self.cog.base_list_district_select.callback(any_ctx)
-        any_ctx.defer.assert_not_awaited()
+        any_ctx.defer.assert_awaited_once_with(edit_origin=True)
         any_ctx.edit.assert_not_awaited()
         any_ctx.edit_origin.assert_awaited()
         self._assert_selects(
@@ -529,7 +549,18 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         self._assert_selects(**page, page=2, sort="best")
         self.assertEqual(self._shown_base_id(), 4)
 
-        # When: the owner picks Newest first.
+        # When: the owner picks Worst Performance First and then Newest First.
+        events = []
+        self.enterContext(patch.object(_ListQuery, "events", events))
+        worst = self._component_ctx(custom_id="base_list_sort_select", values=["worst"])
+        worst.defer.side_effect = lambda **_: events.append("defer")
+        await self.cog.base_list_sort_select.callback.func(self.cog, worst)
+
+        # Then: the reply is deferred before the bases are ranked, so Discord does not time out.
+        self.assertEqual(events, ["defer", "rank"])
+        worst.defer.assert_awaited_once_with(edit_origin=True)
+        self.assertEqual(self._shown_base_id(), 6)
+
         sort_ctx = self._component_ctx(custom_id="base_list_sort_select", values=["newest"])
         await self.cog.base_list_sort_select.callback.func(self.cog, sort_ctx)
 

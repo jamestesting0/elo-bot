@@ -47,7 +47,7 @@ class TestBasePagination(unittest.IsolatedAsyncioTestCase):
 
                 query.sort.return_value.skip.assert_called_once_with(target)
                 query.sort.return_value.skip.return_value.limit.assert_called_once_with(1)
-                ctx.defer.assert_not_awaited()
+                ctx.defer.assert_awaited_once_with(edit_origin=True)
                 ctx.edit.assert_not_awaited()
                 ctx.edit_origin.assert_awaited_once()
                 components = ctx.edit_origin.await_args.kwargs["components"]
@@ -135,7 +135,7 @@ class TestBasePagination(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(components[3].components[2].disabled)
         ctx.edit.assert_awaited_once()
         ctx.message.edit.assert_not_awaited()
-        ctx.defer.assert_not_awaited()
+        ctx.defer.assert_awaited_once_with(edit_origin=True)
         ctx.send.assert_not_awaited()
 
     @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
@@ -159,7 +159,7 @@ class TestBasePagination(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
         ctx.edit.assert_not_awaited()
         ctx.message.edit.assert_not_awaited()
-        ctx.defer.assert_not_awaited()
+        ctx.defer.assert_awaited_once_with(edit_origin=True)
 
 
 if __name__ == "__main__":

@@ -206,7 +206,8 @@ in the queue. `/queue enable` lets matchmaking resume; matches already created a
 Paged results use the primary `◀️️` and `▶️` buttons, disabled at the first and last page, around the
 secondary page-number button where the view supports page jumps (`build_page_button`,
 `build_page_jump_modal`, `parse_page_number`). A one-page history keeps disabled arrows and its enabled
-page-number button. Navigation edits the originating message with `edit_origin`; a modal jump edits that
+page-number button. Navigation edits the originating message with `edit_origin`, after
+`defer(edit_origin=True)` when it reads the database, so a slow read never hits Discord's 3-second limit; a modal jump edits that
 same message, validates the range and rechecks ownership. Keep the selected season or scope consistent.
 Test the first, middle and last pages, invalid jumps and another user's click.
 

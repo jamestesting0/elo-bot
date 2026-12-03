@@ -131,6 +131,7 @@ class BaseListCommands:
             await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
                            ephemeral=True)
             return
+        await ctx.defer(edit_origin=True)
 
         district, index, embed_type, base_quality, builder_id, sort = _parse_base_list_id(ctx.custom_id)
         index += 1
@@ -150,6 +151,7 @@ class BaseListCommands:
             await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
                            ephemeral=True)
             return
+        await ctx.defer(edit_origin=True)
 
         district, index, embed_type, base_quality, builder_id, sort = _parse_base_list_id(ctx.custom_id)
         index -= 1
@@ -168,6 +170,7 @@ class BaseListCommands:
         if not _owns_base_list(ctx):
             await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
             return
+        await ctx.defer(edit_origin=True)
 
         _, base_id, page, _ = ctx.custom_id.split("|")
         district, index, embed_type, base_quality, builder_id, sort = _parse_base_list_state(ctx.message.components)
@@ -181,7 +184,6 @@ class BaseListCommands:
             await ctx.send(f"{ERROR_EMOJI} This base is no longer on this page.", ephemeral=True)
             return
 
-        await ctx.defer(edit_origin=True)
         state = BaseListState(district, index, embed_type, base_quality, builder_id, sort, total)
         await ctx.edit_origin(**await self._base_list_payload(ctx, base, state, defense_page=int(page)))
 
@@ -206,6 +208,7 @@ class BaseListCommands:
             await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
                            ephemeral=True)
             return
+        await ctx.defer(edit_origin=True)
 
         _, district, embed_type, base_quality, builder_id, *sort = ctx.custom_id.split("|")
         sort = sort[0] if sort else DEFAULT_BASE_LIST_SORT
@@ -237,6 +240,7 @@ class BaseListCommands:
             await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
                            ephemeral=True)
             return
+        await ctx.defer(edit_origin=True)
 
         district = ctx.values[0]
         _, _, embed_type, base_quality, builder_id, sort = _parse_base_list_state(ctx.message.components)
@@ -261,6 +265,7 @@ class BaseListCommands:
             await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
                            ephemeral=True)
             return
+        await ctx.defer(edit_origin=True)
 
         embed_type = ctx.values[0]
         district, index, _, base_quality, builder_id, sort = _parse_base_list_state(ctx.message.components)
@@ -279,6 +284,7 @@ class BaseListCommands:
             await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
                            ephemeral=True)
             return
+        await ctx.defer(edit_origin=True)
 
         sort = ctx.values[0]
         district, _, embed_type, base_quality, builder_id, _ = _parse_base_list_state(ctx.message.components)

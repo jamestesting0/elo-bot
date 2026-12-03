@@ -31,12 +31,29 @@ class BaseLeaderboardRow(BaseModel):
 
 
 class BaseListRow(BaseModel):
+    """What a computed sort needs from one base, computed by MongoDB so the records stay in the database."""
     model_config = ConfigDict(frozen=True)
     id: PydanticObjectId = Field(alias="_id")
-    records: list
+    entries: int
+    stars: float | None = None
+    destruction: float | None = None
+    latest_attack: float | None = None
 
     class Settings:
-        projection = {"_id": 1, "records": 1}
+        projection = {"_id": 1, "entries": 1, "stars": 1, "destruction": 1, "latest_attack": 1}
+
+
+def _record_values(position: int) -> dict:
+    # A record is [attacker, stars, destruction] plus the attack time on newer records.
+    return {"$map": {"input": "$records", "in": {"$arrayElemAt": ["$$this", position]}}}
+
+
+_LIST_SORT_FIELDS = {"$project": {
+    "entries": {"$size": "$records"},
+    "stars": {"$avg": _record_values(1)},
+    "destruction": {"$avg": _record_values(2)},
+    "latest_attack": {"$max": _record_values(3)},
+}}
 
 
 def _resolve_builder_id(bot: ipy.Client, builder_id: str) -> str | None:
@@ -63,19 +80,18 @@ def base_performance(records: list) -> tuple[float, float] | None:
 def _list_order(sort: str, row: BaseListRow) -> tuple:
     """Bases without the sorted value come last; equal bases keep the order they were added in."""
     if sort in ("best", "worst"):
-        performance = base_performance(row.records)
-        if performance is None:
+        if not row.entries:
             return 1, 0.0, 0.0, row.id
+        stars, destruction = performance_rank(row.stars, row.destruction)
         direction = -1 if sort == "worst" else 1
-        return 0, direction * performance[0], direction * performance[1], row.id
+        return 0, direction * stars, direction * destruction, row.id
     if sort in ("most", "fewest"):
-        return (-1 if sort == "most" else 1) * len(row.records), row.id
+        return (-1 if sort == "most" else 1) * row.entries, row.id
     if sort == "recent":
         # Older records were saved without an attack time.
-        latest = max((record[3] for record in row.records if len(record) > 3), default=None)
-        if latest is None:
-            return 1 if row.records else 2, 0.0, row.id
-        return 0, -latest, row.id
+        if row.latest_attack is None:
+            return 1 if row.entries else 2, 0.0, row.id
+        return 0, -row.latest_attack, row.id
     raise ValueError(f"Unknown base list sort: {sort}")
 
 
@@ -83,7 +99,8 @@ async def _one_listed_base(
         query: FindMany[BaseLayout], index: int, sort: str, *, total: int | None = None,
 ) -> tuple[BaseLayout | None, int]:
     if sort not in _ID_ORDERS:
-        rows = sorted(await query.project(BaseListRow).to_list(), key=lambda row: _list_order(sort, row))
+        rows = await query.aggregate([_LIST_SORT_FIELDS], projection_model=BaseListRow).to_list()
+        rows.sort(key=lambda row: _list_order(sort, row))
         if not 0 <= index < len(rows):
             return None, len(rows)
         return await BaseLayout.get(rows[index].id), len(rows)

@@ -29,6 +29,7 @@ class TestRaidAutostoreTask(unittest.IsolatedAsyncioTestCase):
         model.find_one = AsyncMock(return_value=None)
         self.model = model
         self.store = self.enterContext(patch.object(raid_task, "store_self_bases", new_callable=AsyncMock))
+        self.store_pair = self.enterContext(patch.object(raid_task, "store_self_live_bases", new_callable=AsyncMock))
         self.shuffle = self.enterContext(patch.object(raid_task.random, "shuffle", side_effect=lambda players: None))
 
     def log_text(self) -> str:
@@ -44,6 +45,24 @@ class TestRaidAutostoreTask(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([(request.match.thread, request.player) for request in requests],
                          [("90", 0), ("90", 1), ("100", 0), ("100", 1)])
         self.assertTrue(all(request.raid_autostore for request in requests))
+
+    async def test_scheduled_matches_go_first_and_a_scheduled_live_match_is_stored_as_a_pair(self) -> None:
+        # Given: an unscheduled match, a war side scheduled later, and a live match scheduled sooner.
+        unscheduled, war, live = make_match("90"), make_match("100"), make_match("200")
+        war.times[0] = war.scheduled_times[0] = 2_000_000_100
+        live.is_war = False
+        live.times = [2_000_000_000, 2_000_000_000]
+        live.scheduled_times = [2_000_000_000, 2_000_000_000]
+        self.matches = [unscheduled, war, live]
+        order = []
+        self.store_pair.side_effect = lambda _runtime, _ctx, match, **_kwargs: order.append((match.thread, "both"))
+        self.store.side_effect = lambda _runtime, _ctx, request: order.append((request.match.thread, request.player))
+
+        await raid_task.store_before_raid_weekend(self.runtime)
+
+        # Then: the soonest scheduled match is stored first, as a pair in one clan.
+        self.assertEqual(order, [("200", "both"), ("100", 0), ("100", 1), ("90", 0), ("90", 1)])
+        self.assertTrue(self.store_pair.await_args.kwargs["raid_autostore"])
 
     async def test_random_tie_break_uses_last_usable_slot_then_stops(self) -> None:
         self.matches = [make_match("100"), make_match("200")]
@@ -70,9 +89,7 @@ class TestRaidAutostoreTask(unittest.IsolatedAsyncioTestCase):
         await raid_task.store_before_raid_weekend(self.runtime)
 
         self.assertEqual([call.args[2].player for call in self.store.await_args_list], [0])
-        self.assertEqual(self.model.find.call_args.args[0]["$or"], [
-            {"times.0": None, "hosts.0": None}, {"times.1": None, "hosts.1": None},
-        ])
+        self.assertEqual(self.model.find.call_args.args[0], {"thread": {"$ne": None}})
         self.assertIn("<#100> side 1: no slot reserved", self.log_text())
 
     async def test_failed_player_does_not_block_remaining_eligible_players(self) -> None:
@@ -97,7 +114,7 @@ class TestRaidAutostoreTask(unittest.IsolatedAsyncioTestCase):
         self.store.assert_not_awaited()
         self.runtime.bot.fetch_channel.assert_awaited_once_with(RAID_AUTOSTORE_LOGS_CHANNEL)
         self.assertEqual(self.log_text(), (
-            "Checked **1** match(es) with an unstarted side.\n"
+            "Checked **1** match(es) with a match thread.\n"
             "Skipped <#100> side 1: already stored.\n"
             "Skipped <#100> side 2: opponent bases incomplete.\n"
         ))

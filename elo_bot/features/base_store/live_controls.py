@@ -11,6 +11,7 @@ from elo_bot.features.hosting.war.helper_base_store_availability import confirm_
 from elo_bot.features.hosting.war.stored_bases import HelperStoredBaseTerminalJob
 from elo_bot.features.base_store.live import live_pair_ready, live_stores
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
+from elo_bot.config.ids import LVL2_ROLES
 from elo_bot.features.matches.timing import hosting_started
 from elo_bot.core.match_results import is_match_finished
 from elo_bot.db import Match
@@ -18,11 +19,17 @@ from elo_bot.core.finals import FINAL_SELF_HOSTING_REFUSAL, is_final_match
 from elo_bot.features.matches.controls import check_current_match
 
 
-async def resolve_live_storage(ctx: ipy.ComponentContext) -> tuple[Match, str] | None:
+async def resolve_live_storage(
+        ctx: ipy.ComponentContext, *, allow_helpers: bool = False,
+) -> tuple[Match, str] | None:
     _, token, reservation_id = ctx.custom_id.split("|")
     match = await Match.find_one({"token": token, "thread": str(ctx.channel.id)})
-    if match is None or str(ctx.author.id) not in [p.user_id for p in match.participants[:2]]:
-        await ctx.send(f"{ERROR_EMOJI} Only a match participant can use these stored bases.", ephemeral=True)
+    is_participant = match is not None and str(ctx.author.id) in [p.user_id for p in match.participants[:2]]
+    # Helpers store pairs with `/match base store` and `/match base autostore`, so they can undo them too.
+    is_helper = allow_helpers and any(ctx.author.has_role(role) for role in LVL2_ROLES)
+    if match is None or not (is_participant or is_helper):
+        allowed = "a match participant or a helper" if allow_helpers else "a match participant"
+        await ctx.send(f"{ERROR_EMOJI} Only {allowed} can use these stored bases.", ephemeral=True)
         return None
     if not await check_current_match(ctx, match):
         return None
@@ -81,7 +88,7 @@ async def request_stored_live_match(coordinator: LiveRequestCoordinator, ctx: ip
 
 
 async def undo_live_storage(runtime: BaseStoreRuntime, ctx: ipy.ComponentContext) -> None:
-    resolved = await resolve_live_storage(ctx)
+    resolved = await resolve_live_storage(ctx, allow_helpers=True)
     if resolved is None:
         return
     match, reservation_id = resolved

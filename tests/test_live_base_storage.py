@@ -8,9 +8,12 @@ from pymongo.errors import PyMongoError
 from elo_bot.features.base_store import live_service
 from elo_bot.features.base_store import live_publication
 from elo_bot.features.base_store import clan_lookup
+from elo_bot.features.base_store import schedule_clan
+from elo_bot.config.game import HOST_CLAN_CHOICES
 from elo_bot.config.presentation import CLAN_LINK_PREFIX
 from elo_bot.features.base_store.live import live_pair_ready, ready_live_reservation_id
 from tests._live_base_fixture import CLAN, LiveBaseFixture
+from tests._stored_start_fixture import terminal_job
 
 
 class TestLiveBaseStorage(unittest.IsolatedAsyncioTestCase):
@@ -159,3 +162,89 @@ class TestLiveBaseStorage(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(ready_live_reservation_id(match, "a" * 16))
         match.participants[1].base_store.ready = False
         self.assertIsNone(ready_live_reservation_id(match, pair))
+
+    async def test_scheduled_live_match_stores_both_players_and_schedule_shows_the_clan(self):
+        # Given: a live match scheduled for later whose schedule names another host clan.
+        scheduled_at = 2_000_000_000
+        schedule = self.f.message()
+        schedule.embeds = [ipy.Embed(title="**Match Scheduled**", fields=[
+            ipy.EmbedField(name="**Host Clan**", value="[Old Clan](https://old.example)"),
+        ])]
+        self.f.document.update(is_war=False, times=[scheduled_at, scheduled_at],
+                               scheduled_times=[scheduled_at, scheduled_at],
+                               scheduled_host_clans=["#OLD", None], old_msgs=[schedule.id, None])
+        self.f.jobs(["succeeded", "succeeded"])
+
+        # When: both players' bases are stored.
+        with patch.object(schedule_clan, "publish_match_message", new_callable=AsyncMock) as publish:
+            await self.store()
+
+        # Then: the pair is ready to start, and Start Match will use the clan holding it.
+        stores = [p["base_store"] for p in self.f.document["participants"]]
+        self.assertTrue(all(store["ready"] for store in stores))
+        message = self.f.messages[stores[0]["message_id"]]
+        self.assertEqual(message.embeds[0].title, "**Bases Stored**")
+        self.assertEqual([b.label for b in message.components[0].components], ["Start Match", "Undo"])
+        self.assertEqual(self.f.document["scheduled_host_clans"], [CLAN, CLAN])
+        refreshed = publish.await_args.kwargs
+        self.assertIs(refreshed["existing_message"], schedule)
+        self.assertEqual(refreshed["embed"].fields[0].value, "[Stored Clan](https://clan.example)")
+        select = refreshed["components"][0].components[0]
+        self.assertEqual([option.value for option in select.options if option.default], [CLAN])
+
+    async def test_requested_clan_without_two_free_slots_is_refused(self):
+        # Given: a requested clan with no free base slots.
+        other = str(HOST_CLAN_CHOICES[1].value)
+
+        # When: both players' bases are stored there.
+        await live_service.store_self_live_bases(
+            self.f.runtime, self.f.ctx, await self.f.find({"token": "LIVE"}), clan_tag=other,
+        )
+
+        # Then: nothing is reserved or sent to Helper.
+        self.assertIn(f"**{HOST_CLAN_CHOICES[1].name}** does not have both base slots free.",
+                      self.f.ctx.send.await_args.args[0])
+        self.assertFalse(self.f.writes)
+        self.assertFalse(self.f.http.create_payloads)
+
+    async def test_manual_pair_reserves_both_slots_without_helper(self):
+        # When: a helper reserves both players' slots to store the bases by hand.
+        await live_service.reserve_live_bases_manually(
+            self.f.runtime, self.f.ctx, await self.f.find({"token": "LIVE"}), clan_tag=None, helper_id="333",
+        )
+
+        # Then: both slots are reserved and ready in one clan, and no Helper job ran.
+        self.assertFalse(self.f.http.create_payloads)
+        stores = [p["base_store"] for p in self.f.document["participants"]]
+        self.assertEqual([(s["clan_tag"], s["slot"], s["ready"]) for s in stores],
+                         [(CLAN, "Slot 1", True), (CLAN, "Slot 2", True)])
+        message = self.f.messages[stores[0]["message_id"]]
+        self.assertEqual(message.embeds[0].title, "**Base Slots Reserved**")
+        self.assertIn("333", message.embeds[0].fields[1].value)
+        instructions = self.f.ctx.send.await_args.args[0]
+        self.assertTrue(instructions.startswith("Please store the bases in **Stored Clan**."))
+        self.assertIn("**Slot 1 · <@222>'s Bases** (attacked by <@111>)", instructions)
+        self.assertIn("**Slot 2 · <@111>'s Bases** (attacked by <@222>)", instructions)
+        self.assertIn("https://base.example/222/0", instructions)
+
+    async def test_raid_pair_shows_pending_storage_then_stores_without_prompts(self):
+        # Given: Helper stores each slot successfully without an interaction to report progress.
+        helper = self.enterContext(patch.object(live_service, "store_bases", new=AsyncMock(
+            return_value=terminal_job("store_bases", "succeeded"),
+        )))
+        interactive = self.enterContext(patch.object(live_service, "store_bases_interactively", new_callable=AsyncMock))
+
+        # When: raid auto-store stores both players.
+        await live_service.store_self_live_bases(
+            self.f.runtime, self.f.ctx, await self.f.find({"token": "LIVE"}), raid_autostore=True,
+        )
+
+        # Then: the pending message is bound first, Helper stores both slots, and the same message shows the result.
+        pending = self.f.channel.send.await_args_list[0].kwargs["embed"]
+        self.assertIn("before raid weekend", pending.description)
+        self.assertEqual([call.args[2].slot for call in helper.await_args_list], [1, 2])
+        interactive.assert_not_awaited()
+        stores = [p["base_store"] for p in self.f.document["participants"]]
+        self.assertTrue(all(store["ready"] for store in stores))
+        self.assertEqual(stores[0]["message_id"], stores[1]["message_id"])
+        self.assertEqual(self.f.messages[stores[0]["message_id"]].embeds[0].title, "**Bases Stored**")

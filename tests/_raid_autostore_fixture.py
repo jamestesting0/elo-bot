@@ -101,7 +101,7 @@ class RaidAutostoreFixture(IsolatedAsyncioTestCase):
                 target = self.persisted
                 for part in parts[:-1]:
                     target = target[int(part)] if isinstance(target, list) else target[part]
-                target[parts[-1]] = deepcopy(value)
+                target[int(parts[-1]) if isinstance(target, list) else parts[-1]] = deepcopy(value)
             self.trace.append("claim" if "participants.0.base_store" in update["$set"] else "bind")
         return UpdateResult({"n": int(matched), "nModified": int(matched)}, acknowledged=True)
 

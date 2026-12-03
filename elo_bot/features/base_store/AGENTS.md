@@ -13,6 +13,7 @@ the success/control messages, and raid-weekend auto-storage.
 | `/self` stored bases | `self_service.py` |
 | Raid weekend auto-store | `raid_policy.py`, `raid_task.py` |
 | Start of a match on stored bases | `start.py` |
+| Scheduled host clan follows the stored bases' clan | `schedule_clan.py` |
 | Wrappers the match extension calls (test patch seam) | `match_adapters.py` |
 
 ## Reservation lifecycle

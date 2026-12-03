@@ -39,10 +39,12 @@ from elo_bot.features.base_store.models import (
     stored_base_matches,
 )
 from elo_bot.features.base_store.raid_task import store_before_raid_weekend
+from elo_bot.features.base_store.schedule_clan import show_stored_host_clan
 from elo_bot.features.base_store.start import StoredStartState
 from elo_bot.features.hosting.war.confirmation import PendingBaseConfirmation, confirm_pending_opponent_bases
 from elo_bot.features.matches.attack_bases import choose_bases
 from elo_bot.features.matches.controls import check_current_match
+from elo_bot.features.matches.timing import hosting_started
 from elo_bot.features.matches.resources import (
     ResourceClanReservation,
     ResourceMatchSideReservation,
@@ -51,6 +53,14 @@ from elo_bot.features.matches.resources import (
     try_reserve_resource_match_side,
 )
 from elo_bot.core.match_results import is_match_finished
+
+
+BOTH_PLAYERS = 2
+STORE_PLAYER_CHOICES = [
+    ipy.SlashCommandChoice(name="Player 1", value=0),
+    ipy.SlashCommandChoice(name="Player 2", value=1),
+    ipy.SlashCommandChoice(name="Both", value=BOTH_PLAYERS),
+]
 
 
 class MatchBaseStoreCommands:
@@ -134,30 +144,28 @@ class MatchBaseStoreCommands:
         name="player",
         description="The player to store bases for",
         opt_type=ipy.OptionType.INTEGER,
-        choices=[
-            ipy.SlashCommandChoice(name="Player 1", value=0),
-            ipy.SlashCommandChoice(name="Player 2", value=1)
-        ],
+        choices=STORE_PLAYER_CHOICES,
         required=True
     )
     @ipy.slash_option(
         name="clan",
-        description="The clan that will be used to store the bases",
+        description="The clan to store the bases in, or blank to choose one",
         opt_type=ipy.OptionType.STRING,
         choices=HOST_CLAN_CHOICES,
-        required=True
+        required=False
     )
     @ipy.slash_option(
         name="slot",
-        description="The slot in which the bases are stored",
+        description="The slot for one player's bases, or blank to choose one",
         opt_type=ipy.OptionType.STRING,
         choices=[
             ipy.SlashCommandChoice(name="Slot 1", value="Slot 1"),
             ipy.SlashCommandChoice(name="Slot 2", value="Slot 2"),
         ],
-        required=True
+        required=False
     )
-    async def match_base_store(self, ctx: ipy.SlashContext, player: int, clan: str, slot: str):
+    async def match_base_store(self, ctx: ipy.SlashContext, player: int, clan: str | None = None,
+                               slot: str | None = None):
         await ctx.defer(ephemeral=True)
 
         match = await Match.find_one(Match.thread == str(ctx.channel.id))
@@ -174,6 +182,18 @@ class MatchBaseStoreCommands:
         is_player = any(str(ctx.author.id) == p.user_id for p in match.participants[:2])
         if is_player and str(ctx.author.id) != str(self.bot.owner.id):
             await ctx.send(f"{ERROR_EMOJI} You cannot store bases as one of the players.", ephemeral=True)
+            return
+
+        if player == BOTH_PLAYERS:
+            if slot is not None:
+                await ctx.send(
+                    f"{ERROR_EMOJI} `slot` applies to one player. **Both** uses Slot 1 for Player 1 "
+                    "and Slot 2 for Player 2.", ephemeral=True,
+                )
+                return
+            await live_base_service.reserve_live_bases_manually(
+                self, ctx, match, clan_tag=clan, helper_id=str(ctx.author.id),
+            )
             return
 
         # resolve player/opponent indices
@@ -208,12 +228,16 @@ class MatchBaseStoreCommands:
         if is_match_finished(match, player=finished_player):
             await ctx.send(f"{ERROR_EMOJI} The match has already finished for <@{player_id}>.", ephemeral=True)
             return
+        if hosting_started(match, p_idx):
+            await ctx.send(f"{ERROR_EMOJI} The match has already started. No bases were stored.", ephemeral=True)
+            return
 
-        if slot not in BASE_STORE_SLOTS:
+        if slot is not None and slot not in BASE_STORE_SLOTS:
             await ctx.send(f"{ERROR_EMOJI} `{slot}` is not a valid base-store slot.", ephemeral=True)
             return
 
-        clan_obj = await self.coc_client.get_clan(clan)
+        previous_host_clan = match.scheduled_host_clans[p_idx]
+        clan_obj = await self.coc_client.get_clan(clan) if clan else None
         preparation = await self._prepare_base_store(BaseStorePreparationRequest(
             thread_id=str(ctx.channel.id),
             player=p_idx,
@@ -224,29 +248,32 @@ class MatchBaseStoreCommands:
             case BaseStorePreparationFailure(message=message):
                 await ctx.send(message, ephemeral=True)
                 return
-            case PreparedBaseStore(match=prepared_match):
+            case PreparedBaseStore(match=prepared_match, clan_tag=stored_clan, slot=stored_slot):
                 match = prepared_match
             case unreachable:
                 assert_never(unreachable)
+        clan_obj = clan_obj or await self.coc_client.get_clan(stored_clan)
 
         presentation = BaseStorePresentationRequest(
             match=match,
-            player=player,
+            player=p_idx,
             helper_id=str(ctx.author.id),
             clan=clan_obj,
             bases_stored=False,
         )
 
         if not await base_store_publication.publish_base_store_message(
-                ctx, presentation, base_store_presentation.build_manual_store_components(presentation, slot),
+                ctx, presentation, base_store_presentation.build_manual_store_components(presentation, stored_slot),
         ):
             return
         await ctx.send(
-            f"Please store the bases in the clan and slot you have selected.\n\n"
+            f"Please store the bases in **{clan_obj.name}**, **{stored_slot}**.\n\n"
             f"**<@{opponent_id}>'s Bases**\n{base_store_presentation.format_opponent_bases(presentation)}",
             suppress_embeds=True,
             ephemeral=True
         )
+        if stored_clan != previous_host_clan:
+            await show_stored_host_clan(ctx, self.coc_client, match, (p_idx,), stored_clan)
 
     @base_group.subcommand(sub_cmd_name="autostore", sub_cmd_description="Store bases with Helper for raid weekend")
     @ipy.max_concurrency(CHANNEL_USER_CONCURRENCY_BUCKET, 1)
@@ -254,13 +281,17 @@ class MatchBaseStoreCommands:
         name="player",
         description="The player to store bases for",
         opt_type=ipy.OptionType.INTEGER,
-        choices=[
-            ipy.SlashCommandChoice(name="Player 1", value=0),
-            ipy.SlashCommandChoice(name="Player 2", value=1)
-        ],
+        choices=STORE_PLAYER_CHOICES,
         required=True
     )
-    async def match_base_autostore(self, ctx: ipy.SlashContext, player: int):
+    @ipy.slash_option(
+        name="clan",
+        description="The clan to store the bases in, or blank to choose one",
+        opt_type=ipy.OptionType.STRING,
+        choices=HOST_CLAN_CHOICES,
+        required=False
+    )
+    async def match_base_autostore(self, ctx: ipy.SlashContext, player: int, clan: str | None = None):
         await ctx.defer(ephemeral=True)
 
         match = await Match.find_one(Match.thread == str(ctx.channel.id))
@@ -273,19 +304,24 @@ class MatchBaseStoreCommands:
 
         if not await check_current_match(ctx, match):
             return
-        p_idx = 0 if player == 0 else 1
+        players = (0, 1) if player == BOTH_PLAYERS else (player,)
         is_player = any(str(ctx.author.id) == p.user_id for p in match.participants[:2])
         if is_player and str(ctx.author.id) != str(self.bot.owner.id) and (
-            str(ctx.author.id) == match.participants[p_idx].user_id
+            str(ctx.author.id) in [match.participants[index].user_id for index in players]
             or not any(ctx.author.has_role(role) for role in LVL2_ROLES)
         ):
             await ctx.send(f"{ERROR_EMOJI} You cannot store bases as one of the players.", ephemeral=True)
             return
 
+        if player == BOTH_PLAYERS:
+            await live_base_service.store_self_live_bases(
+                self, ctx, match, clan_tag=clan, helper_id=str(ctx.author.id),
+            )
+            return
         await base_store_storage.store_self_bases(
             self,
             ctx,
-            SelfBaseStoreRequest(match=match, player=p_idx, helper_id=str(ctx.author.id)),
+            SelfBaseStoreRequest(match=match, player=player, helper_id=str(ctx.author.id), clan_tag=clan),
         )
 
     @ipy.component_callback(re.compile(r"undo_base_storage\|\w+\|\d+(?:\|\w+)?$"))

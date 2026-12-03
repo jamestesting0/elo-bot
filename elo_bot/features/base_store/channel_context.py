@@ -11,6 +11,10 @@ class ScheduledBaseStoreContext:
     bot: ipy.Client
     channel: ipy.ThreadChannel
 
+    @property
+    def channel_id(self) -> int:
+        return int(self.channel.id)
+
     async def send(self, content: str | None = None, *, embed: ipy.Embed | None = None,
                    components: list[ipy.Button] | None = None, ephemeral: bool = False) -> ipy.Message:
         return await self.channel.send(content=content, embed=embed, components=components or [])

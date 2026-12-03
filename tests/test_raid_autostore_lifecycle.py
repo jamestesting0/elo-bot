@@ -226,7 +226,7 @@ class TestRaidAutostoreLifecycle(RaidAutostoreFixture):
         self.assertTrue(all(self.messages[str(store["message_id"])]["embeds"][0]["title"] == "**Bases Stored**"
                             for store in stores))
         self.assertEqual(self.log_text(), (
-            "Checked **1** match(es) with an unstarted side.\n"
+            "Checked **1** match(es) with a match thread.\n"
             f"Stored <#100> side 1 in `{stores[0]['clan_tag']}` {stores[0]['slot']}.\n"
             f"Stored <#100> side 2 in `{stores[1]['clan_tag']}` {stores[1]['slot']}.\n"
         ))

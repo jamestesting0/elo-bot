@@ -531,6 +531,12 @@ class MatchHostingCommands:
                 await ctx.send(f"{ERROR_EMOJI} You are not the host of this match.", ephemeral=True)
                 return
             clan = await self.coc_client.get_clan(ctx.values[0])
+            if any(
+                    (store := held_store(match.participants[side])) is not None and store.clan_tag != clan.tag
+                    for side in ((index,) if match.is_war else (0, 1))
+            ):
+                await ctx.send(f"{ERROR_EMOJI} Select the clan that holds the stored bases.", ephemeral=True)
+                return
             chosen = list(match.scheduled_host_clans)
             chosen[index] = clan.tag
             if not await update_match_control(match, expected, {"scheduled_host_clans": chosen}):
@@ -1400,7 +1406,8 @@ class MatchHostingCommands:
     async def raid_weekend_start_notify(self):
         matches = await Match.find().to_list()
         for match in matches:
-            if not match.thread:
+            # Final players cannot store their own bases, so the reminder is for ordinary matches only.
+            if not match.thread or is_final_match(match):
                 continue
 
             # skip if match has ended

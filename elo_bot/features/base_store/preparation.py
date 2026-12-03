@@ -3,7 +3,7 @@ import logging
 from datetime import datetime
 from secrets import token_hex
 
-from elo_bot.config.game import BASE_STORE_SLOTS, HOST_CLAN_CHOICES
+from elo_bot.config.game import BASE_STORE_SLOTS
 from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.core.match_results import is_match_finished
 from elo_bot.features.results.operations import result_input_error
@@ -15,7 +15,7 @@ from elo_bot.features.base_store.models import (
     PreparedBaseStore,
 )
 from elo_bot.db import BaseStore, Match
-from elo_bot.features.base_store.raid_policy import eligible_for_raid_storage, select_raid_storage_slot
+from elo_bot.features.base_store.raid_policy import eligible_for_raid_storage, select_storage_slot
 from elo_bot.core.finals import FinalError
 from elo_bot.features.matches.controls import update_match
 
@@ -53,17 +53,19 @@ async def _claim_base_store(match: Match, player: int, store: BaseStore, *, raid
         })
     for index, participant in enumerate(match.participants[:2]):
         query[f"participants.{index}.result"] = participant.result
-    result = await update_match(match,
-        query,
-        {"$set": {
-            f"participants.{player}.opponent_bases_stored": True,
-            f"participants.{player}.base_store": store.model_dump(),
-        }},
-    )
-    if not result:
+    updates = {
+        f"participants.{player}.opponent_bases_stored": True,
+        f"participants.{player}.base_store": store.model_dump(),
+    }
+    if match.is_war:
+        # A war side starts in its scheduled host clan, so that clan follows the stored bases.
+        updates[f"scheduled_host_clans.{player}"] = store.clan_tag
+    if not await update_match(match, query, {"$set": updates}):
         return False
     match.participants[player].opponent_bases_stored = True
     match.participants[player].base_store = store
+    if match.is_war:
+        match.scheduled_host_clans[player] = store.clan_tag
     match._sync_base_store_state(player)
     return True
 
@@ -96,15 +98,9 @@ async def prepare_base_store(
             )
         if request.clan is None:
             slot_map = await runtime._base_store_sync_slots()
-            selection = select_raid_storage_slot(match, request.player, slot_map) if request.raid_autostore else next(
-                (
-                    (str(clan_choice.value), slot)
-                    for slot in BASE_STORE_SLOTS
-                    for clan_choice in HOST_CLAN_CHOICES
-                    if slot in slot_map.get(str(clan_choice.value), [])
-                ),
-                None,
-            )
+            if request.slot:
+                slot_map = {tag: [slot for slot in slots if slot == request.slot] for tag, slots in slot_map.items()}
+            selection = select_storage_slot(match, request.player, slot_map, raid=request.raid_autostore)
             if selection is None:
                 return BaseStorePreparationFailure(
                     f"{ERROR_EMOJI} No slot can be used while keeping free slots in two different clans."
@@ -113,15 +109,19 @@ async def prepare_base_store(
             clan_tag, slot = selection
         else:
             clan_tag = request.clan.tag
-            slot = request.slot
-            if slot not in BASE_STORE_SLOTS:
-                return BaseStorePreparationFailure(f"{ERROR_EMOJI} `{slot}` is not a valid base-store slot.")
             slot_map = await runtime._base_store_sync_slots(clan_tag)
             available_slots = slot_map.get(clan_tag)
             if available_slots is None:
                 return BaseStorePreparationFailure(
                     f"{ERROR_EMOJI} Unable to verify base-store slots for **{request.clan.name}**."
                 )
+            slot = request.slot or next((slot for slot in BASE_STORE_SLOTS if slot in available_slots), None)
+            if slot is None:
+                return BaseStorePreparationFailure(
+                    f"{ERROR_EMOJI} Both base slots in **{request.clan.name}** are already being used for stored bases."
+                )
+            if slot not in BASE_STORE_SLOTS:
+                return BaseStorePreparationFailure(f"{ERROR_EMOJI} `{slot}` is not a valid base-store slot.")
             if slot not in available_slots:
                 return BaseStorePreparationFailure(
                     f"{ERROR_EMOJI} **{slot}** in **{request.clan.name}** is already being used for stored bases."
@@ -152,7 +152,9 @@ async def prepare_base_store(
         if request.raid_autostore and not all(match.participants[1 - request.player].bases):
             return BaseStorePreparationFailure(f"{ERROR_EMOJI} Not all bases could be selected. No slot was reserved.")
         if request.raid_autostore:
-            selection = select_raid_storage_slot(match, request.player, await runtime._base_store_sync_slots())
+            selection = select_storage_slot(
+                match, request.player, await runtime._base_store_sync_slots(), raid=True,
+            )
             if selection is None:
                 return BaseStorePreparationFailure(
                     f"{ERROR_EMOJI} No slot can be used while keeping free slots in two different clans."

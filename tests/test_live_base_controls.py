@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.features.base_store import storage
 from elo_bot.features.base_store import live_controls
 from elo_bot.features.hosting.live.request import parse_live_request_id
@@ -132,6 +133,29 @@ class TestLiveBaseControls(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.stored.components, [])
         self.assertEqual(self.stored.embeds[0].title, "**Base Storage Undone**")
         self.assertFalse(self.stored.embeds[0].description)
+
+    async def test_helper_outside_the_match_can_undo_but_an_outsider_cannot(self):
+        # Given: a pair stored by a helper with `/match base autostore`.
+        self.f.jobs(["succeeded", "succeeded"], "remove_bases")
+        self.f.ctx.custom_id = f"helper_stored_live_undo|LIVE|{PAIR}"
+        self.f.ctx.author.id = 333
+
+        # When: someone outside the match without a helper role presses Undo.
+        self.f.ctx.author.has_role = MagicMock(return_value=False)
+        await self.cog.self_stored_live_undo.callback.func(self.cog, self.f.ctx)
+
+        # Then: they are refused and both slots stay reserved.
+        self.assertEqual(self.f.ctx.send.await_args.args[0],
+                         f"{ERROR_EMOJI} Only a match participant or a helper can use these stored bases.")
+        self.assertTrue(all(p["base_store"] for p in self.f.document["participants"]))
+
+        # When: a helper outside the match presses Undo.
+        self.f.ctx.author.has_role = MagicMock(return_value=True)
+        await self.cog.self_stored_live_undo.callback.func(self.cog, self.f.ctx)
+
+        # Then: Helper removes both players' bases and both slots are released.
+        self.assertTrue(all(p["base_store"] is None for p in self.f.document["participants"]))
+        self.assertEqual(self.stored.embeds[0].title, "**Base Storage Undone**")
 
     def test_ordinary_live_request_id_still_parses_without_stored_context(self):
         parsed = parse_live_request_id("live_match_request|accept|LIVE|111|1000")

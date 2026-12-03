@@ -5,7 +5,7 @@ import interactions as ipy
 from beanie import PydanticObjectId
 
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
-from elo_bot.db import Match, Participant
+from elo_bot.db import BaseStore, Match, Participant
 from elo_bot.db.publication_models import MatchMessagePublication
 from elo_bot.extensions.match import MatchCommands, hosting
 
@@ -164,6 +164,21 @@ class TestMatchScheduling(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([field.name for field in fields], ["**Time**", "**Host**", "**Host Clan**"])
         self.assertEqual(fields[1].value, "Previously assigned host")
         self.assertIn("Selected Clan", fields[2].value)
+
+    async def test_scheduled_clan_must_be_the_clan_holding_stored_bases(self) -> None:
+        # Given: a scheduled war side whose bases are stored in another clan.
+        self.match.participants[0].base_store = BaseStore(clan_tag="#STORED", slot="Slot 1")
+        ctx = self.scheduled_control("host_clan_select", 0)
+        ctx.values = ["#CLAN"]
+        self.bot.coc_client.get_clan = AsyncMock(return_value=MagicMock(tag="#CLAN", name="Selected Clan"))
+
+        # When: a helper picks a different host clan on the schedule.
+        with patch.object(hosting, "update_match_control", new_callable=AsyncMock) as update:
+            await self.cog.host_clan_select.callback.func(self.cog, ctx)
+
+        # Then: the schedule keeps the clan Start Match can use.
+        update.assert_not_awaited()
+        self.assertEqual(ctx.send.await_args.args[0], f"{ERROR_EMOJI} Select the clan that holds the stored bases.")
 
     async def test_start_match_rejects_unauthorized_unconfigured_and_old_buttons(self) -> None:
         for roles, clan, message_id, expected in (

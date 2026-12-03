@@ -9,6 +9,7 @@ from elo_bot.features.base_store.clan_lookup import get_publication_clan
 from elo_bot.features.base_store.preparation import prepare_base_store
 from elo_bot.features.base_store.channel_context import ScheduledBaseStoreContext
 from elo_bot.features.base_store.raid_policy import eligible_for_raid_storage
+from elo_bot.features.base_store.schedule_clan import show_stored_host_clan
 from elo_bot.features.base_store.models import (
     BaseStorePreparationFailure,
     BaseStorePreparationRequest,
@@ -29,6 +30,7 @@ from elo_bot.integrations.helper_api import (
 )
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from elo_bot.discord.mentions import mention_user
+from elo_bot.features.matches.timing import hosting_started
 from elo_bot.db import Match
 
 
@@ -71,9 +73,10 @@ async def store_self_bases(
                         ephemeral=True,
                     )
                 return
-        if current_match.times[request.player] or current_match.hosts[request.player]:
+        if hosting_started(current_match, request.player):
             await ctx.send(f"{ERROR_EMOJI} The match has already started. No bases were stored.", ephemeral=True)
             return
+        previous_host_clan = current_match.scheduled_host_clans[request.player]
         if not request.raid_autostore and not await helper_base_store_availability.confirm_store_bases_availability(
                 runtime, ctx,
         ):
@@ -83,7 +86,7 @@ async def store_self_bases(
             BaseStorePreparationRequest(
                 thread_id=str(request.match.thread),
                 player=request.player,
-                clan=None,
+                clan=await runtime.coc_client.get_clan(request.clan_tag) if request.clan_tag else None,
                 slot=None,
                 raid_autostore=request.raid_autostore,
             ),
@@ -162,5 +165,7 @@ async def store_self_bases(
                 else f"{SUCCESS_EMOJI} The bases were stored successfully."
             )
             await ctx.send(response, ephemeral=True)
+            if not failure_reason and clan_tag != previous_host_clan:
+                await show_stored_host_clan(ctx, runtime.coc_client, prepared_match, (request.player,), clan_tag)
     finally:
         side_reservation.release()

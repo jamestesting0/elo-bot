@@ -13495,9 +13495,11 @@
    "name": "<LocalisedName: default_locale=english_us, value='match'>",
    "nsfw": false,
    "options": [
+    "SlashCommandOption()",
     "SlashCommandOption()"
    ],
    "parameters": {
+    "clan": "SlashCommandParameter(name='clan', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
     "player": "SlashCommandParameter(name='player', type=<class int>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
    },
    "post_run_callback": null,
@@ -13755,9 +13757,9 @@
     "SlashCommandOption()"
    ],
    "parameters": {
-    "clan": "SlashCommandParameter(name='clan', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
+    "clan": "SlashCommandParameter(name='clan', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
     "player": "SlashCommandParameter(name='player', type=<class int>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "slot": "SlashCommandParameter(name='slot', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
+    "slot": "SlashCommandParameter(name='slot', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)"
    },
    "post_run_callback": null,
    "pre_run_callback": null,
@@ -22411,6 +22413,11 @@
             "name": "Player 2",
             "name_localizations": null,
             "value": 1
+           },
+           {
+            "name": "Both",
+            "name_localizations": null,
+            "value": 2
            }
           ],
           "description": "The player to store bases for",
@@ -22423,6 +22430,72 @@
           "name_localizations": null,
           "required": true,
           "type": 4
+         },
+         {
+          "autocomplete": false,
+          "channel_types": null,
+          "choices": [
+           {
+            "name": "Balloon Moon",
+            "name_localizations": null,
+            "value": "#2RY0QP8GY"
+           },
+           {
+            "name": "Sen's Fortress",
+            "name_localizations": null,
+            "value": "#2JGGGR2QL"
+           },
+           {
+            "name": "BAMBOO DONATER",
+            "name_localizations": null,
+            "value": "#2YVGQ2YQL"
+           },
+           {
+            "name": "2 duals in 1",
+            "name_localizations": null,
+            "value": "#2J9GV29RV"
+           },
+           {
+            "name": "Helper's Forge",
+            "name_localizations": null,
+            "value": "#2J9CYJG88"
+           },
+           {
+            "name": "The Senate",
+            "name_localizations": null,
+            "value": "#2RGULPGUY"
+           },
+           {
+            "name": "Silent Stock",
+            "name_localizations": null,
+            "value": "#2GYQQGPUP"
+           },
+           {
+            "name": "✨✨✨✨✨✨✨✨✨✨",
+            "name_localizations": null,
+            "value": "#2R0VLCRPV"
+           },
+           {
+            "name": "Star ⭐️",
+            "name_localizations": null,
+            "value": "#2RRPQYCQY"
+           },
+           {
+            "name": "Asterism",
+            "name_localizations": null,
+            "value": "#2JYGQG9G0"
+           }
+          ],
+          "description": "The clan to store the bases in, or blank to choose one",
+          "description_localizations": null,
+          "max_length": null,
+          "max_value": null,
+          "min_length": null,
+          "min_value": null,
+          "name": "clan",
+          "name_localizations": null,
+          "required": false,
+          "type": 3
          }
         ],
         "type": 1
@@ -22719,6 +22792,11 @@
             "name": "Player 2",
             "name_localizations": null,
             "value": 1
+           },
+           {
+            "name": "Both",
+            "name_localizations": null,
+            "value": 2
            }
           ],
           "description": "The player to store bases for",
@@ -22787,7 +22865,7 @@
             "value": "#2JYGQG9G0"
            }
           ],
-          "description": "The clan that will be used to store the bases",
+          "description": "The clan to store the bases in, or blank to choose one",
           "description_localizations": null,
           "max_length": null,
           "max_value": null,
@@ -22795,7 +22873,7 @@
           "min_value": null,
           "name": "clan",
           "name_localizations": null,
-          "required": true,
+          "required": false,
           "type": 3
          },
          {
@@ -22813,7 +22891,7 @@
             "value": "Slot 2"
            }
           ],
-          "description": "The slot in which the bases are stored",
+          "description": "The slot for one player's bases, or blank to choose one",
           "description_localizations": null,
           "max_length": null,
           "max_value": null,
@@ -22821,7 +22899,7 @@
           "min_value": null,
           "name": "slot",
           "name_localizations": null,
-          "required": true,
+          "required": false,
           "type": 3
          }
         ],

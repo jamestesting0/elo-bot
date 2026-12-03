@@ -525,6 +525,13 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
 - Scheduled thread posts show **Set the host clan**, **Host**, **Start Match**, and **Abort**. **Start Match**
   starts Helper hosting immediately in the selected clan and uses ready stored bases when available. Finals
   start sequentially. The same post shows **Match Started** and **Store Result** after hosting starts.
+- `/match base store` and `/match base autostore` take `player:` Player 1, Player 2 or Both and an optional
+  `clan:`; storage does not depend on whether the match is war-style or live. **Both** reserves Slot 1 for Player 1
+  and Slot 2 for Player 2 in one clan. Without `clan:`, storage prefers the scheduled host clan. A scheduled side's
+  host clan follows the clan holding its bases, so **Start Match** starts there, and **Set the host clan** refuses
+  other clans. Storage is refused once that side has started; a schedule alone does not count.
+- Raid auto-store handles scheduled matches first, earliest first, stores a scheduled live match as a pair, and
+  lets scheduled sides use the two slots it otherwise keeps free for helpers. The Thursday raid reminder skips Finals.
 - The sequential progress message (`**QF4 · Sequential Hosting**`) has no fields: a status line with the
   current phase and `updated` with a relative timestamp, followed by one row per district. It is edited only
   when its content changes, so the timestamp is the last change, not the last Helper check

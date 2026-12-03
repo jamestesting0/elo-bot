@@ -9,6 +9,7 @@ from elo_bot.config.game import BASE_STORE_SLOTS
 from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.features.results.operations import result_input_error
 from elo_bot.core.match_results import is_match_finished
+from elo_bot.features.matches.timing import hosting_started
 from elo_bot.db import BaseStore, Match
 from elo_bot.core.finals import FinalError
 from elo_bot.features.matches.controls import update_match
@@ -19,7 +20,7 @@ def live_storage_error(match: Match) -> str | None:
         return "This match does not have two participants."
     if any(is_match_finished(match, player=index) for index in (0, 1)) or result_input_error(match):
         return "This match has already finished or its results are being recorded."
-    if any(match.times) or any(match.hosts):
+    if hosting_started(match):
         return "This match has already started."
     if any(p.base_store or p.opponent_bases_stored for p in match.participants):
         return "A stored-slot reservation already exists. Use its Undo control before storing again."
@@ -79,7 +80,8 @@ async def prepare_live_storage(
             "is_autowin": {"$ne": True}, "autowin_winner_id": None, "result_operation": None,
             "final_districts": list(match.final_districts), **live_base_snapshot_filter(match),
         }
-        updates = {}
+        # Start Match starts in the scheduled host clan, so it follows the clan holding both players' bases.
+        updates = {"scheduled_host_clans": [clan_tag, clan_tag]}
         for index, participant in enumerate(match.participants):
             query.update({
                 f"participants.{index}.user_id": participant.user_id,
@@ -94,6 +96,7 @@ async def prepare_live_storage(
             return BaseStorePreparationFailure(
                 f"{ERROR_EMOJI} The match changed while bases were being prepared. Storage was not started."
             )
+        match.scheduled_host_clans = [clan_tag, clan_tag]
         for index, store in enumerate(stores):
             match.participants[index].base_store = store
             match.participants[index].opponent_bases_stored = True

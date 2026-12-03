@@ -287,6 +287,7 @@ class TestMatchCommands(MatchCommandsCase):
 
         # Mock match found
         mock_match_doc = MagicMock()
+        mock_match_doc.times, mock_match_doc.hosts, mock_match_doc.scheduled_times = [None, None], [None, None], [None, None]
         mock_match_doc.token = "TOKEN"
         mock_match_doc.participants = [MagicMock(user_id="123"), MagicMock(user_id="456")]
         mock_match_doc.participants[0].opponent_bases_stored = False
@@ -347,6 +348,7 @@ class TestMatchCommands(MatchCommandsCase):
         mock_sync_slots.return_value = {"#CLAN": ["Slot 1", "Slot 2"]}
 
         mock_match_doc = MagicMock()
+        mock_match_doc.times, mock_match_doc.hosts, mock_match_doc.scheduled_times = [None, None], [None, None], [None, None]
         mock_match_doc.token = "TOKEN"
         mock_match_doc.participants = [MagicMock(user_id="123"), MagicMock(user_id="456")]
         mock_match_doc.participants[0].opponent_bases_stored = False
@@ -416,6 +418,9 @@ class TestMatchCommands(MatchCommandsCase):
                 is_autowin=False,
                 participants=[participant, opponent],
                 final_districts=["D1", "D2", "D3"],
+                times=[None, None],
+                hosts=[None, None],
+                scheduled_times=[None, None],
             )
 
             async def save_changes():
@@ -506,6 +511,7 @@ class TestMatchCommands(MatchCommandsCase):
         mock_sync_slots.return_value = {"#CLAN": ["Slot 1", "Slot 2"]}
 
         mock_match_doc = MagicMock(result_operation=None, autowin_winner_id=None)
+        mock_match_doc.times, mock_match_doc.hosts, mock_match_doc.scheduled_times = [None, None], [None, None], [None, None]
         mock_match_doc.token = "TOKEN"
         mock_match_doc.participants = [MagicMock(user_id="123"), MagicMock(user_id="456")]
         mock_match_doc.participants[0].opponent_bases_stored = False
@@ -552,6 +558,7 @@ class TestMatchCommands(MatchCommandsCase):
             token="TOKEN", result_operation=None, autowin_winner_id=None,
             participants=[participant, MagicMock(user_id="456", opponent_bases_stored=False, base_store=None)],
         )
+        mock_match_doc.times, mock_match_doc.hosts, mock_match_doc.scheduled_times = [None, None], [None, None], [None, None]
         mock_match_doc.save_changes = AsyncMock()
         self.enable_base_store_clear(mock_match_doc)
         mock_match.find_one = AsyncMock(return_value=mock_match_doc)
@@ -572,6 +579,34 @@ class TestMatchCommands(MatchCommandsCase):
     @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))
     @patch("elo_bot.features.base_store.preparation.Match")
     @patch_sites(('elo_bot.extensions.match.base_store.choose_bases', 'elo_bot.features.matches.attack_bases.choose_bases'))
+    async def test_match_base_store_refuses_a_started_side_but_not_a_scheduled_one(
+            self, mock_choose_bases, mock_preparation_match, mock_match, mock_sync_slots):
+        mock_sync_slots.return_value = {}
+        for times, scheduled_times, expected_started in (([100, None], [None, None], True),
+                                                         ([100, None], [100, None], False)):
+            with self.subTest(scheduled=not expected_started):
+                ctx = MagicMock(spec=ipy.SlashContext)
+                ctx.channel.id = 12345
+                ctx.defer = AsyncMock()
+                ctx.send = AsyncMock()
+                ctx.author.id = 999
+                match = MagicMock(result_operation=None, autowin_winner_id=None, is_war=True,
+                                  times=times, hosts=["555", None], scheduled_times=scheduled_times)
+                match.participants = [MagicMock(user_id="123", opponent_bases_stored=False, base_store=None),
+                                      MagicMock(user_id="456", opponent_bases_stored=False, base_store=None)]
+                mock_match.find_one = AsyncMock(return_value=match)
+                mock_preparation_match.find_one = mock_match.find_one
+                with patch("elo_bot.extensions.match.MatchCommands.coc_client", new_callable=PropertyMock) as coc_client:
+                    coc_client.return_value.get_clan = AsyncMock(return_value=MagicMock(tag="#CLAN", name="Clan"))
+                    await self.cog.match_base_store.callback(ctx, player=0, clan="#CLAN", slot="Slot 1")
+
+                started_reply = "The match has already started. No bases were stored." in ctx.send.call_args[0][0]
+                self.assertEqual(started_reply, expected_started)
+
+    @patch_sites(('elo_bot.extensions.match.sync_base_store_slots', 'elo_bot.extensions.match.base_store.sync_base_store_slots', 'elo_bot.extensions.match.dashboards.sync_base_store_slots'))
+    @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))
+    @patch("elo_bot.features.base_store.preparation.Match")
+    @patch_sites(('elo_bot.extensions.match.base_store.choose_bases', 'elo_bot.features.matches.attack_bases.choose_bases'))
     async def test_match_base_store_blocks_unavailable_slot(
             self, mock_choose_bases, mock_preparation_match, mock_match, mock_sync_slots):
         ctx = MagicMock(spec=ipy.SlashContext)
@@ -586,6 +621,7 @@ class TestMatchCommands(MatchCommandsCase):
         mock_sync_slots.return_value = {"#CLAN": ["Slot 2"]}
 
         mock_match_doc = MagicMock(result_operation=None, autowin_winner_id=None)
+        mock_match_doc.times, mock_match_doc.hosts, mock_match_doc.scheduled_times = [None, None], [None, None], [None, None]
         mock_match_doc.participants = [MagicMock(user_id="123"), MagicMock(user_id="456")]
         mock_match_doc.participants[0].opponent_bases_stored = False
         mock_match_doc.participants[1].opponent_bases_stored = False
@@ -620,6 +656,7 @@ class TestMatchCommands(MatchCommandsCase):
         participant = MagicMock(user_id="123", opponent_bases_stored=False, base_store=None)
         mock_match.find_one = AsyncMock(return_value=MagicMock(
             participants=[participant, MagicMock(user_id="456")], result_operation=None, autowin_winner_id=None,
+            times=[None, None], hosts=[None, None], scheduled_times=[None, None],
         ))
         mock_preparation_match.find_one = mock_match.find_one
 

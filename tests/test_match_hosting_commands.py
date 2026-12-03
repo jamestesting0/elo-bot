@@ -1992,11 +1992,13 @@ class TestMatchCommands(MatchCommandsCase):
     @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))
     async def test_raid_weekend_start_notify_skips_ended_matches(self, mock_match):
         cases = [
-            ("autowin", True, [None] * 3, "match-thread"),
-            ("completed results", False, ["3.100"] * 3, "match-thread"),
-            ("red thread", False, [None] * 3, "🔴 match-thread"),
+            ("autowin", True, [None] * 3, "match-thread", "ordinary_three"),
+            ("completed results", False, ["3.100"] * 3, "match-thread", "ordinary_three"),
+            ("red thread", False, [None] * 3, "🔴 match-thread", "ordinary_three"),
+            # Final players cannot store their own bases, so the reminder does not apply to them.
+            ("final match", False, [None] * 3, "match-thread", "elo_final_seven"),
         ]
-        for reason, autowin, results, thread_name in cases:
+        for reason, autowin, results, thread_name, match_format in cases:
             with self.subTest(reason=reason):
                 thread = AsyncMock(spec=ipy.ThreadChannel)
                 thread.name = thread_name
@@ -2004,6 +2006,7 @@ class TestMatchCommands(MatchCommandsCase):
                 self.bot.fetch_channel = AsyncMock(return_value=thread)
                 match = MagicMock(spec=Match)
                 match.thread = "123"
+                match.format = match_format
                 match.is_autowin = autowin
                 match.participants = [
                     MagicMock(user_id=user_id, opponent_bases_stored=False, result=list(results))

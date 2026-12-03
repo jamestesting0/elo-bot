@@ -10,6 +10,8 @@ from elo_bot.config.ids import LVL2_ROLES, PLAYER_ROLE
 from elo_bot.db import Match, Participant
 from tests._patch_sites import patch_sites
 
+BOTH = 2
+
 
 class TestMatchBaseAutostore(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
@@ -26,13 +28,15 @@ class TestMatchBaseAutostore(unittest.IsolatedAsyncioTestCase):
         self.match.participants = [Participant(user_id="111"), Participant(user_id="222")]
         self.match.save_changes = AsyncMock()
 
-    async def _invoke(self, player: int) -> AsyncMock:
+    async def _invoke(self, player: int, **options) -> AsyncMock:
         with (
             patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match')) as match_model,
             patch_sites(('elo_bot.features.base_store.match_adapters.base_store_storage.store_self_bases', 'elo_bot.extensions.match.base_store.base_store_storage.store_self_bases'), new_callable=AsyncMock) as store,
+            patch("elo_bot.features.base_store.live_service.store_self_live_bases", new_callable=AsyncMock) as pair,
         ):
             match_model.find_one = AsyncMock(return_value=self.match)
-            await self.cog.match_base_autostore.callback.func(self.cog, self.ctx, player=player)
+            await self.cog.match_base_autostore.callback.func(self.cog, self.ctx, player=player, **options)
+        self.pair = pair
         return store
 
     async def test_level_two_helper_can_autostore_for_either_opponent(self) -> None:
@@ -122,6 +126,58 @@ class TestMatchBaseAutostore(unittest.IsolatedAsyncioTestCase):
             f"{ERROR_EMOJI} Unable to fetch a valid match, please make sure to use this command in a 1v1 thread!",
             ephemeral=True,
         )
+
+    async def test_both_stores_a_pair_in_the_requested_clan(self) -> None:
+        # Given: the invoker is a helper outside the match.
+        self.ctx.author.id = 333
+
+        # When: they autostore both players in a chosen clan.
+        store = await self._invoke(BOTH, clan="#CLAN")
+
+        # Then: one paired storage runs in that clan for this helper, with no single-side storage.
+        self.pair.assert_awaited_once_with(self.cog, self.ctx, self.match, clan_tag="#CLAN", helper_id="333")
+        store.assert_not_awaited()
+
+    async def test_level_two_participant_cannot_autostore_both(self) -> None:
+        # Given: a participant with a level 2 role, whose own side is part of "Both".
+        self.ctx.author.has_role.side_effect = lambda role_id: role_id == LVL2_ROLES[-1]
+
+        await self._invoke(BOTH)
+
+        self.pair.assert_not_awaited()
+        self.ctx.send.assert_awaited_once_with(
+            f"{ERROR_EMOJI} You cannot store bases as one of the players.", ephemeral=True,
+        )
+
+    async def test_one_player_is_stored_in_the_requested_clan(self) -> None:
+        self.ctx.author.id = 333
+
+        store = await self._invoke(1, clan="#CLAN")
+
+        store.assert_awaited_once_with(
+            self.cog, self.ctx, SelfBaseStoreRequest(match=self.match, player=1, helper_id="333", clan_tag="#CLAN"),
+        )
+
+    async def test_manual_both_reserves_a_pair_and_rejects_a_slot(self) -> None:
+        self.ctx.author.id = 333
+        for slot, reserved in (("Slot 1", False), (None, True)):
+            with self.subTest(slot=slot):
+                self.ctx.send.reset_mock()
+                with (
+                    patch_sites(('elo_bot.extensions.match.base_store.Match',)) as match_model,
+                    patch("elo_bot.features.base_store.live_service.reserve_live_bases_manually",
+                          new_callable=AsyncMock) as reserve,
+                ):
+                    match_model.find_one = AsyncMock(return_value=self.match)
+                    await self.cog.match_base_store.callback.func(
+                        self.cog, self.ctx, player=BOTH, clan="#CLAN", slot=slot,
+                    )
+                if reserved:
+                    reserve.assert_awaited_once_with(self.cog, self.ctx, self.match, clan_tag="#CLAN", helper_id="333")
+                else:
+                    reserve.assert_not_awaited()
+                    self.assertIn("**Both** uses Slot 1 for Player 1 and Slot 2 for Player 2",
+                                  self.ctx.send.await_args.args[0])
 
     async def test_level_two_participant_still_cannot_use_manual_base_store(self) -> None:
         # Given: a match participant has a level 2 role.

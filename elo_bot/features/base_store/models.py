@@ -58,6 +58,7 @@ class SelfBaseStoreRequest:
     player: int
     helper_id: str | None = None  # when set, overrides the default (bot user id)
     raid_autostore: bool = False
+    clan_tag: str | None = None  # when set, stores in this clan instead of choosing one
 
 
 @dataclass(frozen=True, slots=True)

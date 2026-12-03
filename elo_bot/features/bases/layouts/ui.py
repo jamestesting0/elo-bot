@@ -11,10 +11,19 @@ from elo_bot.discord.embeds import embed_color, footer_image
 from elo_bot.db import BaseLayout
 from elo_bot.discord.mentions import mention_user
 from elo_bot.discord.pagination import build_page_button
-from elo_bot.features.bases.layouts.queries import BaseLeaderboardRow
+from elo_bot.features.bases.layouts.queries import DEFAULT_BASE_LIST_SORT, BaseLeaderboardRow
 
 
 _DEFENSE_LOG_MAX_ENTRIES = 10
+BASE_LIST_SORTS = {
+    "best": "Best Performance First",
+    "worst": "Worst Performance First",
+    "most": "Most Entries First",
+    "fewest": "Fewest Entries First",
+    "recent": "Recently Attacked First",
+    "newest": "Newest First",
+    DEFAULT_BASE_LIST_SORT: "Oldest First",
+}
 
 
 def _fingerprint_status_emoji(status: str) -> ipy.PartialEmoji:
@@ -176,6 +185,7 @@ def construct_base_embed(
 
     if embed_type == "Performance":
         total_destruction = 0
+        total_stars = 0
         total_1stars = 0
         total_2stars = 0
         total_3stars = 0
@@ -185,6 +195,7 @@ def construct_base_embed(
         for record in base.records:
             total_entries += 1
             total_destruction += record[2]
+            total_stars += record[1]
             if record[1] == 1:
                 total_1stars += 1
             if record[1] == 2:
@@ -197,6 +208,7 @@ def construct_base_embed(
             value=f"⭐ Rate: `{total_1stars * 100 / total_entries if total_entries else 0:.2f}%`\n"
                   f"⭐⭐ Rate: `{total_2stars * 100 / total_entries if total_entries else 0:.2f}%`\n"
                   f"⭐⭐⭐ Rate: `{total_3stars * 100 / total_entries if total_entries else 0:.2f}%`\n"
+                  f"Average Stars: `{total_stars / total_entries if total_entries else 0:.2f}`\n"
                   f"Average Destruction: `{total_destruction / total_entries if total_entries else 0:.2f}%`\n"
                   f"Total Entries: `{total_entries}`"
         )
@@ -224,49 +236,64 @@ def _iter_message_components(components):
         yield from getattr(row, "components", [])
 
 
+def _parse_base_list_id(custom_id: str) -> tuple[str, int, str, str, str, str]:
+    """Read a pager button's state; buttons sent before sorting existed keep the original order."""
+    _, district, index, embed_type, base_quality, builder_id, *sort = custom_id.split("|")
+    return district, int(index), embed_type, base_quality, builder_id, sort[0] if sort else DEFAULT_BASE_LIST_SORT
+
+
 def _parse_base_list_state(components):
     for component in _iter_message_components(components):
         custom_id = getattr(component, "custom_id", None) or ""
         if custom_id.startswith("base_left|") or custom_id.startswith("base_right|"):
-            _, district, index, embed_type, base_quality, builder_id = custom_id.split("|")
-            return district, int(index), embed_type, base_quality, builder_id
+            return _parse_base_list_id(custom_id)
     raise ValueError("missing base list pagination state")
 
 
 def _build_base_list_components(
-        district: str, index: int, embed_type: str, base_quality: str, builder_id: str, total: int,
+        district: str, index: int, embed_type: str, base_quality: str, builder_id: str, total: int, sort: str,
 ):
     district_select = ipy.StringSelectMenu(
-        ipy.StringSelectOption(label="Any", value="Any"),
-        *(ipy.StringSelectOption(label=str(choice.name), value=str(choice.value)) for choice in DISTRICT_CHOICES),
+        ipy.StringSelectOption(label="All Districts", value="Any", default=district == "Any"),
+        *(ipy.StringSelectOption(label=str(choice.name), value=str(choice.value), default=district == str(choice.value))
+          for choice in DISTRICT_CHOICES),
         placeholder="📊 Select the district type",
         custom_id="base_list_district_select",
     )
     embed_type_select = ipy.StringSelectMenu(
-        ipy.StringSelectOption(label="Performance", value="Performance"),
-        ipy.StringSelectOption(label="Defense Log", value="Defense Log"),
+        *(ipy.StringSelectOption(label=value, value=value, default=embed_type == value)
+          for value in ("Performance", "Defense Log")),
         placeholder="📄 Select the embed type",
         custom_id="base_list_embed_type_select",
     )
+    sort_select = ipy.StringSelectMenu(
+        *(ipy.StringSelectOption(label=label, value=value, default=sort == value,
+                                 description="Default" if value == DEFAULT_BASE_LIST_SORT else None)
+          for value, label in BASE_LIST_SORTS.items()),
+        placeholder="↕️ Sort the bases",
+        custom_id="base_list_sort_select",
+    )
+    state = f"{district}|{index}|{embed_type}|{base_quality}|{builder_id}|{sort}"
     left_button = ipy.Button(
         style=ipy.ButtonStyle.PRIMARY,
         label="◀️️",
-        custom_id=f"base_left|{district}|{index}|{embed_type}|{base_quality}|{builder_id}",
+        custom_id=f"base_left|{state}",
         disabled=index == 0,
     )
     page_number_button = build_page_button(
         index + 1,
         total,
-        f"base_page|{district}|{embed_type}|{base_quality}|{builder_id}",
+        f"base_page|{district}|{embed_type}|{base_quality}|{builder_id}|{sort}",
     )
     right_button = ipy.Button(
         style=ipy.ButtonStyle.PRIMARY,
         label="▶️",
-        custom_id=f"base_right|{district}|{index}|{embed_type}|{base_quality}|{builder_id}",
+        custom_id=f"base_right|{state}",
         disabled=(total - 1 <= index),
     )
     return [
         ipy.ActionRow(district_select),
         ipy.ActionRow(embed_type_select),
+        ipy.ActionRow(sort_select),
         ipy.ActionRow(left_button, page_number_button, right_button),
     ]

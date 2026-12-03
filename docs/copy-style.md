@@ -41,6 +41,17 @@ Reuse the existing text for recurring situations instead of writing a variant:
 - Display a base URL as `[Base Link](url)`, keeping the destination intact. District lists can use the
   district name as the link label. Avoid printing the full URL in message content, descriptions or fields.
 
+## Capitalization
+
+- **Title Case for labels and headings**: embed titles and field names (`**Base Quality**`), inline stat labels
+  (`Average Stars:`), button labels (`Start Match`), select options and slash-command choices (`Oldest First`,
+  `All Districts`), modal titles (`Confirm Match`) and text-input labels. Lower-case short articles, conjunctions and
+  prepositions inside a label (`Jump to Page`, `Store Live Match Results`).
+- **Sentence case for anything read as a sentence**: messages, embed descriptions, select placeholders
+  (`📊 Select the district type`), select option descriptions (`Default`), command and option descriptions,
+  and notes.
+- Names keep their own capitals everywhere: Elo, Helper, Discord, districts, clans and players.
+
 ## Examples from Final
 
 Write `Season N Final` above the title on classic season-level embeds. The public betting board uses one

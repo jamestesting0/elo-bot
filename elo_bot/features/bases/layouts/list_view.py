@@ -18,6 +18,7 @@ class BaseListState:
     embed_type: str
     quality: str
     builder_id: str
+    sort: str
     total: int
 
 

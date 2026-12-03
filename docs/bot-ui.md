@@ -139,6 +139,8 @@ Leaderboards show `LB_ENTRIES_PER_PAGE` (10) rows. Each row is rank, name, value
 (`RANK_REVERSED_EMOJIS` for Elo Reversed); later ranks use `**#4**`. Derived metrics follow the count with an
 arrow (`` `30` → `2.10⭐ 81.50%` ``), predictions show `` `correct/eligible` → `pct%` ``, and tokens show
 `` `1,250` `` with the token icon plus `· Debt: …` when there is debt. Do not repeat column names on every row.
+Every performance ranking (Hitrate boards, the base leaderboard, `/base list` performance sorts) compares average
+stars as shown, to two decimals, first; average destruction only breaks a tie (`core/performance.py`).
 
 ## Components
 
@@ -178,11 +180,12 @@ in the queue. `/queue enable` lets matchmaking resume; matches already created a
 
 - `StringSelectMenu` placeholders start with an emoji and say what to choose: "🔍 Select a season",
   "📊 Select the leaderboard type", "🛡️ Set the host clan". Mark the current choice with `default=True`;
-  a preset district shows `✅ {district} (Preset)`. Trim option labels to 100 characters.
+  a preset district shows `✅ {district} (Preset)`. Trim option labels to 100 characters. A select that shows
+  the current choice needs no confirmation message after a pick.
 - Select menus go above button rows, never below them: the Final bracket's "🔍 View a match" select sits
   above 🔮 Predict, and leaderboard selects sit above the 🔄 refresh row. Keep the selected option when
   the leaderboard refreshes.
-- Modal titles are short noun phrases ("Jump to page", "Bug Response Form"). Use `ShortText` for single
+- Modal titles are short noun phrases ("Confirm Match", "Bug Response Form"). Use `ShortText` for single
   values and `ParagraphText` for multi-line input, with a placeholder that shows the format
   ("Format: [stars].[destruction]").
 - Every message, the Final prediction wizard included, is an embed with the standard footer and icon.
@@ -283,6 +286,12 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
 - The base submission outcome sent to the submitter (DM, or the command channel when DMs are closed) ends with a
   **Review ID** field holding the review message ID in inline code. Delivery retries use it to find a notice whose
   send was unconfirmed instead of sending a second one. Retries stop 24 hours after the decision.
+- `/base list` has district, embed-type and "↕️ Sort the bases" selects above its pager, each showing the current
+  choice; the `sort` option sets the first order. Sorts: best or worst performance, most or fewest entries,
+  recently attacked, newest, and oldest (the default, the only option with a description: `Default`). Picking a
+  sort returns to page 1, and the pager keeps it.
+  Bases without the sorted value (no entries, or no attack time) come last; ties keep the order bases were added.
+  The Performance section shows Average Stars before Average Destruction.
 
 Check layouts at desktop and narrow widths: wrapping, readable numbers, action labels and disabled states.
 Preserve the bot's existing styling rather than adding decorative headings, icons or controls to fill space.

@@ -76,7 +76,7 @@ class TestSimilarPagination(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(payload["components"]), 2)
                 actual = payload["components"][0].to_dict()
                 expected = base_listing_module._build_base_list_components(
-                    "Any", index, "Performance", "Any", "Any", total,
+                    "Any", index, "Performance", "Any", "Any", total, "oldest",
                 )[-1].to_dict()
                 for row in (actual, expected):
                     for button in row["components"]:

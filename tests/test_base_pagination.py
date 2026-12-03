@@ -36,6 +36,7 @@ class TestBasePagination(unittest.IsolatedAsyncioTestCase):
                 ctx = MagicMock(spec=ipy.ComponentContext)
                 ctx.author.id = 123
                 ctx.message.interaction.user = 123
+                # A button sent before sorting existed has no sort and keeps the original order.
                 ctx.custom_id = f"base_{direction}|Any|{source}|Performance|Any|Any"
                 ctx.defer = AsyncMock()
                 ctx.edit = AsyncMock()
@@ -50,15 +51,16 @@ class TestBasePagination(unittest.IsolatedAsyncioTestCase):
                 ctx.edit.assert_not_awaited()
                 ctx.edit_origin.assert_awaited_once()
                 components = ctx.edit_origin.await_args.kwargs["components"]
-                self.assertEqual(len(components), 3)
+                self.assertEqual(len(components), 4)
                 self.assertEqual(components[0].components[0].custom_id, "base_list_district_select")
                 self.assertEqual(components[1].components[0].custom_id, "base_list_embed_type_select")
-                page_button = components[2].components[1]
+                self.assertEqual(components[2].components[0].custom_id, "base_list_sort_select")
+                page_button = components[3].components[1]
                 self.assertEqual(page_button.label, f"{target + 1}/2")
-                self.assertEqual(page_button.custom_id, "base_page|Any|Performance|Any|Any")
+                self.assertEqual(page_button.custom_id, "base_page|Any|Performance|Any|Any|oldest")
                 self.assertFalse(page_button.disabled)
-                self.assertEqual(components[2].components[0].disabled, target == 0)
-                self.assertEqual(components[2].components[2].disabled, target == 1)
+                self.assertEqual(components[3].components[0].disabled, target == 0)
+                self.assertEqual(components[3].components[2].disabled, target == 1)
                 mock_construct_embed.assert_called_once_with(bases[target], "Performance", names={})
 
     async def test_page_button_opens_stateful_modal(self):
@@ -125,12 +127,12 @@ class TestBasePagination(unittest.IsolatedAsyncioTestCase):
         query.sort.return_value.skip.return_value.limit.assert_called_once_with(1)
         self.assertEqual(ctx.edit.await_args.args[0], "@original")
         components = ctx.edit.await_args.kwargs["components"]
-        self.assertEqual(len(components), 3)
+        self.assertEqual(len(components), 4)
         self.assertEqual(components[0].components[0].custom_id, "base_list_district_select")
-        page_button = components[2].components[1]
+        page_button = components[3].components[1]
         self.assertEqual(page_button.label, "3/3")
         self.assertFalse(page_button.disabled)
-        self.assertTrue(components[2].components[2].disabled)
+        self.assertTrue(components[3].components[2].disabled)
         ctx.edit.assert_awaited_once()
         ctx.message.edit.assert_not_awaited()
         ctx.defer.assert_not_awaited()

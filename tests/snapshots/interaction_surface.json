@@ -730,6 +730,7 @@
     "SlashCommandOption()",
     "SlashCommandOption()",
     "SlashCommandOption()",
+    "SlashCommandOption()",
     "SlashCommandOption()"
    ],
    "parameters": {
@@ -737,7 +738,8 @@
     "builder": "SlashCommandParameter(name='builder', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
     "district": "SlashCommandParameter(name='district', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='Any', converter=None, _option_name=None)",
     "embed_type": "SlashCommandParameter(name='embed_type', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='Performance', converter=None, _option_name=None)",
-    "hidden": "SlashCommandParameter(name='hidden', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=True, converter=None, _option_name=None)"
+    "hidden": "SlashCommandParameter(name='hidden', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=True, converter=None, _option_name=None)",
+    "sort": "SlashCommandParameter(name='sort', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='oldest', converter=None, _option_name=None)"
    },
    "post_run_callback": null,
    "pre_run_callback": null,
@@ -7321,6 +7323,7 @@
     "SlashCommandOption()",
     "SlashCommandOption()",
     "SlashCommandOption()",
+    "SlashCommandOption()",
     "SlashCommandOption()"
    ],
    "parameters": {
@@ -7328,7 +7331,8 @@
     "builder": "SlashCommandParameter(name='builder', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
     "district": "SlashCommandParameter(name='district', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='Any', converter=None, _option_name=None)",
     "embed_type": "SlashCommandParameter(name='embed_type', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='Performance', converter=None, _option_name=None)",
-    "hidden": "SlashCommandParameter(name='hidden', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=True, converter=None, _option_name=None)"
+    "hidden": "SlashCommandParameter(name='hidden', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=True, converter=None, _option_name=None)",
+    "sort": "SlashCommandParameter(name='sort', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='oldest', converter=None, _option_name=None)"
    },
    "post_run_callback": null,
    "pre_run_callback": null,
@@ -16271,6 +16275,37 @@
     "integration_types": [],
     "max_concurrency": "Missing",
     "name": "ComponentCallback::['base_list_embed_type_select']",
+    "nsfw": false,
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "name": "base_list_sort_select"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "BaseCommands",
+    "id": "base_list_sort_select",
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::['base_list_sort_select']",
     "nsfw": false,
     "post_run_callback": null,
     "pre_run_callback": null,
@@ -26827,6 +26862,57 @@
        {
         "autocomplete": false,
         "channel_types": null,
+        "choices": [
+         {
+          "name": "Best Performance First",
+          "name_localizations": null,
+          "value": "best"
+         },
+         {
+          "name": "Worst Performance First",
+          "name_localizations": null,
+          "value": "worst"
+         },
+         {
+          "name": "Most Entries First",
+          "name_localizations": null,
+          "value": "most"
+         },
+         {
+          "name": "Fewest Entries First",
+          "name_localizations": null,
+          "value": "fewest"
+         },
+         {
+          "name": "Recently Attacked First",
+          "name_localizations": null,
+          "value": "recent"
+         },
+         {
+          "name": "Newest First",
+          "name_localizations": null,
+          "value": "newest"
+         },
+         {
+          "name": "Oldest First",
+          "name_localizations": null,
+          "value": "oldest"
+         }
+        ],
+        "description": "The order of the bases",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "sort",
+        "name_localizations": null,
+        "required": false,
+        "type": 3
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
         "choices": [],
         "description": "Make the bot response hidden or not",
         "description_localizations": null,
@@ -32523,6 +32609,57 @@
         "name_localizations": null,
         "required": false,
         "type": 6
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [
+         {
+          "name": "Best Performance First",
+          "name_localizations": null,
+          "value": "best"
+         },
+         {
+          "name": "Worst Performance First",
+          "name_localizations": null,
+          "value": "worst"
+         },
+         {
+          "name": "Most Entries First",
+          "name_localizations": null,
+          "value": "most"
+         },
+         {
+          "name": "Fewest Entries First",
+          "name_localizations": null,
+          "value": "fewest"
+         },
+         {
+          "name": "Recently Attacked First",
+          "name_localizations": null,
+          "value": "recent"
+         },
+         {
+          "name": "Newest First",
+          "name_localizations": null,
+          "value": "newest"
+         },
+         {
+          "name": "Oldest First",
+          "name_localizations": null,
+          "value": "oldest"
+         }
+        ],
+        "description": "The order of the bases",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "sort",
+        "name_localizations": null,
+        "required": false,
+        "type": 3
        },
        {
         "autocomplete": false,

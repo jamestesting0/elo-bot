@@ -12,6 +12,7 @@ from elo_bot.config.presentation import FOOTER_TEXT, LB_ENTRIES_PER_PAGE, LB_TYP
 from elo_bot.discord.embeds import embed_color, footer_image
 from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, RANK_EMOJIS, RANK_REVERSED_EMOJIS, REFRESH_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.ids import GUILD_IDS
+from elo_bot.core.performance import performance_rank
 from elo_bot.db import RecordedMatch, Player, Season
 from elo_bot.discord.pagination import InvalidPageError, build_page_button, build_page_jump_modal, parse_page_number
 from elo_bot.features.seasons.selection import get_season_by_number, interpret_season_string
@@ -344,11 +345,11 @@ def _winrate(stats: _SeasonStats) -> float:
     return float(stats.wins / stats.match_count) * 100.0
 
 
-def _hitrate(stats: _SeasonStats) -> float:
+def _hitrate(stats: _SeasonStats) -> tuple[float, float]:
     attacks = stats.match_count * 3
     if not attacks:
-        return 0.0
-    return (stats.stars / attacks) * 1000 + (stats.destruction / attacks)
+        return 0.0, 0.0
+    return performance_rank(stats.stars / attacks, stats.destruction / attacks)
 
 
 def _district_count(stats: _SeasonStats, district: str) -> int:
@@ -356,12 +357,12 @@ def _district_count(stats: _SeasonStats, district: str) -> int:
     return 0 if totals is None else totals[0]
 
 
-def _district_hitrate(stats: _SeasonStats, district: str) -> float:
+def _district_hitrate(stats: _SeasonStats, district: str) -> tuple[float, float]:
     totals = stats.districts.get(district)
     if totals is None or not totals[0]:
-        return 0.0
+        return 0.0, 0.0
     count, stars, destruction = totals
-    return (stars / count) * 1000 + (destruction / count)
+    return performance_rank(stars / count, destruction / count)
 
 
 def _order_players(players: list[Player], lb_type: str, stats_of) -> list:
@@ -371,8 +372,10 @@ def _order_players(players: list[Player], lb_type: str, stats_of) -> list:
         def totals(player):
             return stats_of(player).qualities.get((tier, district), [0, 0, 0])
         eligible = [player for player in players if totals(player)[0] >= 5]
-        return sorted(eligible, key=lambda player: (totals(player)[1] * 1000 + totals(player)[2])
-                      / totals(player)[0], reverse=True)
+        def rank(player):
+            count, stars, destruction = totals(player)
+            return performance_rank(stars / count, destruction / count)
+        return sorted(eligible, key=rank, reverse=True)
     if lb_type == "Addiction":
         return sorted(players, key=lambda player: stats_of(player).match_count, reverse=True)
     if lb_type == "Winrate":

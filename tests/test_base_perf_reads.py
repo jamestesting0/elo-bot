@@ -10,7 +10,7 @@ from beanie.odm.utils.projection import get_projection
 from elo_bot.config.ids import BOT_ID
 from elo_bot.config.presentation import LINE_SEPERATOR_GIF
 from elo_bot.extensions.base import BaseCommands, manage
-from elo_bot.features.bases.layouts.queries import BaseLeaderboardRow, sort_bases
+from elo_bot.features.bases.layouts.queries import BaseLeaderboardRow, BaseListRow, sort_bases
 from elo_bot.features.bases.layouts.ui import construct_base_leaderboard_string
 from elo_bot.features.seasons.selection import SeasonWindowRow
 
@@ -30,6 +30,28 @@ class TestBaseReadPerformance(unittest.IsolatedAsyncioTestCase):
         projection_model = query.find.return_value.project.call_args.args[0]
         self.assertEqual(get_projection(projection_model), {"_id": 0, "builder_id": 1, "records": 1})
         self.assertEqual([row.builder_id for row in result], ["5", "2", "9"])
+
+    async def test_sort_ranks_shown_average_stars_before_destruction(self):
+        cases = {
+            # 1.50⭐ 90% allows fewer stars than 1.53⭐ 55%, so it ranks first despite more destruction.
+            "fewer stars": ([[0, 2, 90]] * 3 + [[0, 1, 90]] * 3, [[0, 2, 55]] * 53 + [[0, 1, 55]] * 47),
+            # 2.004⭐ and 1.996⭐ both show as 2.00⭐, so the lower destruction ranks first.
+            "equal shown stars": ([[0, 2, 60]] * 249 + [[0, 3, 60]], [[0, 2, 90]] * 249 + [[0, 1, 90]]),
+        }
+        for name, (better, worse) in cases.items():
+            with self.subTest(name):
+                query = MagicMock()
+                query.find.return_value.project.return_value.to_list = AsyncMock(return_value=[
+                    BaseLeaderboardRow(builder_id="worse", records=worse),
+                    BaseLeaderboardRow(builder_id="better", records=better),
+                ])
+
+                result = await sort_bases(query)
+
+                self.assertEqual([row.builder_id for row in result], ["better", "worse"])
+
+    def test_list_sort_projection_loads_only_ids_and_records(self):
+        self.assertEqual(get_projection(BaseListRow), {"_id": 1, "records": 1})
 
     def test_season_window_projection_omits_snapshots(self):
         self.assertEqual(get_projection(SeasonWindowRow), {"_id": 0, "season_number": 1, "start": 1, "end": 1})

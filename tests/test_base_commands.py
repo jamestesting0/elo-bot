@@ -190,17 +190,18 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         )
         ctx.send.assert_called_once()
 
-        # Check components (district select, embed-type select, pagination)
+        # Check components (district select, embed-type select, sort select, pagination)
         call_args = ctx.send.call_args
         self.assertIn("components", call_args.kwargs)
         components = call_args.kwargs["components"]
-        self.assertEqual(len(components), 3)
+        self.assertEqual(len(components), 4)
         self.assertEqual(components[0].components[0].custom_id, "base_list_district_select")
         self.assertEqual(components[1].components[0].custom_id, "base_list_embed_type_select")
-        page_number_button = components[2].components[1]
+        self.assertEqual(components[2].components[0].custom_id, "base_list_sort_select")
+        page_number_button = components[3].components[1]
         self.assertEqual(page_number_button.style, ipy.ButtonStyle.SECONDARY)
         self.assertEqual(page_number_button.label, "1/1")
-        self.assertEqual(page_number_button.custom_id, "base_page|Any|Performance|Any|Any")
+        self.assertEqual(page_number_button.custom_id, "base_page|Any|Performance|Any|Any|oldest")
         self.assertFalse(page_number_button.disabled)
 
     @patch_sites(('elo_bot.extensions.base.manage.construct_base_embed', 'elo_bot.extensions.base.listing.construct_base_embed', 'elo_bot.extensions.base.private.construct_base_embed', 'elo_bot.features.bases.layouts.private.construct_base_embed'))
@@ -237,7 +238,7 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         # Then: only unknown-builder bases are queried while pagination retains the bot selection.
         query.find.assert_called_once_with(("builder_id", None))
         components = ctx.send.await_args.kwargs["components"]
-        self.assertEqual(components[2].components[1].custom_id, "base_page|Any|Performance|Any|42")
+        self.assertEqual(components[3].components[1].custom_id, "base_page|Any|Performance|Any|42|oldest")
 
     @patch_sites(('elo_bot.extensions.base.submissions.validators.url', 'elo_bot.extensions.base.manage.validators.url', 'elo_bot.extensions.base.private.validators.url'))
     @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))

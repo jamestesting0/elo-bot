@@ -3,7 +3,7 @@ import re
 import interactions as ipy
 
 import elo_bot.extensions.base.groups as groups
-from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.config.game import DISTRICT_CHOICES
 from elo_bot.config.ids import (
     LVL1_ROLES,
@@ -16,9 +16,11 @@ from elo_bot.discord.members import member_guild
 from elo_bot.discord.pagination import InvalidPageError, build_page_jump_modal, parse_page_number
 from elo_bot.extensions.base.groups import BASE_QUALITY_CHOICES
 from elo_bot.features.bases.layouts.list_view import BaseListPayload, BaseListState, base_defense_card, base_list_card
-from elo_bot.features.bases.layouts.queries import _one_listed_base, _public_list_query
+from elo_bot.features.bases.layouts.queries import DEFAULT_BASE_LIST_SORT, _one_listed_base, _public_list_query
 from elo_bot.features.bases.layouts.ui import (
+    BASE_LIST_SORTS,
     _build_base_list_components,
+    _parse_base_list_id,
     _parse_base_list_state,
     base_embed_names,
     construct_base_embed,
@@ -38,7 +40,7 @@ class BaseListCommands:
             base: BaseLayout, state: BaseListState, *, defense_page: int = 0,
     ) -> BaseListPayload:
         rows = _build_base_list_components(
-            state.district, state.index, state.embed_type, state.quality, state.builder_id, state.total,
+            state.district, state.index, state.embed_type, state.quality, state.builder_id, state.total, state.sort,
         )
         message = ctx.message if isinstance(ctx, (ipy.ComponentContext, ipy.ModalContext)) else None
         has_card = message and any(isinstance(item, ipy.ContainerComponent) for item in message.components or [])
@@ -86,12 +88,19 @@ class BaseListCommands:
         opt_type=ipy.OptionType.USER
     )
     @ipy.slash_option(
+        name="sort",
+        description="The order of the bases",
+        opt_type=ipy.OptionType.STRING,
+        choices=[ipy.SlashCommandChoice(name=label, value=value) for value, label in BASE_LIST_SORTS.items()]
+    )
+    @ipy.slash_option(
         name="hidden",
         description="Make the bot response hidden or not",
         opt_type=ipy.OptionType.BOOLEAN
     )
     async def base_list(self, ctx: ipy.SlashContext, district: str = "Any", embed_type: str = "Performance",
-                        base_quality: str = "Any", builder: str = None, hidden: bool = True):
+                        base_quality: str = "Any", builder: str = None, sort: str = DEFAULT_BASE_LIST_SORT,
+                        hidden: bool = True):
         await ctx.defer(ephemeral=hidden)
 
         if not ctx.author.has_any_role(LVL1_ROLES):
@@ -99,7 +108,7 @@ class BaseListCommands:
 
         button_builder_state = str(builder.id) if builder else "Any"
         query = _public_list_query(self.bot, district, base_quality, button_builder_state)
-        base_doc, total = await _one_listed_base(query, 0)
+        base_doc, total = await _one_listed_base(query, 0, sort)
 
         # handle empty results
         if base_doc is None:
@@ -113,7 +122,7 @@ class BaseListCommands:
             await ctx.send(msg, ephemeral=hidden)
             return
 
-        state = BaseListState(district, 0, embed_type, base_quality, button_builder_state, total)
+        state = BaseListState(district, 0, embed_type, base_quality, button_builder_state, sort, total)
         await ctx.send(ephemeral=hidden, **await self._base_list_payload(ctx, base_doc, state))
 
     @ipy.component_callback(re.compile(r"^base_right\|.*\|\d+\|.*\|.*$"))
@@ -123,16 +132,16 @@ class BaseListCommands:
                            ephemeral=True)
             return
 
-        _, district, index_str, embed_type, base_quality, builder_id = ctx.custom_id.split("|")
-        index = int(index_str) + 1
+        district, index, embed_type, base_quality, builder_id, sort = _parse_base_list_id(ctx.custom_id)
+        index += 1
 
         query = _public_list_query(self.bot, district, base_quality, builder_id)
-        base, total = await _one_listed_base(query, index)
+        base, total = await _one_listed_base(query, index, sort)
         if base is None:
             await ctx.send(f"{ERROR_EMOJI} This page no longer exists.", ephemeral=True)
             return
 
-        state = BaseListState(district, index, embed_type, base_quality, builder_id, total)
+        state = BaseListState(district, index, embed_type, base_quality, builder_id, sort, total)
         await ctx.edit_origin(**await self._base_list_payload(ctx, base, state))
 
     @ipy.component_callback(re.compile(r"^base_left\|.*\|\d+\|.*$"))
@@ -142,16 +151,16 @@ class BaseListCommands:
                            ephemeral=True)
             return
 
-        _, district, index_str, embed_type, base_quality, builder_id = ctx.custom_id.split("|")
-        index = int(index_str) - 1
+        district, index, embed_type, base_quality, builder_id, sort = _parse_base_list_id(ctx.custom_id)
+        index -= 1
 
         query = _public_list_query(self.bot, district, base_quality, builder_id)
-        base, total = await _one_listed_base(query, index)
+        base, total = await _one_listed_base(query, index, sort)
         if base is None:
             await ctx.send(f"{ERROR_EMOJI} This page no longer exists.", ephemeral=True)
             return
 
-        state = BaseListState(district, index, embed_type, base_quality, builder_id, total)
+        state = BaseListState(district, index, embed_type, base_quality, builder_id, sort, total)
         await ctx.edit_origin(**await self._base_list_payload(ctx, base, state))
 
     @ipy.component_callback(re.compile(r"^base_defense\|[^|]+\|[0-9]+\|(newer|older)$"))
@@ -161,19 +170,19 @@ class BaseListCommands:
             return
 
         _, base_id, page, _ = ctx.custom_id.split("|")
-        district, index, embed_type, base_quality, builder_id = _parse_base_list_state(ctx.message.components)
+        district, index, embed_type, base_quality, builder_id, sort = _parse_base_list_state(ctx.message.components)
         if embed_type != "Defense Log":
             await ctx.send(f"{ERROR_EMOJI} Open the Defense Log to browse defenses.", ephemeral=True)
             return
 
         query = _public_list_query(self.bot, district, base_quality, builder_id)
-        base, total = await _one_listed_base(query, index)
+        base, total = await _one_listed_base(query, index, sort)
         if base is None or str(base.id) != base_id:
             await ctx.send(f"{ERROR_EMOJI} This base is no longer on this page.", ephemeral=True)
             return
 
         await ctx.defer(edit_origin=True)
-        state = BaseListState(district, index, embed_type, base_quality, builder_id, total)
+        state = BaseListState(district, index, embed_type, base_quality, builder_id, sort, total)
         await ctx.edit_origin(**await self._base_list_payload(ctx, base, state, defense_page=int(page)))
 
     @ipy.component_callback(re.compile(r"^base_page\|.*\|.*\|.*\|.*$"))
@@ -198,7 +207,8 @@ class BaseListCommands:
                            ephemeral=True)
             return
 
-        _, district, embed_type, base_quality, builder_id = ctx.custom_id.split("|")
+        _, district, embed_type, base_quality, builder_id, *sort = ctx.custom_id.split("|")
+        sort = sort[0] if sort else DEFAULT_BASE_LIST_SORT
         query = _public_list_query(self.bot, district, base_quality, builder_id)
 
         total = await query.count()
@@ -213,12 +223,12 @@ class BaseListCommands:
             return
 
         index = page - 1
-        base, total = await _one_listed_base(query, index, total=total)
+        base, total = await _one_listed_base(query, index, sort, total=total)
         if base is None:
             await ctx.send(f"{ERROR_EMOJI} This page no longer exists.", ephemeral=True)
             return
 
-        state = BaseListState(district, index, embed_type, base_quality, builder_id, total)
+        state = BaseListState(district, index, embed_type, base_quality, builder_id, sort, total)
         await ctx.edit("@original", **await self._base_list_payload(ctx, base, state))
 
     @ipy.component_callback("base_list_district_select")
@@ -229,9 +239,9 @@ class BaseListCommands:
             return
 
         district = ctx.values[0]
-        _, _, embed_type, base_quality, builder_id = _parse_base_list_state(ctx.message.components)
+        _, _, embed_type, base_quality, builder_id, sort = _parse_base_list_state(ctx.message.components)
         query = _public_list_query(self.bot, district, base_quality, builder_id)
-        base, total = await _one_listed_base(query, 0)
+        base, total = await _one_listed_base(query, 0, sort)
         if base is None:
             msg = f"{ERROR_EMOJI} No bases found for `{district}`"
             if base_quality != "Any":
@@ -242,9 +252,8 @@ class BaseListCommands:
             await ctx.send(msg, ephemeral=True)
             return
 
-        state = BaseListState(district, 0, embed_type, base_quality, builder_id, total)
+        state = BaseListState(district, 0, embed_type, base_quality, builder_id, sort, total)
         await ctx.edit_origin(**await self._base_list_payload(ctx, base, state))
-        await ctx.send(f"{SUCCESS_EMOJI} The district type is changed to `{district}`.", ephemeral=True)
 
     @ipy.component_callback("base_list_embed_type_select")
     async def base_list_embed_type_select(self, ctx: ipy.ComponentContext):
@@ -254,13 +263,30 @@ class BaseListCommands:
             return
 
         embed_type = ctx.values[0]
-        district, index, _, base_quality, builder_id = _parse_base_list_state(ctx.message.components)
+        district, index, _, base_quality, builder_id, sort = _parse_base_list_state(ctx.message.components)
         query = _public_list_query(self.bot, district, base_quality, builder_id)
-        base, total = await _one_listed_base(query, index)
+        base, total = await _one_listed_base(query, index, sort)
         if base is None:
             await ctx.send(f"{ERROR_EMOJI} This page no longer exists.", ephemeral=True)
             return
 
-        state = BaseListState(district, index, embed_type, base_quality, builder_id, total)
+        state = BaseListState(district, index, embed_type, base_quality, builder_id, sort, total)
         await ctx.edit_origin(**await self._base_list_payload(ctx, base, state))
-        await ctx.send(f"{SUCCESS_EMOJI} The embed type is changed to `{embed_type}`.", ephemeral=True)
+
+    @ipy.component_callback("base_list_sort_select")
+    async def base_list_sort_select(self, ctx: ipy.ComponentContext):
+        if not _owns_base_list(ctx):
+            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
+                           ephemeral=True)
+            return
+
+        sort = ctx.values[0]
+        district, _, embed_type, base_quality, builder_id, _ = _parse_base_list_state(ctx.message.components)
+        query = _public_list_query(self.bot, district, base_quality, builder_id)
+        base, total = await _one_listed_base(query, 0, sort)
+        if base is None:
+            await ctx.send(f"{ERROR_EMOJI} There are no matching bases anymore.", ephemeral=True)
+            return
+
+        state = BaseListState(district, 0, embed_type, base_quality, builder_id, sort, total)
+        await ctx.edit_origin(**await self._base_list_payload(ctx, base, state))

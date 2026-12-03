@@ -44,6 +44,31 @@ class TestLeaderboardTiers(unittest.IsolatedAsyncioTestCase):
         clock = self.enterContext(patch("elo_bot.features.seasons.selection.datetime"))
         clock.now.return_value.timestamp.return_value = 1000
 
+    async def test_hitrate_boards_rank_average_stars_before_destruction(self):
+        # Given: in every district and on Good bases, "starry" averages 1.53⭐ 55% and "precise" 1.50⭐ 90%.
+        # Each attack is doubled so that both districts get the same attacks.
+        def doubled(attacks):
+            return [attack for attack in attacks for _ in range(2)]
+
+        precise = make_player("precise", doubled([("Good", 2, 90), ("Good", 1, 90)] * 3))
+        starry = make_player("starry", doubled([("Good", 2, 55)] * 53 + [("Good", 1, 55)] * 47))
+        self.cog._player_cache = [precise, starry]
+        await self.cog._warm_rankings()
+
+        for lb_type in ("Hitrate", "Capital Peak Hitrate"):
+            for tier in ("Overall", "Good"):
+                with self.subTest(lb_type=lb_type, tier=tier):
+                    # When: the board is read from the warmed cache and ranked without it.
+                    cached, _, _ = await self.cog._board_rows(
+                        lb_type, "1", 100, 200, 0, self.cog._seasons_cache, tier,
+                    )
+                    scoped = lb_type if tier == "Overall" else f"{lb_type}|{tier}"
+                    uncached = await sort_players([precise, starry], scoped, 100, 200)
+
+                    # Then: more average stars ranks first, whatever the destruction.
+                    self.assertEqual([player.user_id for player in cached], ["starry", "precise"])
+                    self.assertEqual([player.user_id for player in uncached], ["starry", "precise"])
+
     async def test_mixed_qualities_threshold_ranking_and_season_match_uncached(self):
         strong = make_player("strong", [("Good", 3, 80)] * 5 + [(None, 3, 100)])
         weak = make_player("weak", [("Good", 2, 100)] * 5 + [("Excellent", 3, 100)])

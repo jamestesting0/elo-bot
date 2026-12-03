@@ -31,12 +31,17 @@ from interactions.models.discord.message import process_message_payload
 
 from elo_bot.extensions.base import BaseCommands
 from elo_bot.config.game import DISTRICT_CHOICES
+from elo_bot.features.bases.layouts.queries import _one_listed_base
 from tests._patch_sites import patch_sites
 
 OWNER_ID = 111
 OTHER_USER_ID = 999
 BOT_ID = 42
 LEADERBOARD_SELECT_IDS = {"district_type_select", "base_quality_select"}
+SORT_LABELS = [
+    "Best Performance First", "Worst Performance First", "Most Entries First", "Fewest Entries First",
+    "Recently Attacked First", "Newest First", "Oldest First",
+]
 
 
 class _Field:
@@ -51,23 +56,28 @@ class _Field:
 
 
 class _ListQuery:
-    def __init__(self, bases, filters, skip=0, limit=None):
+    def __init__(self, bases, filters, skip=0, limit=None, newest_first=False):
         self._bases = bases
         self._filters = list(filters)
         self._skip = skip
         self._limit = limit
+        self._newest_first = newest_first
 
     def find(self, *predicates):
-        return _ListQuery(self._bases, self._filters + list(predicates), self._skip, self._limit)
+        return _ListQuery(self._bases, self._filters + list(predicates), self._skip, self._limit, self._newest_first)
 
-    def sort(self, _field):
-        return _ListQuery(self._bases, self._filters, self._skip, self._limit)
+    def sort(self, field):
+        self.sorted_by = field
+        return _ListQuery(self._bases, self._filters, self._skip, self._limit, field == "-_id")
+
+    def project(self, _model):
+        return self
 
     def skip(self, n):
-        return _ListQuery(self._bases, self._filters, n, self._limit)
+        return _ListQuery(self._bases, self._filters, n, self._limit, self._newest_first)
 
     def limit(self, n):
-        return _ListQuery(self._bases, self._filters, self._skip, n)
+        return _ListQuery(self._bases, self._filters, self._skip, n, self._newest_first)
 
     def _matching(self):
         results = list(self._bases)
@@ -76,7 +86,7 @@ class _ListQuery:
                 results = [base for base in results if getattr(base, field) == value]
             elif op == "!=":
                 results = [base for base in results if getattr(base, field) != value]
-        results.sort(key=lambda base: base.id)
+        results.sort(key=lambda base: base.id, reverse=self._newest_first)
         return results
 
     async def count(self):
@@ -101,11 +111,42 @@ def _base(base_id, district, quality, builder_id):
     )
 
 
+def _sorting_bases():
+    """Six Barbarian Camp bases, added in id order; records are (attacker, stars, destruction[, time])."""
+    records = {
+        1: [],
+        2: [("u", 1, 50, 100)],
+        3: [("u", 2, 80, 50), ("u", 1, 80, 300)],
+        4: [("u", 1, 70)],
+        5: [("u", 2, 60, 200), ("u", 1, 60, 250)],
+        6: [("u", 3, 100, 150)] * 3,
+    }
+    bases = [_base(base_id, "Barbarian Camp", "Excellent", "111") for base_id in records]
+    for base in bases:
+        base.records = records[base.id]
+    return bases
+
+
+EXPECTED_ORDERS = {
+    # 1.00⭐ 50%, 1.00⭐ 70%, 1.50⭐ 60%, 1.50⭐ 80%, 3.00⭐ 100%, then the base without entries.
+    "best": [2, 4, 5, 3, 6, 1],
+    "worst": [6, 3, 5, 4, 2, 1],
+    # Equal entries keep the order the bases were added in.
+    "most": [6, 3, 5, 2, 4, 1],
+    "fewest": [1, 2, 4, 3, 5, 6],
+    # Latest attack 300, 250, 150, 100; then an attack without a time; then a base never attacked.
+    "recent": [3, 5, 6, 2, 4, 1],
+    "newest": [6, 5, 4, 3, 2, 1],
+    "oldest": [1, 2, 3, 4, 5, 6],
+}
+
+
 def _install_store(mock_base_layout, bases):
     mock_base_layout.quality = _Field("quality")
     mock_base_layout.district = _Field("district")
     mock_base_layout.builder_id = _Field("builder_id")
     mock_base_layout.find.side_effect = lambda *predicates: _ListQuery(bases, predicates)
+    mock_base_layout.get = AsyncMock(side_effect=lambda base_id: next(base for base in bases if base.id == base_id))
 
 
 def _component_rows(components):
@@ -263,20 +304,25 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
     def _row(self, index):
         rows = [row for row in _component_rows(self.message.components) if isinstance(row, ipy.ActionRow)]
         self.assertIsInstance(self.message.components, list)
-        self.assertEqual(len(rows), 3)
+        self.assertEqual(len(rows), 4)
         return rows[index]
+
+    def _shown_base_id(self):
+        return int(self.message.embeds[0].description.split("clashofclans.com/")[1].split(")")[0])
 
     def _card(self):
         card = self.message.components[0]
         self.assertIsInstance(card, ipy.ContainerComponent)
         return card
 
-    def _assert_selects(self, *, district, embed_type, quality, builder_id, page, total, field):
+    def _assert_selects(self, *, district, embed_type, quality, builder_id, page, total, field, sort="oldest"):
         district_select = self._row(0).components[0]
         embed_select = self._row(1).components[0]
-        left, page_button, right = self._row(2).components
+        sort_select = self._row(2).components[0]
+        left, page_button, right = self._row(3).components
         self.assertEqual(district_select.custom_id, "base_list_district_select")
         self.assertEqual(embed_select.custom_id, "base_list_embed_type_select")
+        self.assertEqual(sort_select.custom_id, "base_list_sort_select")
         self.assertNotIn(district_select.custom_id, LEADERBOARD_SELECT_IDS)
         self.assertNotIn(embed_select.custom_id, LEADERBOARD_SELECT_IDS)
         self.assertEqual(
@@ -289,19 +335,27 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(
             self.publications[-1]["option_labels"],
-            ["Any", *(choice.value for choice in DISTRICT_CHOICES), "Performance", "Defense Log"],
+            ["All Districts", *(choice.value for choice in DISTRICT_CHOICES), "Performance", "Defense Log",
+             *SORT_LABELS],
+        )
+        # Each select shows the current choice, and only the default sort has a description.
+        for select, current in ((district_select, district), (embed_select, embed_type), (sort_select, sort)):
+            self.assertEqual([option.value for option in select.options if option.default], [current])
+        self.assertEqual(
+            [(option.value, option.description) for option in sort_select.options if option.description],
+            [("oldest", "Default")],
         )
         self.assertEqual(
             left.custom_id,
-            f"base_left|{district}|{page - 1}|{embed_type}|{quality}|{builder_id}",
+            f"base_left|{district}|{page - 1}|{embed_type}|{quality}|{builder_id}|{sort}",
         )
         self.assertEqual(
             page_button.custom_id,
-            f"base_page|{district}|{embed_type}|{quality}|{builder_id}",
+            f"base_page|{district}|{embed_type}|{quality}|{builder_id}|{sort}",
         )
         self.assertEqual(
             right.custom_id,
-            f"base_right|{district}|{page - 1}|{embed_type}|{quality}|{builder_id}",
+            f"base_right|{district}|{page - 1}|{embed_type}|{quality}|{builder_id}|{sort}",
         )
         self.assertEqual(page_button.label, f"{page}/{total}")
         self.assertEqual(left.disabled, page == 1)
@@ -357,7 +411,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         district_ctx.edit.assert_not_awaited()
         district_ctx.edit_origin.assert_awaited()
 
-        right_ctx = self._component_ctx(custom_id=self._row(2).components[2].custom_id)
+        right_ctx = self._component_ctx(custom_id=self._row(3).components[2].custom_id)
         await self.cog.base_right_button.callback(right_ctx)
         self._assert_selects(
             district="Barbarian Camp", embed_type="Performance", quality="Excellent",
@@ -394,7 +448,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(self._card().components[0].content.splitlines()[0], "**Barbarian Camp Base**")
 
-        page_id = self._row(2).components[1].custom_id
+        page_id = self._row(3).components[1].custom_id
         modal_ctx = self._modal_ctx(page_id.replace("base_page|", "base_page_modal|", 1))
         await self.cog.base_page_modal.callback(modal_ctx, page="3")
         self._assert_selects(
@@ -425,9 +479,12 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
             builder_id="111", page=3, total=3, field="**Defense Log**",
         )
 
-        self.assertEqual(len(self.followups), 5)
+        # The selects show what changed, so only refusals reply.
+        self.assertEqual(len(self.followups), 2)
         self.assertEqual(len(self.publications), 6)
-        for response_ctx in (district_ctx, embed_ctx, any_ctx, stranger_ctx, empty_ctx):
+        for response_ctx in (district_ctx, embed_ctx, any_ctx):
+            response_ctx.send.assert_not_awaited()
+        for response_ctx in (stranger_ctx, empty_ctx):
             response_ctx.send.assert_awaited_once()
             self.assertTrue(response_ctx.send.await_args.kwargs["ephemeral"])
 
@@ -439,6 +496,67 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         )
         self.assertFalse(self.message.embeds)
         self.assertFalse(any(isinstance(item, ipy.ActionRow) for item in self._card().components))
+
+    @patch_sites(('elo_bot.features.bases.layouts.queries.BaseLayout',))
+    async def test_each_sort_orders_every_page(self, mock_base_layout):
+        bases = _sorting_bases()
+        _install_store(mock_base_layout, bases)
+        for sort, expected in EXPECTED_ORDERS.items():
+            with self.subTest(sort=sort):
+                pages = [await _one_listed_base(_ListQuery(bases, []), index, sort) for index in range(len(bases))]
+
+                self.assertEqual([base.id for base, _ in pages], expected)
+                self.assertEqual({total for _, total in pages}, {6})
+                self.assertEqual(await _one_listed_base(_ListQuery(bases, []), 6, sort), (None, 6))
+
+    @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
+    async def test_sort_select_reorders_from_page_one_and_pagination_keeps_the_sort(self, mock_base_layout):
+        # Given: six Barbarian Camp bases with different results, and a Wizard Valley base the filter excludes.
+        _install_store(mock_base_layout, [*_sorting_bases(), _base(7, "Wizard Valley", "Excellent", "111")])
+        page = {"district": "Barbarian Camp", "embed_type": "Performance", "quality": "Any", "builder_id": "Any",
+                "total": 6, "field": "**Performance**"}
+
+        # When: the owner lists Barbarian Camp bases best first and turns the page.
+        await self.cog.base_list.callback.func(self.cog, self._slash_ctx(), district="Barbarian Camp", sort="best")
+        self._assert_selects(**page, page=1, sort="best")
+        self.assertEqual(self._shown_base_id(), 2)
+        self.assertIn("⭐⭐⭐ Rate: `0.00%`\nAverage Stars: `1.00`\nAverage Destruction: `50.00%`",
+                      self.message.embeds[0].fields[-1].value)
+        right = self._component_ctx(custom_id=self._row(3).components[2].custom_id)
+        await self.cog.base_right_button.callback.func(self.cog, right)
+
+        # Then: the second-best base is shown and the buttons keep the sort.
+        self._assert_selects(**page, page=2, sort="best")
+        self.assertEqual(self._shown_base_id(), 4)
+
+        # When: the owner picks Newest first.
+        sort_ctx = self._component_ctx(custom_id="base_list_sort_select", values=["newest"])
+        await self.cog.base_list_sort_select.callback.func(self.cog, sort_ctx)
+
+        # Then: the list restarts at page 1 in the new order, keeps its filters, and sends no extra reply.
+        self._assert_selects(**page, page=1, sort="newest")
+        self.assertEqual(self._shown_base_id(), 6)
+        sort_ctx.edit_origin.assert_awaited_once()
+        sort_ctx.send.assert_not_awaited()
+
+        # When: the owner jumps to page 3.
+        page_id = self._row(3).components[1].custom_id
+        modal_ctx = self._modal_ctx(page_id.replace("base_page|", "base_page_modal|", 1))
+        await self.cog.base_page_modal.callback.func(self.cog, modal_ctx, page="3")
+
+        # Then: page 3 of the newest-first order is shown.
+        self._assert_selects(**page, page=3, sort="newest")
+        self.assertEqual(self._shown_base_id(), 4)
+
+        # When: another user picks a sort.
+        before = _snapshot_message(self.message)
+        stranger = self._component_ctx(custom_id="base_list_sort_select", values=["best"], author_id=OTHER_USER_ID)
+        await self.cog.base_list_sort_select.callback.func(self.cog, stranger)
+
+        # Then: it is refused privately and the list is unchanged.
+        stranger.edit_origin.assert_not_awaited()
+        self.assertTrue(stranger.send.await_args.kwargs["ephemeral"])
+        self.assertEqual(_snapshot_message(self.message), before)
 
     @patch_sites(('elo_bot.features.bases.layouts.queries.BaseLayout',))
     async def test_defense_pager_stays_on_the_same_base_and_keeps_all_entries(self, mock_base_layout):
@@ -453,7 +571,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         await self.cog.base_list.callback.func(self.cog, slash_ctx, embed_type="Defense Log")
         self.assertTrue(slash_ctx.send.await_args.kwargs["ephemeral"])
         self.assertFalse(any(isinstance(item, ipy.ActionRow) for item in self._card().components))
-        ctx = self._component_ctx(custom_id=self._row(2).components[2].custom_id)
+        ctx = self._component_ctx(custom_id=self._row(3).components[2].custom_id)
         self.message.interaction = None
         self.message.interaction_metadata = SimpleNamespace(user=OWNER_ID)
         ctx.guild.fetch_member = AsyncMock(side_effect=lambda user_id: SimpleNamespace(
@@ -491,7 +609,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
 
         card = self._card()
         self.assertEqual(card.components[0].content, header)
-        self.assertEqual(self._row(2).components[1].label, "2/2")
+        self.assertEqual(self._row(3).components[1].label, "2/2")
         log, defense_pager = card.components[3:5]
         self.assertEqual(log.content.splitlines(), ["**Defense Log**", *expected[7:]])
         newer, page, older = defense_pager.components

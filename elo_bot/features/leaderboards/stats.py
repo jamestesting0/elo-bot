@@ -1,3 +1,4 @@
+from elo_bot.core.performance import performance_rank
 from elo_bot.db import RecordedMatch
 
 
@@ -64,13 +65,8 @@ def get_opponent_avg_destruction(season_matches: list[RecordedMatch], player_id:
     return float(sum(m.players[player_id].opponent_destruction for m in season_matches) / attacks)
 
 
-def get_hitrate(season_matches: list[RecordedMatch], player_id: str) -> float:
-    if not season_matches:
-        return 0.0
-
-    avg_stars = get_avg_stars(season_matches, player_id)
-    avg_destruction = get_avg_destruction(season_matches, player_id)
-    return avg_stars * 1000 + avg_destruction
+def get_hitrate(season_matches: list[RecordedMatch], player_id: str) -> tuple[float, float]:
+    return performance_rank(get_avg_stars(season_matches, player_id), get_avg_destruction(season_matches, player_id))
 
 
 def get_district_avg_stars(district_matches: list[RecordedMatch], district: str, player_id: str) -> float:
@@ -89,11 +85,8 @@ def get_district_avg_destruction(district_matches: list[RecordedMatch], district
         sum(m.players[player_id].districts[district].destruction for m in district_matches) / len(district_matches))
 
 
-def get_district_hitrate(district_matches: list[RecordedMatch], district: str, player_id: str) -> float:
-    if not district_matches:
-        return 0.0
-
-    avg_stars = get_district_avg_stars(district_matches, district, player_id)
-    avg_destruction = get_district_avg_destruction(district_matches, district, player_id)
-
-    return avg_stars * 1000 + avg_destruction
+def get_district_hitrate(district_matches: list[RecordedMatch], district: str, player_id: str) -> tuple[float, float]:
+    return performance_rank(
+        get_district_avg_stars(district_matches, district, player_id),
+        get_district_avg_destruction(district_matches, district, player_id),
+    )

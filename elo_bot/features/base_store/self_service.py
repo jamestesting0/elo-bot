@@ -6,7 +6,7 @@ import elo_bot.features.hosting.war.helper_base_store as helper_base_store
 import elo_bot.features.hosting.war.helper_base_store_availability as helper_base_store_availability
 import elo_bot.features.hosting.war.stored_bases as stored_bases
 from elo_bot.features.base_store.clan_lookup import get_publication_clan
-from elo_bot.features.base_store.preparation import prepare_base_store
+from elo_bot.features.base_store.preparation import BASE_STORE_RESERVATION_LOCK, prepare_base_store
 from elo_bot.features.base_store.channel_context import ScheduledBaseStoreContext
 from elo_bot.features.base_store.raid_policy import eligible_for_raid_storage
 from elo_bot.features.base_store.schedule_clan import show_stored_host_clan
@@ -133,13 +133,26 @@ async def store_self_bases(
                 case stored_bases.HelperStoredBaseTerminalJob(status="succeeded"):
                     pass
                 case HelperJobCreateRejected():
-                    failure_reason = "Helper rejected the store request after this slot was reserved."
-                case stored_bases.HelperStoredBaseTerminalJob(status="failed" | "cancelled"):
-                    failure_reason = "Helper stopped before confirming that all bases were stored."
-                case HelperTrackingFailure():
-                    failure_reason = "EloBot could not confirm whether Helper finished storing the bases."
-                case HelperJobCreateAcceptedInvalid() | HelperJobCreateUnavailable():
-                    failure_reason = "Helper returned an uncertain state after this slot was reserved."
+                    # A refused job stored nothing, so the slot this attempt reserved can be freed now.
+                    reason = stored_bases.stored_base_failure_reason(outcome)
+                    async with BASE_STORE_RESERVATION_LOCK:
+                        current = await Match.find_one(prepared_match.base_store_filter(request.player))
+                        released = current is not None and await runtime._base_store_clear_participant(
+                            current, request.player, reset_stored_flag=True, reason="undone",
+                        )
+                    if released:
+                        await ctx.send(f"{ERROR_EMOJI} {reason} No bases were stored, and the slot was released.",
+                                       ephemeral=True)
+                        return
+                    failure_reason = f"{reason} The slot remains reserved; use Undo before retrying."
+                case (
+                    stored_bases.HelperStoredBaseTerminalJob()
+                    | HelperTrackingFailure()
+                    | HelperJobCreateAcceptedInvalid()
+                    | HelperJobCreateUnavailable()
+                ):
+                    failure_reason = (f"{stored_bases.stored_base_failure_reason(outcome)} "
+                                      "The slot remains reserved; use Undo before retrying.")
                 case unreachable:
                     assert_never(unreachable)
         clan = (

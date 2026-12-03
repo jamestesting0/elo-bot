@@ -2,7 +2,8 @@ import interactions as ipy
 
 from elo_bot.config.presentation import FOOTER_TEXT
 from elo_bot.discord.embeds import embed_color, footer_image
-from elo_bot.config.emojis import ERROR_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI
+from elo_bot.config.game import HOST_CLAN_CHOICES
 from elo_bot.features.base_store.slots import format_base_store_slot_status
 from elo_bot.features.base_store.models import BaseStorePresentationRequest
 
@@ -102,3 +103,14 @@ def construct_occupied_slots_error(
         f"{ERROR_EMOJI} Both base slots in **{clan_name}** are occupied by other matches.\n"
         f"{slot_status}.\n\nPlease choose another clan."
     )
+
+
+def host_clan_name(clan_tag: str) -> str:
+    return next((str(choice.name) for choice in HOST_CLAN_CHOICES if str(choice.value) == clan_tag), clan_tag)
+
+
+def unremoved_bases_notice(reason: str, clan_tag: str, slots: list[str], *, pair: bool = False) -> str:
+    """Undo released the slots, but Helper could not confirm that the bases in `slots` left the clan."""
+    released = "Both slots were released." if pair else "The slot was released."
+    return (f"{IMPORTANT_EMOJI} {released} {reason} Remove the bases from **{host_clan_name(clan_tag)}** "
+            f"{' and '.join(slots)} in game if they are still there.")

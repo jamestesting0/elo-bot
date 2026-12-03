@@ -83,8 +83,8 @@ class StoredStartFixture(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.host_availability_patch.stop)
         self.remove_availability_patch = patch.object(
             helper_base_store_availability,
-            "confirm_remove_bases_availability",
-            new=AsyncMock(return_value=True),
+            "check_remove_bases_availability",
+            new=AsyncMock(return_value="ready"),
         )
         self.remove_availability_patch.start()
         self.addCleanup(self.remove_availability_patch.stop)

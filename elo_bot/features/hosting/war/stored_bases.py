@@ -45,6 +45,31 @@ type HelperStoredBaseJobOutcome = (
 )
 
 
+def _sentence(text: str) -> str:
+    return text if text.endswith((".", "!", "?")) else f"{text}."
+
+
+def stored_base_failure_reason(outcome: HelperStoredBaseJobOutcome) -> str:
+    """Say why a stored-base Helper job did not succeed, in Helper's words when it gave a reason."""
+    match outcome:
+        case HelperJobCreateRejected(error=str() as error) if error:
+            return f"Helper refused the request: {_sentence(error)}"
+        case HelperJobCreateRejected():
+            return "Helper refused the request."
+        case HelperJobCreateAcceptedInvalid() | HelperJobCreateUnavailable():
+            return "Helper's response could not be confirmed."
+        case HelperTrackingFailure(reason=reason):
+            return f"Helper's job could not be followed: {_sentence(reason)}"
+        case HelperStoredBaseTerminalJob(status="cancelled"):
+            return "The Helper job was cancelled."
+        case HelperStoredBaseTerminalJob(error=str() as error) if error:
+            return f"The Helper job {outcome.status}: {_sentence(error)}"
+        case HelperStoredBaseTerminalJob():
+            return f"The Helper job {outcome.status}."
+        case unreachable:
+            assert_never(unreachable)
+
+
 def _stored_base_poll_outcome(
         poll_outcome: HelperJob | HelperTrackingFailure,
 ) -> HelperStoredBasePollOutcome:

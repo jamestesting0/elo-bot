@@ -41,8 +41,8 @@ class TestEphemeralBaseStoreUndo(unittest.IsolatedAsyncioTestCase):
         ))
         self.enterContext(patch.object(storage, "clear_participant_base_store", new=REAL_CLEAR))
         self.enterContext(patch.object(storage, "sync_base_store_slots", new=AsyncMock(return_value={})))
-        self.enterContext(patch.object(helper_base_store_availability, "confirm_remove_bases_availability",
-                                      new=AsyncMock(return_value=True)))
+        self.enterContext(patch.object(helper_base_store_availability, "check_remove_bases_availability",
+                                      new=AsyncMock(return_value="ready")))
         self.remove_bases = self.enterContext(patch.object(helper_base_store, "remove_bases_interactively",
             new=AsyncMock(return_value=terminal_job("remove_bases", "succeeded"))))
 

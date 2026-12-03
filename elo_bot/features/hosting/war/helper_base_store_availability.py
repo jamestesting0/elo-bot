@@ -1,5 +1,6 @@
 import time
-from typing import Final, assert_never
+from dataclasses import dataclass
+from typing import Final, Literal, assert_never
 
 import interactions as ipy
 
@@ -73,8 +74,30 @@ async def confirm_host_war_match_on_stored_availability(
     return await _confirm_stored_base_job_availability(runtime, ctx, "host_war_match_on_stored")
 
 
-async def confirm_remove_bases_availability(
+@dataclass(frozen=True, slots=True)
+class HelperRemovalUnavailable:
+    reason: str
+
+
+type HelperRemovalCheck = Literal["ready", "declined"] | HelperRemovalUnavailable
+
+
+async def check_remove_bases_availability(
         runtime: stored_bases.HelperStoredBaseRuntime,
         ctx: HelperStoredBaseContext,
-) -> bool:
-    return await _confirm_stored_base_job_availability(runtime, ctx, "remove_bases")
+) -> HelperRemovalCheck:
+    """Undo frees the slot even when Helper cannot remove the bases, so only a declined queue prompt stops it."""
+    eta_outcome = await HelperEtaReader(runtime.helper_api_base_url, runtime.helper_api_key, "remove_bases").read()
+    match eta_outcome:
+        case HelperEtaFailure(reason=reason):
+            return HelperRemovalUnavailable(reason)
+        case HelperEta(estimate_start_at=None):
+            return HelperRemovalUnavailable("Helper has no connected devices.")
+        case HelperEta(estimate_start_at=estimate_start_at):
+            if (estimate_start_at <= time.time() + HELPER_QUEUE_PROMPT_THRESHOLD_SECONDS
+                    or await confirm_helper_queue(runtime.bot, ctx, estimate_start_at,
+                                                  _cancelled_message("remove_bases"))):
+                return "ready"
+            return "declined"
+        case unreachable:
+            assert_never(unreachable)

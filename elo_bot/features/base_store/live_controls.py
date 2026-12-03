@@ -1,15 +1,17 @@
 import interactions as ipy
 from beanie import PydanticObjectId
 
-from elo_bot.features.base_store.live_publication import publish_live_storage
 from elo_bot.features.base_store.models import BaseStoreRuntime
 from elo_bot.features.base_store.preparation import BASE_STORE_RESERVATION_LOCK
 from elo_bot.features.hosting.live.request import LiveRequestCoordinator
 from elo_bot.integrations.helper_api import HelperRemoveBasesPayload
 from elo_bot.features.hosting.war.helper_base_store import remove_bases_interactively
-from elo_bot.features.hosting.war.helper_base_store_availability import confirm_remove_bases_availability
-from elo_bot.features.hosting.war.stored_bases import HelperStoredBaseTerminalJob
+from elo_bot.features.hosting.war.helper_base_store_availability import (
+    HelperRemovalUnavailable, check_remove_bases_availability,
+)
+from elo_bot.features.hosting.war.stored_bases import HelperStoredBaseTerminalJob, stored_base_failure_reason
 from elo_bot.features.base_store.live import live_pair_ready, live_stores
+from elo_bot.features.base_store.presentation import unremoved_bases_notice
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.ids import LVL2_ROLES
 from elo_bot.features.matches.timing import hosting_started
@@ -100,8 +102,13 @@ async def undo_live_storage(runtime: BaseStoreRuntime, ctx: ipy.ComponentContext
                 await ctx.send(f"{ERROR_EMOJI} A stored-base action is already in progress.", ephemeral=True)
                 return
             leases.append(lease)
-        if not await confirm_remove_bases_availability(runtime, ctx):
+        removal_check = await check_remove_bases_availability(runtime, ctx)
+        if removal_check == "declined":
             return
+        # Undo frees both slots even when Helper cannot remove the bases; after the first failure Helper is not
+        # asked again, and the reply names the slots that may still hold bases.
+        removal_failure = removal_check.reason if isinstance(removal_check, HelperRemovalUnavailable) else None
+        unremoved = []
         for index, store in live_stores(match, reservation_id):
             fresh = await Match.find_one({"token": match.token, "thread": str(ctx.channel.id)})
             if fresh is None or not any(i == index and s == store for i, s in live_stores(fresh, reservation_id)):
@@ -112,20 +119,25 @@ async def undo_live_storage(runtime: BaseStoreRuntime, ctx: ipy.ComponentContext
                 await ctx.send(f"{ERROR_EMOJI} Wait for the district replay to finish before undoing stored bases.",
                                ephemeral=True)
                 return
-            outcome = await remove_bases_interactively(runtime, ctx, HelperRemoveBasesPayload(
-                host_clan_tag=store.clan_tag, districts=list(fresh.final_districts), slot=index + 1,
-            ))
-            if not isinstance(outcome, HelperStoredBaseTerminalJob) or outcome.status != "succeeded":
-                await publish_live_storage(runtime, ctx, fresh)
-                await ctx.send(f"{ERROR_EMOJI} Helper could not confirm removal of all bases. "
-                               "The remaining slots are still reserved.", ephemeral=True)
-                return
+            if removal_failure is None:
+                outcome = await remove_bases_interactively(runtime, ctx, HelperRemoveBasesPayload(
+                    host_clan_tag=store.clan_tag, districts=list(fresh.final_districts), slot=index + 1,
+                ))
+                if not isinstance(outcome, HelperStoredBaseTerminalJob) or outcome.status != "succeeded":
+                    removal_failure = stored_base_failure_reason(outcome)
+            if removal_failure is not None:
+                unremoved.append(store.slot)
             async with BASE_STORE_RESERVATION_LOCK:
                 if not await runtime._base_store_clear_participant(fresh, index, reset_stored_flag=True, reason="undone"):
                     await ctx.send(f"{ERROR_EMOJI} Slot removal could not be confirmed. Please contact a helper.",
                                    ephemeral=True)
                     return
-        await ctx.send(f"{SUCCESS_EMOJI} The stored live bases have been removed and their slots released.", ephemeral=True)
+        await ctx.send(
+            f"{SUCCESS_EMOJI} The stored live bases have been removed and their slots released." if not unremoved
+            else unremoved_bases_notice(removal_failure, live_stores(match, reservation_id)[0][1].clan_tag, unremoved,
+                                        pair=True),
+            ephemeral=True,
+        )
     finally:
         for lease in reversed(leases):
             lease.release()

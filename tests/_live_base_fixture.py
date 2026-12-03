@@ -79,8 +79,8 @@ class LiveBaseFixture:
         self.ctx.edit = AsyncMock(side_effect=self.edit)
         self.ctx.defer = AsyncMock()
         case.enterContext(patch.object(live_service, "confirm_store_bases_availability", new=AsyncMock(return_value=True)))
-        case.enterContext(patch.object(helper_base_store_availability, "confirm_remove_bases_availability",
-                                      new=AsyncMock(return_value=True)))
+        case.enterContext(patch.object(helper_base_store_availability, "check_remove_bases_availability",
+                                      new=AsyncMock(return_value="ready")))
 
     @staticmethod
     async def forever(*args, **kwargs):

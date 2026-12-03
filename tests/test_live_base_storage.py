@@ -9,6 +9,7 @@ from elo_bot.features.base_store import live_service
 from elo_bot.features.base_store import live_publication
 from elo_bot.features.base_store import clan_lookup
 from elo_bot.features.base_store import schedule_clan
+from elo_bot.features.base_store import storage
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.game import HOST_CLAN_CHOICES
 from elo_bot.config.presentation import CLAN_LINK_PREFIX
@@ -271,3 +272,21 @@ class TestLiveBaseStorage(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.f.messages[stores[0]["message_id"]].embeds[0].title, "**Bases Stored**")
         self.assertEqual(self.f.ctx.edit.await_args_list[-1].kwargs["content"],
                          f"{SUCCESS_EMOJI} Both players' bases were stored successfully.")
+
+    async def test_refused_first_job_releases_both_slots_and_says_why(self):
+        # Given: Helper refuses the first store job, so nothing is stored in game.
+        self.enterContext(patch.object(storage, "sync_base_store_slots", new=AsyncMock(side_effect=self.f.slots)))
+        self.f.http.create_status = 409
+        self.f.http.create_body = {"error": "Helper bot is currently busy hosting a tournament match."}
+
+        # When: both players' bases are stored.
+        await self.store()
+
+        # Then: both slots are free again and the loading message gives Helper's reason.
+        self.assertEqual(len(self.f.http.create_payloads), 1)
+        self.assertTrue(all(p["base_store"] is None and not p["opponent_bases_stored"]
+                            for p in self.f.document["participants"]))
+        self.assertEqual(self.f.ctx.edit.await_args.kwargs["content"], (
+            f"{ERROR_EMOJI} Helper refused the request: Helper bot is currently busy hosting a tournament match. "
+            "No bases were stored, and both slots were released."
+        ))

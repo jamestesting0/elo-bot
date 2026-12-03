@@ -10,20 +10,22 @@ from elo_bot.features.base_store.live_preparation import live_storage_error, pre
 from elo_bot.features.base_store.live_publication import publish_live_storage
 from elo_bot.features.base_store.models import BaseStorePreparationFailure, BaseStorePresentationRequest, BaseStoreRuntime
 from elo_bot.features.base_store.preparation import BASE_STORE_RESERVATION_LOCK
-from elo_bot.features.base_store.presentation import format_opponent_bases
+from elo_bot.features.base_store.presentation import format_opponent_bases, host_clan_name
 from elo_bot.features.base_store.publication import mark_store_unavailable
 from elo_bot.features.base_store.schedule_clan import show_stored_host_clan
 from elo_bot.features.hosting.live.live_reservations import LiveStartReservations
 import elo_bot.features.hosting.live.live_start as live_start
-from elo_bot.integrations.helper_api import HelperStoreBasesPayload
+from elo_bot.integrations.helper_api import HelperJobCreateRejected, HelperStoreBasesPayload
 from elo_bot.features.hosting.war.helper_base_store import store_bases_interactively
 from elo_bot.features.hosting.war.helper_base_store_availability import confirm_store_bases_availability
-from elo_bot.features.hosting.war.stored_bases import HelperStoredBaseTerminalJob, store_bases
+from elo_bot.features.hosting.war.stored_bases import HelperStoredBaseTerminalJob, store_bases, stored_base_failure_reason
 from elo_bot.features.base_store.live import live_base_snapshot_filter, live_pair_ready, live_stores
 from elo_bot.config.game import BASE_STORE_SLOTS, HOST_CLAN_CHOICES
 from elo_bot.config.emojis import ERROR_EMOJI, LOADING_EMOJI, SUCCESS_EMOJI
 from elo_bot.discord.mentions import mention_user
 from elo_bot.db import Match
+
+MATCH_CHANGED = "The match changed while the bases were being stored."
 
 
 async def _restore_live_storage(
@@ -62,7 +64,7 @@ async def _pair_clan(runtime: BaseStoreRuntime, source: Match, clan_tag: str | N
     """Use the requested clan, else the scheduled host clan, else the first clan with both slots free."""
     slots = await runtime._base_store_sync_slots()
     if clan_tag:
-        name = next(str(choice.name) for choice in HOST_CLAN_CHOICES if str(choice.value) == clan_tag)
+        name = host_clan_name(clan_tag)
         if not all(slot in slots.get(clan_tag, []) for slot in BASE_STORE_SLOTS):
             return BaseStorePreparationFailure(f"{ERROR_EMOJI} **{name}** does not have both base slots free.")
         if not await runtime._base_store_is_clan_available(clan_tag):
@@ -94,6 +96,18 @@ async def _mark_ready(prepared: Match, index: int) -> bool:
             return False
         prepared.participants[index].base_store.ready = True
         prepared._sync_base_store_state(index)
+    return True
+
+
+async def _release_unstored_pair(runtime: BaseStoreRuntime, prepared: Match) -> bool:
+    reservation_id = prepared.participants[0].base_store.reservation_id
+    async with BASE_STORE_RESERVATION_LOCK:
+        for index in (0, 1):
+            current = await Match.find_one({"_id": prepared.id})
+            if current is None or index not in [side for side, _ in live_stores(current, reservation_id)]:
+                return False
+            if not await runtime._base_store_clear_participant(current, index, reset_stored_flag=True, reason="undone"):
+                return False
     return True
 
 
@@ -157,11 +171,11 @@ async def store_self_live_bases(
         await runtime._base_store_sync_slots(pair_clan)
         if raid_autostore and not await _attach_pending_message(ctx, prepared):
             return
-        complete = True
+        failure = None
         for index in (0, 1):
             async with BASE_STORE_RESERVATION_LOCK:
                 if await Match.find_one(_pair_query(prepared)) is None:
-                    complete = False
+                    failure = MATCH_CHANGED
                     break
             payload = HelperStoreBasesPayload(
                 host_clan_tag=pair_clan, slot=index + 1,
@@ -170,18 +184,23 @@ async def store_self_live_bases(
             outcome = (await store_bases(runtime, str(runtime.bot.user.id), payload) if raid_autostore
                        else await store_bases_interactively(runtime, ctx, payload))
             if not isinstance(outcome, HelperStoredBaseTerminalJob) or outcome.status != "succeeded":
-                complete = False
+                failure = stored_base_failure_reason(outcome)
+                # A refused first job stored nothing, so the slots this attempt reserved can be freed now.
+                if (index == 0 and isinstance(outcome, HelperJobCreateRejected)
+                        and await _release_unstored_pair(runtime, prepared)):
+                    await respond(f"{ERROR_EMOJI} {failure} No bases were stored, and both slots were released.")
+                    return
                 break
             if not await _mark_ready(prepared, index):
-                complete = False
+                failure = MATCH_CHANGED
                 break
         if await publish_live_storage(runtime, ctx, prepared, helper_id=helper_id):
             await respond(
-                f"{SUCCESS_EMOJI} Both players' bases were stored successfully." if complete
-                else f"{ERROR_EMOJI} Base storage is incomplete. The slots remain reserved; use Undo before retrying."
+                f"{SUCCESS_EMOJI} Both players' bases were stored successfully." if failure is None
+                else f"{ERROR_EMOJI} {failure} The slots remain reserved; use Undo before retrying."
             )
             sides = (0, 1) if prepared.is_war else (0,)
-            if complete and any(source.scheduled_host_clans[side] != pair_clan for side in sides):
+            if failure is None and any(source.scheduled_host_clans[side] != pair_clan for side in sides):
                 await show_stored_host_clan(ctx, runtime.coc_client, prepared, sides, pair_clan)
     except (ipy.errors.HTTPException, PyMongoError):
         logging.exception("Paired base storage could not be completed for match %s", source.token)

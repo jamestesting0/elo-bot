@@ -11,7 +11,8 @@ import interactions as ipy
 
 import elo_bot.features.hosting.war.helper_base_store as helper_base_store
 import elo_bot.features.hosting.war.helper_base_store_availability as helper_base_store_availability
-from elo_bot.integrations.helper_api import HelperEta, HelperHostWarMatchOnStoredPayload, HelperJob, HelperJobCreateAcceptedInvalid, HelperJobCreateRejected, HelperJobCreateUnavailable, HelperJobPoller, HelperTrackingFailure
+from elo_bot.integrations.helper_api import HelperEta, HelperEtaFailure, HelperHostWarMatchOnStoredPayload, HelperJob, HelperJobCreateAcceptedInvalid, HelperJobCreateRejected, HelperJobCreateUnavailable, HelperJobPoller, HelperTrackingFailure
+from elo_bot.features.hosting.war.helper_base_store_availability import HelperRemovalUnavailable
 from elo_bot.features.hosting.war.stored_bases import (
     HelperStoredBaseTerminalJob,
     host_war_match_on_stored,
@@ -46,15 +47,16 @@ class TestStoredBaseJobRunner(StoredBaseJobStateMixin, unittest.IsolatedAsyncioT
         # Given
         eta = HelperEta(estimate_start_at=1200.0, estimate_end_at=1300.0)
         cases = (
-            (helper_base_store_availability.confirm_store_bases_availability, "store_bases"),
+            (helper_base_store_availability.confirm_store_bases_availability, "store_bases", False),
             (
                 helper_base_store_availability.confirm_host_war_match_on_stored_availability,
                 "host_war_match_on_stored",
+                False,
             ),
-            (helper_base_store_availability.confirm_remove_bases_availability, "remove_bases"),
+            (helper_base_store_availability.check_remove_bases_availability, "remove_bases", "declined"),
         )
 
-        for confirm_availability, job_type in cases:
+        for confirm_availability, job_type, declined in cases:
             with self.subTest(job_type=job_type):
                 ctx, _ = self.slash_context()
                 reader = MagicMock()
@@ -75,7 +77,7 @@ class TestStoredBaseJobRunner(StoredBaseJobStateMixin, unittest.IsolatedAsyncioT
                     available = await confirm_availability(self.runtime, ctx)
 
                 # Then
-                self.assertFalse(available)
+                self.assertEqual(available, declined)
                 reader.assert_called_once_with(
                     self.runtime.helper_api_base_url,
                     self.runtime.helper_api_key,
@@ -83,6 +85,23 @@ class TestStoredBaseJobRunner(StoredBaseJobStateMixin, unittest.IsolatedAsyncioT
                 )
                 self.assertEqual(confirm_queue.await_args.args[:3], (self.runtime.bot, ctx, 1200.0))
                 self.assertEqual(self.trace, [])
+
+    async def test_removal_check_lets_undo_continue_when_helper_is_unreachable(self) -> None:
+        for eta, expected in (
+                (HelperEta(estimate_start_at=None, estimate_end_at=None),
+                 HelperRemovalUnavailable("Helper has no connected devices.")),
+                (HelperEtaFailure(reason="Helper availability could not be checked."),
+                 HelperRemovalUnavailable("Helper availability could not be checked.")),
+        ):
+            with self.subTest(expected=expected.reason):
+                ctx, _ = self.slash_context()
+                reader = MagicMock()
+                reader.return_value.read = AsyncMock(return_value=eta)
+                with patch.object(helper_base_store_availability, "HelperEtaReader", new=reader):
+                    checked = await helper_base_store_availability.check_remove_bases_availability(self.runtime, ctx)
+
+                self.assertEqual(checked, expected)
+                ctx.send.assert_not_awaited()
 
     async def test_interactive_store_bases_shows_cancel_and_live_progress(self) -> None:
         # Given

@@ -394,8 +394,14 @@ class HelperJobCreator:
                         except ValidationError:
                             return HelperJobCreateRejected(error=None)
                     case 409:
+                        body = await response.text()
                         try:
-                            return HelperJobCreateConflict.model_validate_json(await response.text())
+                            return HelperJobCreateConflict.model_validate_json(body)
+                        except ValidationError:
+                            pass
+                        # Without an existing job ID, a 409 is Helper's busy refusal: no job was created.
+                        try:
+                            return HelperJobCreateRejected(error=HelperJobError.model_validate_json(body).error)
                         except ValidationError:
                             return HelperJobCreateUnavailable()
                     case _:

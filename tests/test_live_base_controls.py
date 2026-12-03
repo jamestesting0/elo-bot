@@ -1,7 +1,8 @@
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from elo_bot.config.emojis import ERROR_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI
+from elo_bot.config.game import HOST_CLAN_CHOICES
 from elo_bot.features.base_store import storage
 from elo_bot.features.base_store import live_controls
 from elo_bot.features.hosting.live.request import parse_live_request_id
@@ -18,7 +19,7 @@ class TestLiveBaseControls(unittest.IsolatedAsyncioTestCase):
         self.f.bot.get_ext.return_value = self.f.runtime
         self.f.runtime._start_live = AsyncMock()
         self.enterContext(patch.object(self.cog.live_requests, "schedule_expiry"))
-        self.enterContext(patch.object(live_controls, "confirm_remove_bases_availability", new=AsyncMock(return_value=True)))
+        self.enterContext(patch.object(live_controls, "check_remove_bases_availability", new=AsyncMock(return_value="ready")))
         self.enterContext(patch.object(storage, "sync_base_store_slots", new=AsyncMock(side_effect=self.f.slots)))
         self.f.ctx.message = self.stored
         self.f.ctx.custom_id = f"helper_stored_live_start|LIVE|{PAIR}"
@@ -111,19 +112,41 @@ class TestLiveBaseControls(unittest.IsolatedAsyncioTestCase):
         self.assertIn("already started", self.f.ctx.send.await_args.args[0])
         self.assertFalse(any(participant["base_store"]["ready"] for participant in self.f.document["participants"]))
 
-    async def test_partial_undo_retains_other_slot_and_shared_undo_control(self):
+    async def test_partial_removal_still_releases_both_slots_and_names_the_slot_to_clear(self):
+        # Given: Helper removes Slot 1's bases but fails on Slot 2.
         self.f.jobs(["succeeded", "failed"], "remove_bases")
         self.f.ctx.custom_id = f"helper_stored_live_undo|LIVE|{PAIR}"
+
+        # When: Undo is pressed.
         await self.cog.self_stored_live_undo.callback.func(self.cog, self.f.ctx)
-        self.assertIsNone(self.f.document["participants"][0]["base_store"])
-        self.assertIsNotNone(self.f.document["participants"][1]["base_store"])
-        self.assertEqual([b.label for b in self.stored.components[0].components], ["Undo"])
-        self.assertEqual(self.stored.embeds[0].title, "**Base Storage Incomplete**")
-        self.assertFalse(self.stored.embeds[0].description)
-        self.assertEqual(self.stored.embeds[0].fields[3].value,
-                         "**[Player 111](<https://discordapp.com/users/111?tab=wishlist>)** — No slot reserved\n"
-                         "**[Player 222](<https://discordapp.com/users/222?tab=wishlist>)** — Slot 2")
+
+        # Then: both slots are released, and the reply says which slot may still hold bases.
+        self.assertTrue(all(p["base_store"] is None for p in self.f.document["participants"]))
+        self.assertEqual(self.stored.embeds[0].title, "**Base Storage Undone**")
         self.assertEqual([p["payload"]["slot"] for p in self.f.http.create_payloads], [1, 2])
+        reply = self.f.ctx.send.await_args.args[0]
+        self.assertTrue(reply.startswith(f"{IMPORTANT_EMOJI} Both slots were released. The Helper job failed"), reply)
+        self.assertTrue(reply.endswith(
+            f"Remove the bases from **{HOST_CLAN_CHOICES[0].name}** Slot 2 in game if they are still there."
+        ), reply)
+
+    async def test_refused_removal_still_releases_both_slots_without_asking_helper_twice(self):
+        # Given: Helper refuses removal, for example because its host account left the clan.
+        self.f.http.create_status = 409
+        self.f.http.create_body = {"error": "Helper bot is currently busy hosting a tournament match."}
+        self.f.ctx.custom_id = f"helper_stored_live_undo|LIVE|{PAIR}"
+
+        # When: Undo is pressed.
+        await self.cog.self_stored_live_undo.callback.func(self.cog, self.f.ctx)
+
+        # Then: Helper was asked once, both slots are released, and the reply gives Helper's reason.
+        self.assertEqual(len(self.f.http.create_payloads), 1)
+        self.assertTrue(all(p["base_store"] is None for p in self.f.document["participants"]))
+        self.assertEqual(self.f.ctx.send.await_args.args[0], (
+            f"{IMPORTANT_EMOJI} Both slots were released. Helper refused the request: Helper bot is currently busy "
+            f"hosting a tournament match. Remove the bases from **{HOST_CLAN_CHOICES[0].name}** Slot 1 and Slot 2 "
+            "in game if they are still there."
+        ))
 
     async def test_successful_undo_releases_both_slots(self):
         self.f.jobs(["succeeded", "succeeded"], "remove_bases")

@@ -534,6 +534,9 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   and Slot 2 for Player 2 in one clan. Without `clan:`, storage prefers the scheduled host clan. A scheduled side's
   host clan follows the clan holding its bases, so **Start Match** starts there, and **Set the host clan** refuses
   other clans. Storage is refused once that side has started; a schedule alone does not count.
+- A failed stored-base action says why, in Helper's words when Helper gave a reason. Undo always releases the
+  slot; when Helper could not remove the bases, the reply starts with `IMPORTANT_EMOJI` and names the clan and
+  slot to clear in game.
 - Raid auto-store handles scheduled matches first, earliest first, stores a scheduled live match as a pair, and
   lets scheduled sides use the two slots it otherwise keeps free for helpers. The Thursday raid reminder skips Finals.
 - The sequential progress message (`**QF4 · Sequential Hosting**`) has no fields: a status line with the

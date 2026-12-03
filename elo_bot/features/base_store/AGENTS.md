@@ -20,10 +20,15 @@ the success/control messages, and raid-weekend auto-storage.
 
 Release an established stored-base slot reservation only for these reasons:
 
-1. **Successful Undo:** the exact reservation is undone, with Helper removal confirmed where required.
+1. **Undo:** the exact reservation is undone. Helper is asked to remove the bases first; if Helper refuses, fails
+   or cannot be reached, the slot is released anyway and the reply names the clan and slot to clear in game.
+   Only a declined Helper queue prompt stops Undo.
 2. **Completed match:** both participants' complete results and all required record, player, base, and Helper bookkeeping are durably stored.
 3. **Raid weekend end:** release reservations covered by the expired weekend, preserving any newer storage.
 4. **Confirmed match-channel deletion:** release all reservations belonging to the deleted channel, even if pending operation records must remain for recovery.
+5. **Refused storage:** when Helper refuses the store job (a 400 or a busy 409), nothing was stored, so the
+   attempt releases the slots it reserved and shows Helper's reason. A pair is released only when its first job
+   is refused; later failures keep the reservation with Undo.
 
 - Starting a match does not release stored-base slots. A failed or cancelled Start Match attempt must retain them. Abort, autowin alone, one participant's results, and base submission alone are not release conditions either.
 - Use the shared reservation lock and release helpers. Recheck current state under the lock and condition writes on the exact reservation/operation identity so stale callbacks, retries, and cleanup cannot overwrite newer state.

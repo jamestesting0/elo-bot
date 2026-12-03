@@ -1,7 +1,9 @@
 import unittest
+from unittest.mock import AsyncMock, patch
 
-from elo_bot.features.base_store import preparation, self_service
+from elo_bot.features.base_store import preparation, self_service, storage
 from elo_bot.features.base_store.models import BaseStorePreparationRequest, PreparedBaseStore, SelfBaseStoreRequest
+from elo_bot.integrations.helper_api import HelperJobCreateRejected
 from tests._raid_autostore_fixture import RaidAutostoreFixture
 from tests._stored_start_fixture import terminal_job
 
@@ -64,6 +66,22 @@ class TestScheduledBaseStore(RaidAutostoreFixture):
         # Then: the free slot in that clan is reserved.
         store = self.persisted["participants"][0]["base_store"]
         self.assertEqual((store["clan_tag"], store["slot"]), (clan, "Slot 2"))
+
+    async def test_refused_store_releases_the_slot_and_shows_helpers_reason(self) -> None:
+        # Given: Helper refuses the job, so nothing is stored in game.
+        self.enterContext(patch.object(storage, "sync_base_store_slots", new=AsyncMock(return_value={})))
+        self.interactive.return_value = HelperJobCreateRejected(error="Helper bot is currently busy")
+        snapshot = await self.find({"token": "RAID"})
+
+        # When: a helper runs autostore.
+        await self_service.store_self_bases(
+            self.runtime, self.ctx, SelfBaseStoreRequest(snapshot, 0, helper_id="999"),
+        )
+
+        # Then: the slot is free again and the reply carries Helper's reason.
+        self.assert_unreserved()
+        self.assertIn("Helper refused the request: Helper bot is currently busy. "
+                      "No bases were stored, and the slot was released.", self.sent())
 
     async def test_requested_slot_without_a_clan_is_kept(self) -> None:
         # Given: the first clan has both slots free.

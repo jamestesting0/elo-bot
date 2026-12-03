@@ -6,6 +6,7 @@ from beanie import PydanticObjectId
 
 import elo_bot.features.hosting.war.helper_base_store as helper_base_store
 import elo_bot.features.hosting.war.helper_base_store_availability as helper_base_store_availability
+from elo_bot.features.hosting.war.helper_base_store_availability import HelperRemovalUnavailable
 import elo_bot.features.hosting.war.stored_bases as stored_bases
 import elo_bot.features.hosting.war.result_store_task as result_store_task
 from elo_bot.features.base_store.models import (
@@ -34,6 +35,7 @@ from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from elo_bot.core.finals import is_final_match
 from elo_bot.features.matches.messages import MatchMessageState
 from elo_bot.core.match_results import is_match_finished
+from elo_bot.features.base_store.presentation import unremoved_bases_notice
 from elo_bot.features.base_store.slots import get_participant_base_store
 from elo_bot.db import Match, Player
 from elo_bot.features.finals.hosting import accept_final_start
@@ -226,7 +228,8 @@ async def undo_stored_bases(
         ctx: ipy.ComponentContext,
         request: StoredBaseActionRequest,
 ) -> None:
-    if not await helper_base_store_availability.confirm_remove_bases_availability(runtime, ctx):
+    removal_check = await helper_base_store_availability.check_remove_bases_availability(runtime, ctx)
+    if removal_check == "declined":
         return
     side_reservation = await runtime._base_store_try_reserve_side(request.token, request.player)
     if not side_reservation:
@@ -247,42 +250,38 @@ async def undo_stored_bases(
             await ctx.send(f"{ERROR_EMOJI} Wait for the district replay to finish before undoing stored bases.",
                            ephemeral=True)
             return
-        outcome = await helper_base_store.remove_bases_interactively(
-            runtime,
-            ctx,
-            HelperRemoveBasesPayload(
-                host_clan_tag=state.clan_tag,
-                districts=state.districts,
-                slot=state.numeric_slot,
-            ),
-        )
-        match outcome:
-            case stored_bases.HelperStoredBaseTerminalJob(status="succeeded"):
-                cleared = await runtime._base_store_clear_participant(
-                    state.match, request.player, reset_stored_flag=True, reason="undone",
+        match removal_check:
+            case "ready":
+                outcome = await helper_base_store.remove_bases_interactively(
+                    runtime,
+                    ctx,
+                    HelperRemoveBasesPayload(
+                        host_clan_tag=state.clan_tag,
+                        districts=state.districts,
+                        slot=state.numeric_slot,
+                    ),
                 )
-                if not cleared:
-                    failure = f"{ERROR_EMOJI} The reservation changed. Its removal could not be confirmed."
-                    await mark_store_unavailable(ctx.message, context=ctx)
-                    await ctx.send(failure, ephemeral=True)
-                    return
-                await mark_store_status(ctx.message, "**Base Storage Undone**", context=ctx)
-                await ctx.send(f"{SUCCESS_EMOJI} This stored-base action has been undone.", ephemeral=True)
-            case (
-                stored_bases.HelperStoredBaseTerminalJob(status="failed" | "cancelled")
-                | HelperTrackingFailure()
-            ):
-                return
-            case (
-                HelperJobCreateRejected()
-                | HelperJobCreateAcceptedInvalid()
-                | HelperJobCreateUnavailable()
-            ):
-                await ctx.send(
-                    f"{ERROR_EMOJI} Helper could not confirm removal of the stored bases.",
-                    ephemeral=True,
-                )
+                removal_failure = (None if isinstance(outcome, stored_bases.HelperStoredBaseTerminalJob)
+                                   and outcome.status == "succeeded"
+                                   else stored_bases.stored_base_failure_reason(outcome))
+            case HelperRemovalUnavailable(reason=reason):
+                removal_failure = reason
             case unreachable:
                 assert_never(unreachable)
+        # Undo frees the slot even when Helper cannot remove the bases; the reply says what is left to do.
+        cleared = await runtime._base_store_clear_participant(
+            state.match, request.player, reset_stored_flag=True, reason="undone",
+        )
+        if not cleared:
+            failure = f"{ERROR_EMOJI} The reservation changed. Its removal could not be confirmed."
+            await mark_store_unavailable(ctx.message, context=ctx)
+            await ctx.send(failure, ephemeral=True)
+            return
+        await mark_store_status(ctx.message, "**Base Storage Undone**", context=ctx)
+        await ctx.send(
+            f"{SUCCESS_EMOJI} This stored-base action has been undone." if removal_failure is None
+            else unremoved_bases_notice(removal_failure, state.clan_tag, [state.slot]),
+            ephemeral=True,
+        )
     finally:
         side_reservation.release()

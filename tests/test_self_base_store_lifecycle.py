@@ -20,7 +20,9 @@ from elo_bot.integrations.helper_api import (
     HelperJobCreateUnavailable,
     HelperTrackingFailure,
 )
-from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, SUCCESS_EMOJI
+from elo_bot.config.game import HOST_CLAN_CHOICES
+from elo_bot.features.hosting.war.helper_base_store_availability import HelperRemovalUnavailable
 from elo_bot.config.presentation import CLAN_LINK_PREFIX
 from tests._stored_start_fixture import (
     BASE_LINKS, DISTRICTS, FIRST_CLAN_TAG, PLAYER_ID, SECOND_CLAN_TAG, TOKEN,
@@ -266,7 +268,6 @@ class TestSelfBaseStoreLifecycle(StoredStartFixture):
         outcomes = [
             terminal_job("store_bases", "failed"),
             terminal_job("store_bases", "cancelled"),
-            HelperJobCreateRejected(error="slot occupied"),
             HelperJobCreateAcceptedInvalid(),
             HelperJobCreateUnavailable(),
             HelperTrackingFailure(job_id="0123456789abcdef0123456789abcdef", reason="lost"),
@@ -534,12 +535,12 @@ class TestSelfBaseStoreLifecycle(StoredStartFixture):
     async def test_undo_checks_helper_availability_before_reserving_action(self) -> None:
         # Given
         ctx = self.make_component_context("undo")
-        availability = AsyncMock(return_value=False)
+        availability = AsyncMock(return_value="declined")
         reserve_side = AsyncMock(return_value=None)
         with (
                 patch.object(
                     helper_base_store_availability,
-                    "confirm_remove_bases_availability",
+                    "check_remove_bases_availability",
                     new=availability,
                 ),
                 patch.object(self.cog, "_base_store_try_reserve_side", new=reserve_side),
@@ -551,15 +552,20 @@ class TestSelfBaseStoreLifecycle(StoredStartFixture):
         availability.assert_awaited_once_with(self.cog, ctx)
         reserve_side.assert_not_awaited()
 
-    async def test_automatic_undo_non_success_preserves_message_and_slot(self) -> None:
-        outcomes = [
-            terminal_job("remove_bases", "failed"),
-            terminal_job("remove_bases", "cancelled"),
-            HelperJobCreateUnavailable(),
-            HelperTrackingFailure(job_id="0123456789abcdef0123456789abcdef", reason="lost"),
+    async def test_undo_releases_the_slot_when_helper_cannot_remove_the_bases(self) -> None:
+        # Helper may refuse, fail, lose track or be unreachable; Undo still frees the slot and says what is left.
+        cases = [
+            ("ready", terminal_job("remove_bases", "failed"), "The Helper job failed"),
+            ("ready", terminal_job("remove_bases", "cancelled"), "The Helper job was cancelled."),
+            ("ready", HelperJobCreateRejected(error="Host account is not in the clan"),
+             "Helper refused the request: Host account is not in the clan."),
+            ("ready", HelperJobCreateUnavailable(), "Helper's response could not be confirmed."),
+            ("ready", HelperTrackingFailure(job_id="0123456789abcdef0123456789abcdef", reason="lost"),
+             "Helper's job could not be followed: lost."),
+            (HelperRemovalUnavailable("Helper has no connected devices."), None, "Helper has no connected devices."),
         ]
-        for outcome in outcomes:
-            with self.subTest(outcome=type(outcome).__name__):
+        for availability, outcome, reason in cases:
+            with self.subTest(reason=reason):
                 # Given
                 resources_module.RESOURCE_MATCH_SIDE_LOCKS.clear()
                 match = self.make_match(stored=True)
@@ -567,17 +573,25 @@ class TestSelfBaseStoreLifecycle(StoredStartFixture):
                 with (
                         patch.object(match_adapters_module.Match, "find_one", new=AsyncMock(return_value=match)),
                         patch_sites(('elo_bot.features.hosting.live.helper_live.is_match_finished', 'elo_bot.features.hosting.live.live_start.is_match_finished', 'elo_bot.features.hosting.war.helper_host.is_match_finished', 'elo_bot.extensions.match.bases.is_match_finished', 'elo_bot.extensions.match.base_store.is_match_finished', 'elo_bot.extensions.match.hosting.is_match_finished', 'elo_bot.extensions.match.settings.is_match_finished', 'elo_bot.features.matches.occupancy.is_match_finished'), return_value=False),
+                        patch.object(helper_base_store_availability, "check_remove_bases_availability",
+                                     new=AsyncMock(return_value=availability)),
                         patch.object(helper_base_store, "remove_bases_interactively",
-                                     new=AsyncMock(return_value=outcome)),
-                        patch('elo_bot.extensions.match.base_store.clear_participant_base_store', new_callable=AsyncMock) as clear_store,
+                                     new=AsyncMock(return_value=outcome)) as remove,
+                        patch('elo_bot.extensions.match.base_store.clear_participant_base_store',
+                              new=AsyncMock(return_value=True)) as clear_store,
                 ):
                     # When
                     await self.cog.helper_stored_undo_button.callback.func(self.cog, ctx)
 
-                # Then
-                clear_store.assert_not_awaited()
-                ctx.message.delete.assert_not_awaited()
-                self.assertIsNotNone(match.participants[0].base_store)
+                # Then: the slot is released, the message shows the undo, and the reply names what to clear.
+                clear_store.assert_awaited_once_with(match, 0, reset_stored_flag=True, bot=self.bot, reason="undone")
+                self.assertEqual(ctx.message.edit.await_args.kwargs["components"], [])
+                self.assertEqual(remove.await_count, 0 if outcome is None else 1)
+                reply = ctx.send.await_args.args[0]
+                self.assertTrue(reply.startswith(f"{IMPORTANT_EMOJI} The slot was released. {reason}"), reply)
+                self.assertTrue(reply.endswith(
+                    f"Remove the bases from **{HOST_CLAN_CHOICES[0].name}** Slot 2 in game if they are still there."
+                ), reply)
 
     async def test_concurrent_start_and_undo_create_at_most_one_helper_job(self) -> None:
         # Given

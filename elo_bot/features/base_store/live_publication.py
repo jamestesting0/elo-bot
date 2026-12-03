@@ -54,6 +54,10 @@ async def publish_live_storage(
             message = await ctx.channel.send(content=mentions, embed=ipy.Embed(
                 title="**Base Storage**", color=embed_color(),
             ), components=[])
+        elif helper_id is None:
+            # A republish (recovery or partial Undo) keeps the helper who stored the pair.
+            helper = next((field.value for embed in message.embeds[:1] for field in embed.fields
+                           if field.name == "**Helper**"), helper)
         async with BASE_STORE_RESERVATION_LOCK:
             fresh = await Match.find_one({"token": match.token, "thread": str(ctx.channel.id)})
             if fresh is None or [(i, s.reservation_id) for i, s in live_stores(fresh)] != [

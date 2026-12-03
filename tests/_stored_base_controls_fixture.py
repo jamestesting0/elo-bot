@@ -54,8 +54,10 @@ class StoredBaseControlsStateMixin:
         collection_patch = patch.object(Match, "get_pymongo_collection", return_value=self.collection)
         collection_patch.start()
         self.addCleanup(collection_patch.stop)
-        for method in ("confirm_host_war_match_on_stored_availability", "confirm_remove_bases_availability"):
-            availability_patch = patch.object(helper_base_store_availability, method, new=AsyncMock(return_value=True))
+        for method, available in (("confirm_host_war_match_on_stored_availability", True),
+                                  ("check_remove_bases_availability", "ready")):
+            availability_patch = patch.object(helper_base_store_availability, method,
+                                              new=AsyncMock(return_value=available))
             availability_patch.start()
             self.addCleanup(availability_patch.stop)
 

@@ -293,6 +293,16 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
   sort returns to page 1, and the pager keeps it.
   Bases without the sorted value (no entries, or no attack time) come last; ties keep the order bases were added.
   The Performance section shows Average Stars before Average Destruction.
+- `/data edit match` opens a private **Edit Ranked Match · 123** (or **Edit Challenge Match**) card. Each player's
+  name carries their win or loss emoji and Elo change; Scores and Total follow. "✏️ Edit a score" has one option
+  per player and district; "⚙️ Edit the match details" has each player's Elo Change, Match Time and Match Type. Each
+  opens a one-value modal prefilled from its option, so opening it reads nothing. Edits stay in a 15-minute draft
+  (`match_edit_drafts`) and are listed under **Changes** as old → new, with each player's current Elo after the
+  save. Totals and the winner follow the scores; Elo changes are only set by hand. Unedited, the buttons are
+  ✔ Save (disabled), ✖ Delete (Cancel/Confirm prompt) and 📄 Export (the saved match as JSON); with changes, Save and
+  Discard. Save moves each player's Elo by the change in their Elo change and refuses a match that changed since
+  the card opened, or a winner change on a match that paid tokens by its winner (`/match resubmit` handles those).
+  Edits do not change base defense records.
 
 Check layouts at desktop and narrow widths: wrapping, readable numbers, action labels and disabled states.
 Preserve the bot's existing styling rather than adding decorative headings, icons or controls to fill space.

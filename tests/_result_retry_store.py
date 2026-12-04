@@ -117,6 +117,9 @@ def matches_query(stored, query) -> bool:
         if isinstance(expected, dict) and "$ne" in expected:
             if expected["$ne"] in value:
                 return False
+        elif isinstance(expected, dict) and "$in" in expected:
+            if value not in expected["$in"]:
+                return False
         elif field == "matches" and isinstance(expected, DBRef):
             if expected not in value:
                 return False

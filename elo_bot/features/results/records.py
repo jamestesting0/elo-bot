@@ -1,4 +1,9 @@
+from beanie.odm.operators.find.comparison import In
+
 from elo_bot.db import BaseLayout, Player, RecordedMatch
+from elo_bot.features.leaderboards.stats import (
+    get_avg_destruction, get_avg_stars, get_opponent_avg_destruction, get_opponent_avg_stars, get_wins,
+)
 
 
 async def add_recorded_match(player: Player, recorded_match: RecordedMatch) -> int:
@@ -22,6 +27,41 @@ async def add_recorded_match(player: Player, recorded_match: RecordedMatch) -> i
             raise LookupError(player_id)
         if any(match.to_ref() == reference for match in player.matches):
             return player.elo
+
+
+def player_statistics(matches, user_id: str) -> dict[str, int | float]:
+    """The player statistics derived from their match history."""
+    return {
+        "wins": get_wins(matches, user_id),
+        "avg_stars": get_avg_stars(matches, user_id),
+        "avg_destruction": get_avg_destruction(matches, user_id),
+        "opponent_avg_stars": get_opponent_avg_stars(matches, user_id),
+        "opponent_avg_destruction": get_opponent_avg_destruction(matches, user_id),
+    }
+
+
+STATISTIC_FIELDS = ("wins", "avg_stars", "avg_destruction", "opponent_avg_stars", "opponent_avg_destruction")
+
+
+async def refresh_player_stats(user_id: str) -> Player:
+    """Recompute the player's statistics from their match history; the history keeps the matches loaded."""
+    while True:
+        player = await Player.find_one(Player.user_id == user_id)
+        if not player:
+            raise LookupError(user_id)
+        expected_history = [record.to_ref() for record in player.matches]
+        player_matches = await RecordedMatch.find(In("_id", [ref.id for ref in expected_history])).to_list()
+        stats_update = player_statistics(player_matches, user_id)
+        # The statistics read with the player come before the history: a match edit saved since changes them, so
+        # the write retries instead of storing statistics from the history before the edit. None matches a field
+        # an older player document does not have yet.
+        result = await Player.get_pymongo_collection().update_one(
+            {"user_id": user_id, "matches": expected_history,
+             **{field: {"$in": [getattr(player, field), None]} for field in STATISTIC_FIELDS}},
+            {"$set": stats_update},
+        )
+        if result.matched_count:
+            return player.model_copy(update={**stats_update, "matches": player_matches})
 
 
 async def remove_base_record(

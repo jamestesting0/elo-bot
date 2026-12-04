@@ -2,7 +2,6 @@ import logging
 from datetime import datetime
 
 import interactions as ipy
-from beanie.odm.operators.find.comparison import In
 
 from elo_bot.config.emojis import CLASHING_SWORD_EMOJI, LOSS_EMOJI, STAR_EMOJI, WIN_EMOJI
 from elo_bot.config.presentation import FOOTER_TEXT
@@ -12,9 +11,6 @@ from elo_bot.core.parsing import get_destruction, get_stars
 from elo_bot.db import BaseLayout, Match, MatchDistrictStats, MatchPlayerStats, Player, RecordedMatch
 from elo_bot.discord.members import fetch_member_otherwise_user
 from elo_bot.discord.message_edits import edit_channel_message
-from elo_bot.features.leaderboards.stats import (
-    get_avg_destruction, get_avg_stars, get_opponent_avg_destruction, get_opponent_avg_stars, get_wins,
-)
 from elo_bot.features.players.match_choices import fetch_user_match_id_choices
 from elo_bot.core.finals import is_final_match
 from elo_bot.features.hosting.self_hosted.invitations import invite_eligible_players
@@ -25,7 +21,7 @@ from elo_bot.features.results.operations import (
     completed_result_changes,
     persist_result_record,
 )
-from elo_bot.features.results.records import add_recorded_match
+from elo_bot.features.results.records import add_recorded_match, refresh_player_stats
 
 
 async def record_match(guild: ipy.Guild, bot: ipy.Client, player1_id: str, player2_id: str, response: dict[str, str],
@@ -166,24 +162,7 @@ async def record_match(guild: ipy.Guild, bot: ipy.Client, player1_id: str, playe
     committed_elos: list[int] = []
     for player_doc in [player1, player2]:
         committed_elos.append(await add_recorded_match(player_doc, recorded_match))
-        while True:
-            player_doc = await Player.find_one(Player.user_id == player_doc.user_id)
-            expected_history = [record.to_ref() for record in player_doc.matches]
-            player_matches = await RecordedMatch.find(In("_id", [ref.id for ref in expected_history])).to_list()
-            stats_update = {
-                "wins": get_wins(player_matches, player_doc.user_id),
-                "avg_stars": get_avg_stars(player_matches, player_doc.user_id),
-                "avg_destruction": get_avg_destruction(player_matches, player_doc.user_id),
-                "opponent_avg_stars": get_opponent_avg_stars(player_matches, player_doc.user_id),
-                "opponent_avg_destruction": get_opponent_avg_destruction(player_matches, player_doc.user_id),
-            }
-            result = await Player.get_pymongo_collection().update_one(
-                {"user_id": player_doc.user_id, "matches": expected_history},
-                {"$set": stats_update},
-            )
-            if result.matched_count:
-                player_doc = player_doc.model_copy(update={**stats_update, "matches": player_matches})
-                break
+        player_doc = await refresh_player_stats(player_doc.user_id)
 
         # update leaderboard cache
         leaderboard_cog = bot.get_ext("LeaderboardCommands")

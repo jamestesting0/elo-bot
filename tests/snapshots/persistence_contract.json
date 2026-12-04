@@ -5778,6 +5778,246 @@
     "use_state_management": true
    }
   },
+  "MatchEditDraft": {
+   "schema": {
+    "$defs": {
+     "MatchDistrictStats": {
+      "properties": {
+       "base_quality": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Base Quality"
+       },
+       "destruction": {
+        "title": "Destruction",
+        "type": "integer"
+       },
+       "stars": {
+        "title": "Stars",
+        "type": "integer"
+       }
+      },
+      "required": [
+       "stars",
+       "destruction"
+      ],
+      "title": "MatchDistrictStats",
+      "type": "object"
+     },
+     "MatchPlayerStats": {
+      "properties": {
+       "confirmation_method": {
+        "anyOf": [
+         {
+          "enum": [
+           "ready",
+           "manual",
+           "automatic"
+          ],
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Confirmation Method"
+       },
+       "confirmed_at": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Confirmed At"
+       },
+       "destruction": {
+        "title": "Destruction",
+        "type": "integer"
+       },
+       "districts": {
+        "additionalProperties": {
+         "$ref": "#/$defs/MatchDistrictStats"
+        },
+        "title": "Districts",
+        "type": "object"
+       },
+       "elo_change": {
+        "title": "Elo Change",
+        "type": "integer"
+       },
+       "opponent": {
+        "title": "Opponent",
+        "type": "string"
+       },
+       "opponent_destruction": {
+        "title": "Opponent Destruction",
+        "type": "integer"
+       },
+       "opponent_stars": {
+        "title": "Opponent Stars",
+        "type": "integer"
+       },
+       "stars": {
+        "title": "Stars",
+        "type": "integer"
+       },
+       "won": {
+        "title": "Won",
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "stars",
+       "destruction",
+       "opponent_stars",
+       "opponent_destruction",
+       "opponent",
+       "elo_change",
+       "won"
+      ],
+      "title": "MatchPlayerStats",
+      "type": "object"
+     },
+     "PydanticObjectId": {
+      "example": "5eb7cf5a86d9755df3a6c593",
+      "maxLength": 24,
+      "minLength": 24,
+      "pattern": "^[0-9a-f]{24}$",
+      "type": "string"
+     },
+     "ResultRecordSnapshot": {
+      "properties": {
+       "id": {
+        "title": "Id",
+        "type": "string"
+       },
+       "is_challenge": {
+        "default": false,
+        "title": "Is Challenge",
+        "type": "boolean"
+       },
+       "matched_time": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Matched Time"
+       },
+       "operation_key": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Operation Key"
+       },
+       "players": {
+        "additionalProperties": {
+         "$ref": "#/$defs/MatchPlayerStats"
+        },
+        "title": "Players",
+        "type": "object"
+       },
+       "time": {
+        "title": "Time",
+        "type": "integer"
+       }
+      },
+      "required": [
+       "id",
+       "time",
+       "players"
+      ],
+      "title": "ResultRecordSnapshot",
+      "type": "object"
+     }
+    },
+    "description": "Unsaved `/data edit match` changes; the recorded match changes only when the editor saves.",
+    "properties": {
+     "_id": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/PydanticObjectId"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "MongoDB document ObjectID"
+     },
+     "edited": {
+      "$ref": "#/$defs/ResultRecordSnapshot"
+     },
+     "elos": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "title": "Elos",
+      "type": "object"
+     },
+     "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+     },
+     "names": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "title": "Names",
+      "type": "object"
+     },
+     "original": {
+      "$ref": "#/$defs/ResultRecordSnapshot"
+     },
+     "owner_id": {
+      "title": "Owner Id",
+      "type": "string"
+     },
+     "revision": {
+      "default": 0,
+      "title": "Revision",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "owner_id",
+     "original",
+     "edited",
+     "names",
+     "elos",
+     "expires_at"
+    ],
+    "title": "MatchEditDraft",
+    "type": "object"
+   },
+   "settings": {
+    "name": "match_edit_drafts",
+    "use_state_management": true
+   }
+  },
   "OverrideCode": {
    "schema": {
     "$defs": {
@@ -7879,6 +8119,17 @@
       "end_timestamp": 1
      },
      "name": "giveaway_end_timestamp"
+    }
+   ]
+  ],
+  "MATCH_EDIT_DRAFT_INDEXES": [
+   [
+    {
+     "expireAfterSeconds": 0,
+     "key": {
+      "expires_at": 1
+     },
+     "name": "match_edit_draft_expiry"
     }
    ]
   ],

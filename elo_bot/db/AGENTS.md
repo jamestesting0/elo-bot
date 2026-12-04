@@ -13,6 +13,7 @@ persisted API: `tests/snapshots/persistence_contract.json` pins them, and changi
 - `OverrideCode` expiry and uniqueness come from `OVERRIDE_CODE_INDEXES`.
 - `FinalResultDraft` expires through `final_result_draft_expiry`; application callbacks also check expiry.
   It is registered in bootstrap and `FINAL_DOCUMENT_MODELS`, whose indexes `register_final_indexes` creates.
+- `MatchEditDraft` (`/data edit match`) expires through `match_edit_draft_expiry`; callbacks also check expiry.
 - This package imports only `elo_bot.core` and `elo_bot.config`. Types embedded in documents live here
   (`fingerprint_types.py`), not in a feature package.
 - No import-time network or database calls; never bypass a model with an ad-hoc collection name or unindexed query.

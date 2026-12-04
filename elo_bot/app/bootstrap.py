@@ -46,6 +46,7 @@ from elo_bot.db.final_draft_models import FinalResultDraft
 from elo_bot.db.final_invitation_models import FinalInvitation
 from elo_bot.db.final_models import FinalMatchResult, FinalPlayerProfile, FinalPrediction
 from elo_bot.db.fingerprint_models import BASE_FINGERPRINT_INDEXES, EXTRACTION_RUN_INDEXES, FINGERPRINT_TASK_INDEXES
+from elo_bot.db.match_edit_models import MATCH_EDIT_DRAFT_INDEXES, MatchEditDraft
 from elo_bot.db.sequential_models import SEQUENTIAL_RUN_INDEXES, HelperSequentialRun
 from elo_bot.db.thread_cleanup_models import DeletedThreadCleanup
 from elo_bot.db.timestamp_models import (
@@ -132,6 +133,7 @@ async def main():
             TimestampPreference,
             TimestampDraft,
             TimestampPost,
+            MatchEditDraft,
         ],
         skip_indexes=True
     )
@@ -148,6 +150,7 @@ async def main():
         ClanChatReset.get_pymongo_collection().create_indexes(CLAN_CHAT_RESET_INDEXES),
         TimestampDraft.get_pymongo_collection().create_indexes(TIMESTAMP_DRAFT_INDEXES),
         TimestampPost.get_pymongo_collection().create_indexes(TIMESTAMP_POST_INDEXES),
+        MatchEditDraft.get_pymongo_collection().create_indexes(MATCH_EDIT_DRAFT_INDEXES),
     )
     await ServerState.current()
     print(f"  ✓ Beanie initialized in {time.time() - beanie_start:.2f}s")

@@ -2188,11 +2188,9 @@
    "name": "<LocalisedName: default_locale=english_us, value='data'>",
    "nsfw": false,
    "options": [
-    "SlashCommandOption()",
     "SlashCommandOption()"
    ],
    "parameters": {
-    "edited_match": "SlashCommandParameter(name='edited_match', type=<class Attachment>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
     "match_id": "SlashCommandParameter(name='match_id', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
    },
    "post_run_callback": null,
@@ -2203,7 +2201,7 @@
     888075522536505394,
     1033924790513311756
    ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Edit a player's match'>",
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Edit a recorded match'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='match'>",
    "type": "SlashCommand"
   },
@@ -2396,67 +2394,6 @@
    ],
    "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Edit a player's in-game tag'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='tag'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "data_export_match"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "DataCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='export'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='data'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "match_id": "SlashCommandParameter(name='match_id', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "data export match",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Export a player's match data as json'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='match'>",
    "type": "SlashCommand"
   },
   {
@@ -8781,11 +8718,9 @@
    "name": "<LocalisedName: default_locale=english_us, value='data'>",
    "nsfw": false,
    "options": [
-    "SlashCommandOption()",
     "SlashCommandOption()"
    ],
    "parameters": {
-    "edited_match": "SlashCommandParameter(name='edited_match', type=<class Attachment>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
     "match_id": "SlashCommandParameter(name='match_id', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
    },
    "post_run_callback": null,
@@ -8796,7 +8731,7 @@
     888075522536505394,
     1033924790513311756
    ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Edit a player's match'>",
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Edit a recorded match'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='match'>",
    "type": "SlashCommand"
   },
@@ -8989,67 +8924,6 @@
    ],
    "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Edit a player's in-game tag'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='tag'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "data_export_match"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "DataCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='export'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='data'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "match_id": "SlashCommandParameter(name='match_id', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "data export match",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Export a player's match data as json'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='match'>",
    "type": "SlashCommand"
   },
   {
@@ -17703,6 +17577,276 @@
     "_application_id": null,
     "auto_defer": "Missing",
     "callback": {
+     "name": "match_edit_action"
+    },
+    "checks": [
+     {
+      "closure": [
+       [
+        1033926947312517252,
+        1033933093633007707,
+        1079148582579470397,
+        1339318723957489727
+       ]
+      ],
+      "factory": "has_any_role.<locals>.check",
+      "name": "check"
+     }
+    ],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "DataCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^match_edit_(save|discard|delete_cancel)\\\\|[a-f0-9]{24}$')]",
+    "nsfw": false,
+    "pattern": "^match_edit_(save|discard|delete_cancel)\\|[a-f0-9]{24}$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "name": "match_edit_delete"
+    },
+    "checks": [
+     {
+      "closure": [
+       [
+        1033926947312517252,
+        1033933093633007707,
+        1079148582579470397,
+        1339318723957489727
+       ]
+      ],
+      "factory": "has_any_role.<locals>.check",
+      "name": "check"
+     }
+    ],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "DataCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^match_edit_delete\\\\|[a-f0-9]{24}\\\\|\\\\d+$')]",
+    "nsfw": false,
+    "pattern": "^match_edit_delete\\|[a-f0-9]{24}\\|\\d+$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "name": "match_edit_delete_confirm"
+    },
+    "checks": [
+     {
+      "closure": [
+       [
+        1033926947312517252,
+        1033933093633007707,
+        1079148582579470397,
+        1339318723957489727
+       ]
+      ],
+      "factory": "has_any_role.<locals>.check",
+      "name": "check"
+     }
+    ],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "DataCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^match_edit_delete_confirm\\\\|[a-f0-9]{24}\\\\|\\\\d+$')]",
+    "nsfw": false,
+    "pattern": "^match_edit_delete_confirm\\|[a-f0-9]{24}\\|\\d+$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "name": "match_edit_detail"
+    },
+    "checks": [
+     {
+      "closure": [
+       [
+        1033926947312517252,
+        1033933093633007707,
+        1079148582579470397,
+        1339318723957489727
+       ]
+      ],
+      "factory": "has_any_role.<locals>.check",
+      "name": "check"
+     }
+    ],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "DataCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^match_edit_detail\\\\|[a-f0-9]{24}$')]",
+    "nsfw": false,
+    "pattern": "^match_edit_detail\\|[a-f0-9]{24}$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "name": "match_edit_export"
+    },
+    "checks": [
+     {
+      "closure": [
+       [
+        1033926947312517252,
+        1033933093633007707,
+        1079148582579470397,
+        1339318723957489727
+       ]
+      ],
+      "factory": "has_any_role.<locals>.check",
+      "name": "check"
+     }
+    ],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "DataCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^match_edit_export\\\\|[a-f0-9]{24}$')]",
+    "nsfw": false,
+    "pattern": "^match_edit_export\\|[a-f0-9]{24}$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "name": "match_edit_score"
+    },
+    "checks": [
+     {
+      "closure": [
+       [
+        1033926947312517252,
+        1033933093633007707,
+        1079148582579470397,
+        1339318723957489727
+       ]
+      ],
+      "factory": "has_any_role.<locals>.check",
+      "name": "check"
+     }
+    ],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "DataCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^match_edit_score\\\\|[a-f0-9]{24}$')]",
+    "nsfw": false,
+    "pattern": "^match_edit_score\\|[a-f0-9]{24}$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
      "name": "readme_section"
     },
     "checks": [],
@@ -21768,6 +21912,190 @@
     "name": "ModalCallback::[re.compile('^base_similar_modal\\\\|[\\\\w-]+\\\\|page$')]",
     "nsfw": false,
     "pattern": "^base_similar_modal\\|[\\w-]+\\|page$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ModalCommand"
+   },
+   {
+    "_application_id": null,
+    "_just_ctx": false,
+    "auto_defer": "Missing",
+    "callback": {
+     "name": "match_edit_elo_modal"
+    },
+    "checks": [
+     {
+      "closure": [
+       [
+        1033926947312517252,
+        1033933093633007707,
+        1079148582579470397,
+        1339318723957489727
+       ]
+      ],
+      "factory": "has_any_role.<locals>.check",
+      "name": "check"
+     }
+    ],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "DataCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ModalCallback::[re.compile('^match_edit_elo_modal\\\\|[a-f0-9]{24}\\\\|[01]$')]",
+    "nsfw": false,
+    "pattern": "^match_edit_elo_modal\\|[a-f0-9]{24}\\|[01]$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ModalCommand"
+   },
+   {
+    "_application_id": null,
+    "_just_ctx": false,
+    "auto_defer": "Missing",
+    "callback": {
+     "name": "match_edit_score_modal"
+    },
+    "checks": [
+     {
+      "closure": [
+       [
+        1033926947312517252,
+        1033933093633007707,
+        1079148582579470397,
+        1339318723957489727
+       ]
+      ],
+      "factory": "has_any_role.<locals>.check",
+      "name": "check"
+     }
+    ],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "DataCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ModalCallback::[re.compile('^match_edit_score_modal\\\\|[a-f0-9]{24}\\\\|[01]\\\\|\\\\d+$')]",
+    "nsfw": false,
+    "pattern": "^match_edit_score_modal\\|[a-f0-9]{24}\\|[01]\\|\\d+$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ModalCommand"
+   },
+   {
+    "_application_id": null,
+    "_just_ctx": false,
+    "auto_defer": "Missing",
+    "callback": {
+     "name": "match_edit_time_modal"
+    },
+    "checks": [
+     {
+      "closure": [
+       [
+        1033926947312517252,
+        1033933093633007707,
+        1079148582579470397,
+        1339318723957489727
+       ]
+      ],
+      "factory": "has_any_role.<locals>.check",
+      "name": "check"
+     }
+    ],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "DataCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ModalCallback::[re.compile('^match_edit_time_modal\\\\|[a-f0-9]{24}$')]",
+    "nsfw": false,
+    "pattern": "^match_edit_time_modal\\|[a-f0-9]{24}$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ModalCommand"
+   },
+   {
+    "_application_id": null,
+    "_just_ctx": false,
+    "auto_defer": "Missing",
+    "callback": {
+     "name": "match_edit_type_modal"
+    },
+    "checks": [
+     {
+      "closure": [
+       [
+        1033926947312517252,
+        1033933093633007707,
+        1079148582579470397,
+        1339318723957489727
+       ]
+      ],
+      "factory": "has_any_role.<locals>.check",
+      "name": "check"
+     }
+    ],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "DataCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ModalCallback::[re.compile('^match_edit_type_modal\\\\|[a-f0-9]{24}$')]",
+    "nsfw": false,
+    "pattern": "^match_edit_type_modal\\|[a-f0-9]{24}$",
     "post_run_callback": null,
     "pre_run_callback": null,
     "scopes": [
@@ -27599,7 +27927,7 @@
          1,
          2
         ],
-        "description": "Edit a player's match",
+        "description": "Edit a recorded match",
         "description_localizations": null,
         "integration_types": [
          0
@@ -27621,21 +27949,6 @@
           "name_localizations": null,
           "required": true,
           "type": 3
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "The edited match as a json file",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "edited_match",
-          "name_localizations": null,
-          "required": true,
-          "type": 11
          }
         ],
         "type": 1
@@ -27774,47 +28087,6 @@
           "min_length": null,
           "min_value": null,
           "name": "player_tag",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         }
-        ],
-        "type": 1
-       }
-      ],
-      "type": 2
-     },
-     {
-      "description": "None",
-      "description_localizations": null,
-      "name": "export",
-      "name_localizations": null,
-      "options": [
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Export a player's match data as json",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "match",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": true,
-          "channel_types": null,
-          "choices": [],
-          "description": "The ID of the match to export",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "match_id",
           "name_localizations": null,
           "required": true,
           "type": 3
@@ -33350,7 +33622,7 @@
          1,
          2
         ],
-        "description": "Edit a player's match",
+        "description": "Edit a recorded match",
         "description_localizations": null,
         "integration_types": [
          0
@@ -33372,21 +33644,6 @@
           "name_localizations": null,
           "required": true,
           "type": 3
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "The edited match as a json file",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "edited_match",
-          "name_localizations": null,
-          "required": true,
-          "type": 11
          }
         ],
         "type": 1
@@ -33525,47 +33782,6 @@
           "min_length": null,
           "min_value": null,
           "name": "player_tag",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         }
-        ],
-        "type": 1
-       }
-      ],
-      "type": 2
-     },
-     {
-      "description": "None",
-      "description_localizations": null,
-      "name": "export",
-      "name_localizations": null,
-      "options": [
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Export a player's match data as json",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "match",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": true,
-          "channel_types": null,
-          "choices": [],
-          "description": "The ID of the match to export",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "match_id",
           "name_localizations": null,
           "required": true,
           "type": 3

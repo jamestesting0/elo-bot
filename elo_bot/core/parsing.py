@@ -22,6 +22,17 @@ def future_schedule_timestamp(text: str, now: float, *, from_message: bool = Fal
     return ts if now < ts <= _MAX_SCHEDULE_TIMESTAMP else None
 
 
+def past_timestamp(text: str, now: float) -> int | None:
+    """Read Unix seconds or a Discord timestamp that is not in the future."""
+    value = text.strip().strip("`").strip()
+    if tag := _DISCORD_TIMESTAMP.fullmatch(value):
+        value = tag[1]
+    if _UNIX_SECONDS.fullmatch(value) is None:
+        return None
+    ts = int(value)
+    return ts if 0 < ts <= now else None
+
+
 def get_stars(string: str) -> int:
     return int(string.split(".")[0])
 

@@ -35,7 +35,7 @@ def _auditlog_embed(entries: list[AuditLogEntry], names: dict[str, str]) -> ipy.
                         f"```json\n{entry.arguments}\n```\n\n")
     return ipy.Embed(
         title="**Auditlog**",
-        description=description,
+        description=description or "The audit log is empty.",
         footer=ipy.EmbedFooter(text=FOOTER_TEXT, icon_url=footer_image()),
         color=embed_color(),
     )
@@ -195,8 +195,11 @@ class AuditlogCommands(ipy.Extension):
         guild = await member_guild(ctx)
         embed, total_pages = await _load_auditlog_page(position, guild)
         if total_pages == 0:
-            await ctx.send(f"{ERROR_EMOJI} The auditlog is currently empty...", ephemeral=True)
+            await ctx.edit_origin(embed=_auditlog_embed([], {}), components=[])
             return
+        if position >= total_pages:
+            position = total_pages - 1
+            embed, _ = await _load_auditlog_page(position, guild, total_pages=total_pages)
         if embed is None:
             await ctx.send(f"{ERROR_EMOJI} This page no longer exists.", ephemeral=True)
             return

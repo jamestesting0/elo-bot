@@ -16,6 +16,24 @@ class TestHelperPagination(unittest.IsolatedAsyncioTestCase):
         self.bot.ext = {}
         self.cog = HelperCommands(self.bot)
 
+    @patch("elo_bot.extensions.helper.Helper")
+    async def test_stale_points_arrow_lands_on_remaining_helpers(self, helpers):
+        helpers.find_all.return_value.to_list = AsyncMock(return_value=[
+            SimpleNamespace(user_id="42", points=5, history=[]),
+        ])
+        ctx = MagicMock(spec=ipy.ComponentContext, edit_origin=AsyncMock(), send=AsyncMock())
+        ctx.author.id = ctx.message.interaction.user.id = 123
+        ctx.custom_id = f"helper_lb_right|{LB_ENTRIES_PER_PAGE}"
+        ctx.message.embeds = [ipy.Embed(title="**Helper Points Leaderboard**")]
+        ctx.guild = MagicMock(fetch_member=AsyncMock(return_value=MagicMock(id=42, display_name="Remaining Helper")))
+
+        await self.cog.helper_lb_arrow.callback.func(self.cog, ctx)
+
+        ctx.edit_origin.assert_awaited_once()
+        payload = ctx.edit_origin.await_args.kwargs
+        self.assertIn("Remaining Helper", payload["embed"].description)
+        self.assertEqual(payload["components"][-1].components[1].label, "1/1")
+
     @patch("elo_bot.extensions.helper.construct_helper_leaderboard_string", new_callable=AsyncMock)
     @patch("elo_bot.extensions.helper.Helper")
     async def test_initial_page_button_is_enabled(self, mock_helper, mock_construct_leaderboard):

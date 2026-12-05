@@ -10,7 +10,7 @@ from elo_bot.config.game import HOST_CLAN_CHOICES
 from elo_bot.config.ids import LVL2_ROLES
 from elo_bot.db import Match
 from elo_bot.extensions.match.groups import helper_group
-from elo_bot.discord.pagination import InvalidPageError, build_page_jump_modal, parse_page_number
+from elo_bot.discord.pagination import InvalidPageError, build_page_jump_modal
 from elo_bot.features.hosting.sequential.ui import (
     CANCEL_PREFIX,
     CONTINUE_PREFIX,
@@ -105,13 +105,11 @@ class MatchSequentialCommands:
             return
         _, state, clan = ctx.custom_id.split("|")
         clan_tag = None if clan == "-" else clan
-        _, _, total_pages = await sequential_service.list_page(state, clan_tag, 0)
         try:
-            page = parse_page_number(response["page"], total_pages)
+            embed, components, _ = await sequential_service.list_page(state, clan_tag, response["page"])
         except InvalidPageError as error:
             await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
             return
-        embed, components, _ = await sequential_service.list_page(state, clan_tag, page - 1)
         await ctx.edit(ctx.message, embed=embed, components=components)
 
     @helper_group.subcommand(sub_cmd_name="recover",

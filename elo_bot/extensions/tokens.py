@@ -10,7 +10,9 @@ from elo_bot.config.presentation import FOOTER_TEXT
 from elo_bot.discord.embeds import embed_color, footer_image, profile_author
 from elo_bot.config.ids import ELO_BLACKLIST_ROLE, GUILD_IDS, LVL1_ROLES
 from elo_bot.config.emojis import ERROR_EMOJI, LOADING_EMOJI, SUCCESS_EMOJI, TOKEN_EMOJI
-from elo_bot.discord.pagination import build_page_button, build_page_jump_modal, parse_page_number, InvalidPageError
+from elo_bot.discord.pagination import (
+    InvalidPageError, build_page_button, build_page_jump_modal, clamp_page, parse_page_number,
+)
 from elo_bot.core.finals import FinalError
 from elo_bot.core.token_items import ITEMS, TokenItem
 from elo_bot.config.game import DISTRICT_INDEX
@@ -310,8 +312,9 @@ class TokenCommands(ipy.Extension):
         wallet = await self._wallet(ctx, user_id=user_id)
         entries = await TokenLedgerEntry.find({"wallet_id": wallet.id, "kind": {"$ne": "identity"}}).sort(
             [("created_at", -1), ("_id", -1)]).to_list()
-        pages = max(1, math.ceil(len(entries) / 10))
-        page = parse_page_number(str(page), pages)
+        total_pages = math.ceil(len(entries) / 10)
+        pages = max(1, total_pages)
+        page = clamp_page(page, pages) if isinstance(page, int) else parse_page_number(page, total_pages)
         selected = entries[(page - 1) * 10:page * 10]
         scopes = await market_scopes({entry.market_id for entry in selected if entry.market_id})
         subject = await self._wallet_user(ctx, wallet)
@@ -326,7 +329,7 @@ class TokenCommands(ipy.Extension):
         controls = [
             ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="◀️️", disabled=page == 1,
                        custom_id=f"tokenpage|{owner}|{page - 1}{target_suffix}"),
-            build_page_button(page, pages, f"tokenjump|{owner}|{pages}{target_suffix}"),
+            build_page_button(page, pages, f"tokenjump|{owner}|{pages}{target_suffix}", disabled=not entries),
             ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="▶️", disabled=page == pages,
                        custom_id=f"tokenpage|{owner}|{page + 1}{target_suffix}"),
         ]
@@ -423,7 +426,7 @@ class TokenCommands(ipy.Extension):
         try:
             if owner != str(ctx.author.id):
                 raise FinalError("This history belongs to another user.")
-            await self._history(ctx, page, user_id=target_ids[0] if target_ids else None, edit=True)
+            await self._history(ctx, int(page), user_id=target_ids[0] if target_ids else None, edit=True)
         except (FinalError, InvalidPageError) as error:
             await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
 

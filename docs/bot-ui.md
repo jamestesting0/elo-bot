@@ -205,11 +205,21 @@ in the queue. `/queue enable` lets matchmaking resume; matches already created a
 
 Paged results use the primary `◀️️` and `▶️` buttons, disabled at the first and last page, around the
 secondary page-number button where the view supports page jumps (`build_page_button`,
-`build_page_jump_modal`, `parse_page_number`). A one-page history keeps disabled arrows and its enabled
-page-number button. Navigation edits the originating message with `edit_origin`, after
+`build_page_jump_modal`, `parse_page_number`). A one-page history with entries keeps disabled arrows and its
+enabled page-number button. For empty results, show the empty state and remove the pager or show a disabled
+`1/1` with disabled arrows.
+
+Arrows and refresh controls that keep the current page use the latest result count. If the results shrink,
+move to the nearest available page and use that page for both the content and the controls. Run typed page
+jumps against the results being rendered and report an out-of-range value privately. After deferring a
+message update, send that error as a private follow-up so the original page stays visible. If the original
+target is gone or the user has lost access, show the existing stale-view or permission message.
+
+Navigation edits the originating message with `edit_origin`, after
 `defer(edit_origin=True)` when it reads the database, so a slow read never hits Discord's 3-second limit; a modal jump edits that
 same message, validates the range and rechecks ownership. Keep the selected season or scope consistent.
-Test the first, middle and last pages, invalid jumps and another user's click.
+Test the first, middle and last pages, an empty result set, an old arrow after records are removed, an invalid
+modal jump after the results shrink, and another user's click.
 
 ## Visibility and delivery
 

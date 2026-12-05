@@ -326,12 +326,12 @@ def list_embed(lines: list[str]) -> ipy.Embed:
                      footer=ipy.EmbedFooter(text=FOOTER_TEXT, icon_url=footer_image()), color=embed_color())
 
 
-def list_components(page: int, total_pages: int, state: str, clan: str | None) -> ipy.ActionRow:
+def list_components(page: int, total_pages: int, state: str, clan: str | None, *, empty: bool) -> ipy.ActionRow:
     scope = f"{state}|{clan or '-'}"
     return ipy.ActionRow(
         ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="◀️️", custom_id=f"{LIST_LEFT_PREFIX}|{max(page - 1, 0)}|{scope}",
                    disabled=page == 0),
-        build_page_button(page + 1, total_pages, f"{LIST_PAGE_PREFIX}|{scope}"),
+        build_page_button(page + 1, total_pages, f"{LIST_PAGE_PREFIX}|{scope}", disabled=empty),
         ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="▶️",
                    custom_id=f"{LIST_RIGHT_PREFIX}|{min(page + 1, total_pages - 1)}|{scope}",
                    disabled=page == total_pages - 1),

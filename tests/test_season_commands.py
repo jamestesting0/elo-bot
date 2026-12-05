@@ -14,6 +14,26 @@ class TestSeasonPagination(unittest.IsolatedAsyncioTestCase):
         self.bot.ext = {}
         self.cog = SeasonCommands(self.bot)
 
+    @patch("elo_bot.extensions.season.Season")
+    async def test_old_arrow_recovers_after_recorded_district_shrinks(self, seasons):
+        ctx = MagicMock(spec=ipy.ComponentContext, edit_origin=AsyncMock(), send=AsyncMock())
+        ctx.author.id = ctx.message.interaction.user.id = 123
+        ctx.custom_id = f"season_lb_right|{LB_ENTRIES_PER_PAGE}"
+        ctx.message.embeds = [ipy.Embed(title="**Season 3 Best Performing Barbarian Camp Bases**",
+                                        description="Dates\n\nOld results")]
+        ctx.message.components = [MagicMock()]
+        row = SimpleNamespace(builder_id=None, attacks=6, average_stars=2, average_destruction=85)
+        for rows, expected in (([row], "2.00⭐ 85.00%"), ([], "Not enough data.")):
+            with self.subTest(rows=len(rows)):
+                seasons.find_one = AsyncMock(return_value=SimpleNamespace(districts={"Barbarian Camp": rows}))
+                await self.cog.season_lb_right_button.callback.func(self.cog, ctx)
+
+                payload = ctx.edit_origin.await_args.kwargs
+                self.assertIn(expected, payload["embeds"][0].description)
+                left, page, right = payload["components"][0].components
+                self.assertEqual(page.label, "1/1")
+                self.assertEqual((left.disabled, page.disabled, right.disabled), (True, not rows, True))
+
     async def test_base_record_defers_privately_before_reading_and_saves_before_replying(self):
         district = "Barbarian Camp"
         ctx = SimpleNamespace(defer=AsyncMock(), send=AsyncMock())

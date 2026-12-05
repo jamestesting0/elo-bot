@@ -150,13 +150,18 @@ class TestBasePagination(unittest.IsolatedAsyncioTestCase):
         ctx.edit = AsyncMock()
         ctx.defer = AsyncMock()
         ctx.send = AsyncMock()
+        ctx.client = MagicMock()
+        ctx.client.http.post_followup = AsyncMock()
+        ctx.token = "offline"
 
         # When: the owner submits the now-missing page
         await self.cog.base_page_modal.callback(ctx, page="3")
 
         # Then: fresh bounds reject it privately without editing the base message
-        self.assertIn("between 1 and 2", ctx.send.await_args.args[0])
-        self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
+        reply = ctx.client.http.post_followup.await_args.args[0]
+        self.assertIn("between 1 and 2", reply["content"])
+        self.assertEqual(reply["flags"], int(ipy.MessageFlags.EPHEMERAL))
+        ctx.send.assert_not_awaited()
         ctx.edit.assert_not_awaited()
         ctx.message.edit.assert_not_awaited()
         ctx.defer.assert_awaited_once_with(edit_origin=True)

@@ -40,6 +40,20 @@ def audit_query(entries: list[SimpleNamespace]) -> MagicMock:
 
 
 class TestAuditlogCommands(unittest.IsolatedAsyncioTestCase):
+    async def test_stale_arrow_recovers_from_a_shorter_audit_log(self) -> None:
+        cog = AuditlogCommands(MagicMock())
+        ctx = MagicMock(spec=ipy.ComponentContext, edit_origin=AsyncMock(), send=AsyncMock())
+        ctx.author.id = ctx.message.interaction.user = 42
+        ctx.guild.fetch_member = AsyncMock(return_value=None)
+        ctx.custom_id = "auditlog_right|2"
+        with patch.object(auditlog_module.AuditLogEntry, "find_all", return_value=audit_query([audit_entry(6)])):
+            await cog.auditlog_arrow_button.callback.func(cog, ctx)
+
+        ctx.edit_origin.assert_awaited_once()
+        payload = ctx.edit_origin.await_args.kwargs
+        self.assertIn("/command-6", payload["embed"].description)
+        self.assertEqual(payload["components"], [])
+
     async def test_command_completion_inserts_typed_audit_document(self) -> None:
         # Given: a monitored command with Discord objects and native scalar arguments
         cog = AuditlogCommands(MagicMock())

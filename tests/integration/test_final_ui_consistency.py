@@ -264,6 +264,24 @@ class TestFinalUIConsistency(FinalScenarioCase):
         self.assertIn(f" · Refunded · 0 {TOKEN_EMOJI}", board[1].content)
         self.assertFalse(any(isinstance(part, ipy.ActionRow) for part in board))
 
+    async def test_stale_history_arrows_disable_paging_when_no_entries_remain(self):
+        self.ctx.custom_id = f"finalhist|{self.ctx.author.id}|7|-|2"
+        await self.cog.final_history_page.callback.func(self.cog, self.ctx)
+        final = self.ctx.edit_origin.await_args.kwargs
+        self.assertEqual(final["embed"].description, "No results.")
+        self.assertTrue(all(button.disabled for button in final["components"]))
+
+        cog = TokenCommands(self.bot)
+        await TokenWallet(id="998", user_id="998").insert()
+        self.ctx.guild.fetch_member.return_value = ipy.User.from_dict(
+            {"id": "998", "username": "Player 998", "discriminator": "0", "avatar": None}, self.bot,
+        )
+        self.ctx.custom_id = f"tokenpage|{self.ctx.author.id}|2|998"
+        await cog.token_page.callback.func(cog, self.ctx)
+        tokens = self.ctx.edit_origin.await_args.kwargs
+        self.assertEqual(tokens["embed"].description, "No token activity.")
+        self.assertTrue(all(button.disabled for button in tokens["components"]))
+
     async def test_token_history_uses_standard_arrows_and_jump_without_wallet_changes(self):
         market = await open_market(self.final, "QF1")
         for version in range(20):

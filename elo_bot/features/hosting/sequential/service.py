@@ -22,6 +22,7 @@ import elo_bot.features.hosting.live.live_start as live_start
 import elo_bot.features.hosting.war.war_start as war_start
 from elo_bot.discord.message_edits import edit_channel_message
 from elo_bot.discord.files import memory_file
+from elo_bot.discord.pagination import clamp_page, parse_page_number
 from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.ids import LVL2_ROLES
 from elo_bot.config.settings import HELPER_API_BASE_URL, HELPER_API_KEY
@@ -1223,7 +1224,7 @@ async def status(bot: ipy.Client, ctx: ipy.SlashContext, match: Match, side: int
     await ctx.send(embed=embed, file=file, ephemeral=hidden)
 
 
-async def list_page(state: str, clan: str | None, page: int) -> tuple[ipy.Embed, list[ipy.ActionRow], int]:
+async def list_page(state: str, clan: str | None, page: int | str) -> tuple[ipy.Embed, list[ipy.ActionRow], int]:
     query: dict = {} if clan is None else {"host_clan_tag": clan}
     match state:
         case "open" | "attention":
@@ -1238,8 +1239,9 @@ async def list_page(state: str, clan: str | None, page: int) -> tuple[ipy.Embed,
         runs = [run for run in runs if run.state != "ACTIVE" or not is_tracked(run, now)]
     entries: list[HelperSequentialRun | ClanChatReset] = [*runs, *await chat_reset.list_resets(state, clan)]
     entries.sort(key=lambda entry: entry.created_at, reverse=True)
-    total_pages = max(1, -(-len(entries) // LIST_PAGE_SIZE))
-    page = min(max(page, 0), total_pages - 1)
+    page_count = (len(entries) + LIST_PAGE_SIZE - 1) // LIST_PAGE_SIZE
+    total_pages = max(1, page_count)
+    page = (clamp_page(page + 1, total_pages) if isinstance(page, int) else parse_page_number(page, page_count)) - 1
     shown = entries[page * LIST_PAGE_SIZE:(page + 1) * LIST_PAGE_SIZE]
     names = await resources.resource_clan_names({
         entry.host_clan_tag if isinstance(entry, HelperSequentialRun) else entry.clan_tag for entry in shown})
@@ -1248,7 +1250,7 @@ async def list_page(state: str, clan: str | None, page: int) -> tuple[ipy.Embed,
         else chat_reset.list_line(entry, names[entry.clan_tag])
         for entry in shown
     ]
-    return ui.list_embed(lines), [ui.list_components(page, total_pages, state, clan)], total_pages
+    return ui.list_embed(lines), [ui.list_components(page, total_pages, state, clan, empty=not entries)], total_pages
 
 
 async def close_runs_for_thread(thread_id: str) -> bool:

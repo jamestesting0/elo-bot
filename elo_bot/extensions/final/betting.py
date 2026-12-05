@@ -12,13 +12,13 @@ from elo_bot.core.finals import FinalError, ROUND_NODES, round_of
 from elo_bot.db import EloFinal
 from elo_bot.db.token_models import FinalBet, FinalBettingMarket, TokenWallet
 from elo_bot.discord.members import member_guild
-from elo_bot.discord.pagination import InvalidPageError, build_page_jump_modal, parse_page_number
+from elo_bot.discord.pagination import InvalidPageError, build_page_jump_modal, send_deferred_page_error
 from elo_bot.features.finals.embeds import final_embed
 from elo_bot.features.finals.labels import final_member_names
 from elo_bot.extensions.final.checks import final_action
 from elo_bot.extensions.final.groups import betting_group, final
 from elo_bot.features.tokens.bets import BetAction, apply_bet, close_market, void_market, projected_return
-from elo_bot.features.tokens.bet_view import bets_view, page_count, side_bets
+from elo_bot.features.tokens.bet_view import bets_view
 from elo_bot.features.tokens.presentation import bet_review, market_pool_lines
 from elo_bot.features.tokens.round_betting import publish_betting_round
 from elo_bot.features.tokens.wallets import ensure_wallet, wallet_summary
@@ -110,10 +110,17 @@ class Betting:
             await self._edit_bets(ctx, *found, side, page)
 
     async def _edit_bets(self, ctx: ipy.ComponentContext | ipy.ModalContext, edition: EloFinal,
-                         market: FinalBettingMarket, side: int, page: int):
+                         market: FinalBettingMarket, side: int, page: int | str):
         await ctx.defer(edit_origin=True)
-        embed, controls = await bets_view(edition, market, str(ctx.author.id), side, page, await member_guild(ctx))
-        await ctx.edit_origin(embed=embed, components=controls)
+        try:
+            embed, controls = await bets_view(edition, market, str(ctx.author.id), side, page, await member_guild(ctx))
+        except InvalidPageError as error:
+            await send_deferred_page_error(ctx, str(error))
+            return
+        if isinstance(ctx, ipy.ModalContext):
+            await ctx.edit("@original", embed=embed, components=controls)
+        else:
+            await ctx.edit_origin(embed=embed, components=controls)
 
     @ipy.component_callback(re.compile(r"^betview\|\d+\|[^|]+\|match$"))
     @final_action
@@ -149,13 +156,7 @@ class Betting:
         if (found := await self._bets_page(ctx, market_id)) is None:
             return
         edition, market = found
-        bets = (await side_bets(market))[market.contestants[int(side)]]
-        try:
-            number = parse_page_number(page, page_count(bets))
-        except InvalidPageError as error:
-            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
-            return
-        await self._edit_bets(ctx, edition, market, int(side), number)
+        await self._edit_bets(ctx, edition, market, int(side), page)
 
     @ipy.component_callback(re.compile(r"^betopen\|.+$"))
     @final_action

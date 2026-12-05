@@ -259,7 +259,7 @@ class TestLeaderboardTiers(unittest.IsolatedAsyncioTestCase):
         ctx.values = ["Excellent"]
         await self.cog.lb_tier_select.callback.func(self.cog, ctx)
         self.assertNotIn("/0?tab=wishlist>", ctx.message.embeds[0].description)
-        self.assertTrue(ctx.message.components[-1].components[-1].disabled)
+        self.assertTrue(all(button.disabled for button in ctx.message.components[-1].components))
         self.assertEqual([o.value for o in ctx.message.components[-2].components[0].options if o.default],
                          ["Excellent"])
         ctx.values = ["1"]

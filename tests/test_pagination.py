@@ -44,6 +44,7 @@ class TestPagination(unittest.TestCase):
             "   ": "Page must be a positive integer.",
             "abc": "Page must be a positive integer.",
             "1.5": "Page must be a positive integer.",
+            "²": "Page must be a positive integer.",
             "+1": "Page must be a positive integer.",
             "0": "Page must be a positive integer.",
             "-1": "Page must be a positive integer.",
@@ -54,6 +55,10 @@ class TestPagination(unittest.TestCase):
         for value, expected_message in cases.items():
             with self.subTest(value=value), self.assertRaisesRegex(InvalidPageError, expected_message):
                 parse_page_number(value, 9)
+
+    def test_empty_collection_rejects_a_page_jump(self):
+        with self.assertRaisesRegex(InvalidPageError, "No pages are available."):
+            parse_page_number("1", 0)
 
 
 if __name__ == "__main__":

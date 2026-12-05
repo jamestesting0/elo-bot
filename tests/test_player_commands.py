@@ -497,6 +497,29 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         ctx.edit_origin.assert_called()
         self.assertIn("Statistics (All Seasons)", ctx.message.embeds[0].fields[0].name)
 
+    async def test_match_history_arrow_handles_removed_results(self):
+        ctx = MagicMock(spec=ipy.ComponentContext, edit_origin=AsyncMock(), send=AsyncMock())
+        ctx.author.id = ctx.message.interaction.user = 123
+        ctx.custom_id = "match_right|456|1"
+        embed = ipy.Embed(description="Remaining match")
+        with (
+            patch("elo_bot.extensions.player.Player") as players,
+            patch("elo_bot.extensions.player.construct_match_embed", new=AsyncMock(return_value=embed)),
+        ):
+            players.find_one = AsyncMock(return_value=SimpleNamespace(matches=[SimpleNamespace(id="5")]))
+            await self.cog.match_right_button.callback.func(self.cog, ctx)
+
+            payload = ctx.edit_origin.await_args.kwargs
+            self.assertEqual(payload["embed"].description, "Remaining match")
+            self.assertTrue(all(button.disabled for button in payload["components"].components))
+
+            players.find_one.return_value = None
+            await self.cog.match_right_button.callback.func(self.cog, ctx)
+
+        payload = ctx.edit_origin.await_args.kwargs
+        self.assertIn("No matches", payload["embed"].description)
+        self.assertEqual(payload["components"], [])
+
     @patch_sites(('elo_bot.extensions.player.Player', 'elo_bot.features.players.match_choices.Player'))
     @patch("elo_bot.extensions.player.construct_match_embed")
     async def test_match_right_button_success(self, mock_construct_match_embed, mock_player):

@@ -12,7 +12,9 @@ from elo_bot.config.presentation import (
 )
 from elo_bot.discord.embeds import embed_color, footer_image
 from elo_bot.db import BaseLayout
-from elo_bot.discord.pagination import InvalidPageError, build_page_button, build_page_jump_modal, parse_page_number
+from elo_bot.discord.pagination import (
+    InvalidPageError, build_offset_pager, build_page_jump_modal, clamp_page_offset, parse_page_number,
+)
 from elo_bot.extensions.base.groups import BASE_QUALITY_CHOICES
 from elo_bot.features.bases.layouts.queries import sort_bases
 from elo_bot.features.bases.layouts.ui import _parse_base_lb_title, construct_base_leaderboard_string
@@ -63,24 +65,6 @@ class BaseLeaderboardCommands:
             custom_id="district_type_select"
         )
 
-        left_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="◀️️",
-            custom_id=f"base_lb_left|{0 - LB_ENTRIES_PER_PAGE}",
-            disabled=True,
-        )
-
-        total_pages = math.ceil(len(bases_sorted) / LB_ENTRIES_PER_PAGE)
-        current_page = int(0 / LB_ENTRIES_PER_PAGE) + 1
-        page_number_button = build_page_button(current_page, total_pages, "base_lb_page")
-
-        right_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="▶️",
-            custom_id=f"base_lb_right|{0 + LB_ENTRIES_PER_PAGE}",
-            disabled=(0 + LB_ENTRIES_PER_PAGE) >= len(bases_sorted)
-        )
-
         base_quality_select = ipy.StringSelectMenu(
             ipy.StringSelectOption(label="Average", value="Average"),
             ipy.StringSelectOption(label="Good", value="Good"),
@@ -93,7 +77,7 @@ class BaseLeaderboardCommands:
         components = [
             ipy.ActionRow(district_type_select),
             ipy.ActionRow(base_quality_select),
-            ipy.ActionRow(left_button, page_number_button, right_button)
+            build_offset_pager("base_lb", 0, len(bases_sorted), LB_ENTRIES_PER_PAGE),
         ]
 
         embed = ipy.Embed(
@@ -107,88 +91,25 @@ class BaseLeaderboardCommands:
 
     @ipy.component_callback(re.compile(r"base_lb_right\|.*"))
     async def base_lb_right_button(self, ctx: ipy.ComponentContext):
-        original_user = ctx.message.interaction.user.id if ctx.message.interaction else ctx.author.id
-        if str(original_user) != str(ctx.author.id):
-            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
-                           ephemeral=True)
-
-            return
-
-        district, quality = _parse_base_lb_title(ctx.message.embeds[0].title)
-        _, starting_index = ctx.custom_id.split("|")
-        starting_index = int(starting_index)
-
-        bases_sorted = await sort_bases(BaseLayout.find(BaseLayout.district == district, BaseLayout.quality == quality))
-        if not bases_sorted:
-            await ctx.send(f"There are no bases submitted for **{district}**...", ephemeral=True)
-            return
-
-        leaderboard = await construct_base_leaderboard_string(self.bot, bases_sorted, starting_index)
-        ctx.message.embeds[0].description = leaderboard
-
-        left_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="◀️️",
-            custom_id=f"base_lb_left|{starting_index - LB_ENTRIES_PER_PAGE}",
-            disabled=False,
-        )
-
-        total_pages = math.ceil(len(bases_sorted) / LB_ENTRIES_PER_PAGE)
-        current_page = int(starting_index / LB_ENTRIES_PER_PAGE) + 1
-        page_number_button = build_page_button(current_page, total_pages, "base_lb_page")
-
-        right_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="▶️",
-            custom_id=f"base_lb_right|{starting_index + LB_ENTRIES_PER_PAGE}",
-            disabled=(starting_index + LB_ENTRIES_PER_PAGE) >= len(bases_sorted)
-        )
-
-        ctx.message.components[2] = ipy.ActionRow(left_button, page_number_button, right_button)
-
-        await ctx.edit_origin(embeds=ctx.message.embeds, components=ctx.message.components)
+        await self._move_base_leaderboard_page(ctx)
 
     @ipy.component_callback(re.compile(r"base_lb_left\|.*"))
     async def base_lb_left_button(self, ctx: ipy.ComponentContext):
+        await self._move_base_leaderboard_page(ctx)
+
+    async def _move_base_leaderboard_page(self, ctx: ipy.ComponentContext) -> None:
         original_user = ctx.message.interaction.user.id if ctx.message.interaction else ctx.author.id
         if str(original_user) != str(ctx.author.id):
-            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
-                           ephemeral=True)
-
+            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
             return
 
         district, quality = _parse_base_lb_title(ctx.message.embeds[0].title)
-        _, starting_index = ctx.custom_id.split("|")
-        starting_index = int(starting_index)
-
+        _, requested_offset = ctx.custom_id.split("|")
         bases_sorted = await sort_bases(BaseLayout.find(BaseLayout.district == district, BaseLayout.quality == quality))
-        if not bases_sorted:
-            await ctx.send(f"There are no bases submitted for **{district}**...", ephemeral=True)
-            return
-
+        starting_index = clamp_page_offset(int(requested_offset), len(bases_sorted), LB_ENTRIES_PER_PAGE)
         leaderboard = await construct_base_leaderboard_string(self.bot, bases_sorted, starting_index)
-        ctx.message.embeds[0].description = leaderboard
-
-        left_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="◀️️",
-            custom_id=f"base_lb_left|{starting_index - LB_ENTRIES_PER_PAGE}",
-            disabled=(starting_index - LB_ENTRIES_PER_PAGE) < 0,
-        )
-
-        total_pages = math.ceil(len(bases_sorted) / LB_ENTRIES_PER_PAGE)
-        current_page = int(starting_index / LB_ENTRIES_PER_PAGE) + 1
-        page_number_button = build_page_button(current_page, total_pages, "base_lb_page")
-
-        right_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="▶️",
-            custom_id=f"base_lb_right|{starting_index + LB_ENTRIES_PER_PAGE}",
-            disabled=False
-        )
-
-        ctx.message.components[2] = ipy.ActionRow(left_button, page_number_button, right_button)
-
+        ctx.message.embeds[0].description = leaderboard or "Not enough data."
+        ctx.message.components[2] = build_offset_pager("base_lb", starting_index, len(bases_sorted), LB_ENTRIES_PER_PAGE)
         await ctx.edit_origin(embeds=ctx.message.embeds, components=ctx.message.components)
 
     @ipy.component_callback("district_type_select")
@@ -215,25 +136,7 @@ class BaseLeaderboardCommands:
         ctx.message.embeds[0].title = f"**Best Performing {district} Bases ({quality})**"
         ctx.message.embeds[0].description = leaderboard
 
-        left_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="◀️️",
-            custom_id=f"base_lb_left|{0 - LB_ENTRIES_PER_PAGE}",
-            disabled=True,
-        )
-
-        total_pages = math.ceil(len(bases_sorted) / LB_ENTRIES_PER_PAGE)
-        current_page = int(0 / LB_ENTRIES_PER_PAGE) + 1
-        page_number_button = build_page_button(current_page, total_pages, "base_lb_page")
-
-        right_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="▶️",
-            custom_id=f"base_lb_right|{0 + LB_ENTRIES_PER_PAGE}",
-            disabled=(0 + LB_ENTRIES_PER_PAGE) >= len(bases_sorted)
-        )
-
-        ctx.message.components[2] = ipy.ActionRow(left_button, page_number_button, right_button)
+        ctx.message.components[2] = build_offset_pager("base_lb", 0, len(bases_sorted), LB_ENTRIES_PER_PAGE)
 
         await ctx.edit(ctx.message, embeds=ctx.message.embeds, components=ctx.message.components)
 
@@ -263,25 +166,7 @@ class BaseLeaderboardCommands:
         ctx.message.embeds[0].title = f"**Best Performing {district} Bases ({quality})**"
         ctx.message.embeds[0].description = leaderboard
 
-        left_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="◀️️",
-            custom_id=f"base_lb_left|{0 - LB_ENTRIES_PER_PAGE}",
-            disabled=True,
-        )
-
-        total_pages = math.ceil(len(bases_sorted) / LB_ENTRIES_PER_PAGE)
-        current_page = int(0 / LB_ENTRIES_PER_PAGE) + 1
-        page_number_button = build_page_button(current_page, total_pages, "base_lb_page")
-
-        right_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="▶️",
-            custom_id=f"base_lb_right|{0 + LB_ENTRIES_PER_PAGE}",
-            disabled=(0 + LB_ENTRIES_PER_PAGE) >= len(bases_sorted)
-        )
-
-        ctx.message.components[2] = ipy.ActionRow(left_button, page_number_button, right_button)
+        ctx.message.components[2] = build_offset_pager("base_lb", 0, len(bases_sorted), LB_ENTRIES_PER_PAGE)
 
         await ctx.edit(ctx.message, embeds=ctx.message.embeds, components=ctx.message.components)
 
@@ -330,19 +215,5 @@ class BaseLeaderboardCommands:
         leaderboard = await construct_base_leaderboard_string(self.bot, bases_sorted, starting_index)
         message.embeds[0].description = leaderboard
 
-        left_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="◀️️",
-            custom_id=f"base_lb_left|{starting_index - LB_ENTRIES_PER_PAGE}",
-            disabled=starting_index == 0,
-        )
-        page_number_button = build_page_button(page, total_pages, "base_lb_page")
-        right_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="▶️",
-            custom_id=f"base_lb_right|{starting_index + LB_ENTRIES_PER_PAGE}",
-            disabled=(starting_index + LB_ENTRIES_PER_PAGE) >= len(bases_sorted),
-        )
-
-        message.components[2] = ipy.ActionRow(left_button, page_number_button, right_button)
+        message.components[2] = build_offset_pager("base_lb", starting_index, len(bases_sorted), LB_ENTRIES_PER_PAGE)
         await ctx.edit(message, embeds=message.embeds, components=message.components)

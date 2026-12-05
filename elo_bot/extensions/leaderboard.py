@@ -14,7 +14,9 @@ from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, RANK_EMOJIS, RAN
 from elo_bot.config.ids import GUILD_IDS
 from elo_bot.core.performance import performance_rank
 from elo_bot.db import RecordedMatch, Player, Season
-from elo_bot.discord.pagination import InvalidPageError, build_page_button, build_page_jump_modal, parse_page_number
+from elo_bot.discord.pagination import (
+    InvalidPageError, build_offset_pager, build_page_jump_modal, clamp_page_offset, parse_page_number,
+)
 from elo_bot.features.seasons.selection import get_season_by_number, interpret_season_string
 from elo_bot.discord.mentions import mention_user
 from elo_bot.features.leaderboards.stats import get_avg_destruction
@@ -760,25 +762,7 @@ class LeaderboardCommands(ipy.Extension):
             if _is_hitrate(lb_type):
                 components.append(_tier_menu("Overall"))
 
-            left_button = ipy.Button(
-                style=ipy.ButtonStyle.PRIMARY,
-                label="◀️️",
-                custom_id=f"lb_left|{0 - LB_ENTRIES_PER_PAGE}",
-                disabled=True,
-            )
-
-            total_pages = max(1, math.ceil(board_size / LB_ENTRIES_PER_PAGE))
-            current_page = int(0 / LB_ENTRIES_PER_PAGE) + 1
-            page_number_button = build_page_button(current_page, total_pages, "lb_page")
-
-            right_button = ipy.Button(
-                style=ipy.ButtonStyle.PRIMARY,
-                label="▶️",
-                custom_id=f"lb_right|{0 + LB_ENTRIES_PER_PAGE}",
-                disabled=(0 + LB_ENTRIES_PER_PAGE) >= board_size
-            )
-
-            components.append(ipy.ActionRow(left_button, page_number_button, right_button))
+            components.append(build_offset_pager("lb", 0, board_size, LB_ENTRIES_PER_PAGE))
 
             embed.description = leaderboard
 
@@ -810,17 +794,17 @@ class LeaderboardCommands(ipy.Extension):
         players_sorted, board_size, paged = await self._board_rows(
             lb_type, season, season_start, season_end, starting_index, seasons, tier
         )
-        if board_size <= 0:
-            await ctx.send(_empty_board_feedback(players_sorted), ephemeral=True)
-            return
-        if not players_sorted:
+        offset = clamp_page_offset(starting_index, board_size, LB_ENTRIES_PER_PAGE)
+        if paged and offset != starting_index:
+            players_sorted, board_size = await _live_elo_page(lb_type, offset, total=board_size)
+        if board_size > 0 and not players_sorted:
             await ctx.send(f"{ERROR_EMOJI} This page no longer exists.", ephemeral=True)
             return
 
-        if lb_type in {"Tokens", "Predictions", "Betting"}:
+        if lb_type in {"Tokens", "Predictions", "Betting"} and players_sorted:
             scope = players_sorted[0].scope
         leaderboard = await _board_text(
-            ctx.guild, players_sorted, lb_type, season_start, season_end, starting_index, paged=paged, tier=tier
+            ctx.guild, players_sorted, lb_type, season_start, season_end, offset, paged=paged, tier=tier
         )
 
         ctx.message.embeds[0].description = leaderboard
@@ -829,25 +813,7 @@ class LeaderboardCommands(ipy.Extension):
             menu = ctx.message.components[1].components[0]
             menu.options = _selected_options(menu.options, season)
 
-        left_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="◀️️",
-            custom_id=f"lb_left|{starting_index - LB_ENTRIES_PER_PAGE}",
-            disabled=starting_index == 0,
-        )
-
-        total_pages = math.ceil(board_size / LB_ENTRIES_PER_PAGE)
-        current_page = int(starting_index / LB_ENTRIES_PER_PAGE) + 1
-        page_number_button = build_page_button(current_page, total_pages, "lb_page")
-
-        right_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="▶️",
-            custom_id=f"lb_right|{starting_index + LB_ENTRIES_PER_PAGE}",
-            disabled=(starting_index + LB_ENTRIES_PER_PAGE) >= board_size
-        )
-
-        ctx.message.components[-1] = ipy.ActionRow(left_button, page_number_button, right_button)
+        ctx.message.components[-1] = build_offset_pager("lb", offset, board_size, LB_ENTRIES_PER_PAGE)
 
         await ctx.edit_origin(embeds=ctx.message.embeds, components=ctx.message.components)
 
@@ -926,21 +892,7 @@ class LeaderboardCommands(ipy.Extension):
             menu = message.components[1].components[0]
             menu.options = _selected_options(menu.options, season)
 
-        left_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="◀️️",
-            custom_id=f"lb_left|{starting_index - LB_ENTRIES_PER_PAGE}",
-            disabled=starting_index == 0,
-        )
-        page_number_button = build_page_button(page, total_pages, "lb_page")
-        right_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="▶️",
-            custom_id=f"lb_right|{starting_index + LB_ENTRIES_PER_PAGE}",
-            disabled=(starting_index + LB_ENTRIES_PER_PAGE) >= board_size,
-        )
-
-        message.components[-1] = ipy.ActionRow(left_button, page_number_button, right_button)
+        message.components[-1] = build_offset_pager("lb", starting_index, board_size, LB_ENTRIES_PER_PAGE)
         await ctx.edit(message, embeds=message.embeds, components=message.components)
 
     @ipy.component_callback(re.compile(r"lb_type_select(?:\|.*)?"))
@@ -994,25 +946,7 @@ class LeaderboardCommands(ipy.Extension):
         if _is_hitrate(lb_type):
             components.append(_tier_menu(tier))
 
-        left_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="◀️️",
-            custom_id=f"lb_left|{0 - LB_ENTRIES_PER_PAGE}",
-            disabled=True,
-        )
-
-        total_pages = max(1, math.ceil(board_size / LB_ENTRIES_PER_PAGE))
-        current_page = int(0 / LB_ENTRIES_PER_PAGE) + 1
-        page_number_button = build_page_button(current_page, total_pages, "lb_page")
-
-        right_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="▶️",
-            custom_id=f"lb_right|{0 + LB_ENTRIES_PER_PAGE}",
-            disabled=(0 + LB_ENTRIES_PER_PAGE) >= board_size
-        )
-
-        components.append(ipy.ActionRow(left_button, page_number_button, right_button))
+        components.append(build_offset_pager("lb", 0, board_size, LB_ENTRIES_PER_PAGE))
 
         await ctx.edit(ctx.message, embeds=ctx.message.embeds, components=components)
 
@@ -1057,25 +991,7 @@ class LeaderboardCommands(ipy.Extension):
             menu = ctx.message.components[1].components[0]
             menu.options = _selected_options(menu.options, season)
 
-        left_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="◀️️",
-            custom_id=f"lb_left|{0 - LB_ENTRIES_PER_PAGE}",
-            disabled=True,
-        )
-
-        total_pages = max(1, math.ceil(board_size / LB_ENTRIES_PER_PAGE))
-        current_page = int(0 / LB_ENTRIES_PER_PAGE) + 1
-        page_number_button = build_page_button(current_page, total_pages, "lb_page")
-
-        right_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="▶️",
-            custom_id=f"lb_right|{0 + LB_ENTRIES_PER_PAGE}",
-            disabled=(0 + LB_ENTRIES_PER_PAGE) >= board_size
-        )
-
-        ctx.message.components[-1] = ipy.ActionRow(left_button, page_number_button, right_button)
+        ctx.message.components[-1] = build_offset_pager("lb", 0, board_size, LB_ENTRIES_PER_PAGE)
 
         await ctx.edit(ctx.message, embeds=ctx.message.embeds, components=ctx.message.components)
 
@@ -1106,13 +1022,7 @@ class LeaderboardCommands(ipy.Extension):
             "lb_type_select" if tier == "Overall" else f"lb_type_select|{tier}"
         )
         ctx.message.components[-2] = _tier_menu(tier)
-        ctx.message.components[-1] = ipy.ActionRow(
-            ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="◀️️", custom_id=f"lb_left|{-LB_ENTRIES_PER_PAGE}",
-                       disabled=True),
-            build_page_button(1, max(1, math.ceil(size / LB_ENTRIES_PER_PAGE)), "lb_page"),
-            ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="▶️", custom_id=f"lb_right|{LB_ENTRIES_PER_PAGE}",
-                       disabled=size <= LB_ENTRIES_PER_PAGE),
-        )
+        ctx.message.components[-1] = build_offset_pager("lb", 0, size, LB_ENTRIES_PER_PAGE)
         await ctx.edit(ctx.message, embeds=ctx.message.embeds, components=ctx.message.components)
         await ctx.send(f"{SUCCESS_EMOJI} The base quality is changed to `{tier}`.", ephemeral=True)
 
@@ -1130,7 +1040,9 @@ class LeaderboardCommands(ipy.Extension):
         scope, season_start, season_end = _scope_window(lb_type, season, seasons)
 
         starting_index = 0
-        if lb_type in {"Tokens", "Predictions", "Betting"} and isinstance(ctx.message.components, list) and len(ctx.message.components) > 1:
+        has_pager = (lb_type in {"Tokens", "Predictions", "Betting"}
+                     and isinstance(ctx.message.components, list) and len(ctx.message.components) > 1)
+        if has_pager:
             if str(ctx.message.interaction.user.id) != str(ctx.author.id):
                 await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
                 return
@@ -1140,14 +1052,14 @@ class LeaderboardCommands(ipy.Extension):
         )
         if lb_type in {"Tokens", "Predictions", "Betting"} and players_sorted:
             scope = players_sorted[0].scope
-        if not players_sorted and not _is_hitrate(lb_type):
+        if not players_sorted and not _is_hitrate(lb_type) and not has_pager:
             await ctx.send(_empty_board_feedback(players_sorted), ephemeral=True)
-
             return
 
+        starting_index = clamp_page_offset(starting_index, board_size, LB_ENTRIES_PER_PAGE)
         leaderboard = await _board_text(
             ctx.guild, players_sorted, lb_type, season_start, season_end,
-            max(0, min(starting_index, (board_size - 1) // LB_ENTRIES_PER_PAGE * LB_ENTRIES_PER_PAGE)),
+            starting_index,
             paged=paged, tier=tier
         )
 
@@ -1160,17 +1072,8 @@ class LeaderboardCommands(ipy.Extension):
             menu = ctx.message.components[1].components[0]
             menu.options = _selected_options(menu.options, season)
 
-        if lb_type in {"Tokens", "Predictions", "Betting"} and isinstance(ctx.message.components, list) and len(ctx.message.components) > 1:
-            starting_index = min(starting_index, (board_size - 1) // LB_ENTRIES_PER_PAGE * LB_ENTRIES_PER_PAGE)
-            ctx.message.components[-1] = ipy.ActionRow(
-                ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="◀️️",
-                           custom_id=f"lb_left|{starting_index - LB_ENTRIES_PER_PAGE}", disabled=starting_index == 0),
-                build_page_button(starting_index // LB_ENTRIES_PER_PAGE + 1,
-                                  math.ceil(board_size / LB_ENTRIES_PER_PAGE), "lb_page"),
-                ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="▶️",
-                           custom_id=f"lb_right|{starting_index + LB_ENTRIES_PER_PAGE}",
-                           disabled=starting_index + LB_ENTRIES_PER_PAGE >= board_size),
-            )
+        if has_pager:
+            ctx.message.components[-1] = build_offset_pager("lb", starting_index, board_size, LB_ENTRIES_PER_PAGE)
 
         refresh_button = _live_refresh_button(ctx.message)
         if refresh_button is not None and refresh_button.label == "Refresh":

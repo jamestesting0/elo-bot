@@ -15,6 +15,32 @@ class TestLeaderboardPagination(unittest.IsolatedAsyncioTestCase):
         self.bot.ext = {}
         self.cog = LeaderboardCommands(self.bot)
 
+    async def test_stale_arrow_redraws_last_page_for_cached_and_database_boards(self):
+        for title, paged in (("Winrate", False), ("Elo", True)):
+            with self.subTest(title=title):
+                view = MagicMock(spec=ipy.ComponentContext, edit_origin=AsyncMock(), send=AsyncMock())
+                view.author.id = view.message.interaction.user.id = 123
+                view.custom_id = f"lb_right|{LB_ENTRIES_PER_PAGE}"
+                view.message.embeds = [ipy.Embed(title=f"**{title} Leaderboard**",
+                                                 fields=[ipy.EmbedField("Scope", "All Seasons")])]
+                view.message.components = [MagicMock(), MagicMock(), MagicMock()]
+                member = MagicMock(id=42, display_name="Remaining Player")
+                view.guild.fetch_member = AsyncMock(return_value=member)
+                player = SimpleNamespace(user_id="42", elo=1600, matches=[])
+                with (
+                    patch.object(self.cog, "_seasons", new=AsyncMock(return_value=[])),
+                    patch.object(self.cog, "_board_rows",
+                                 new=AsyncMock(return_value=([] if paged else [player], 1, paged))),
+                    patch("elo_bot.extensions.leaderboard._live_elo_page", new=AsyncMock(return_value=([player], 1))),
+                ):
+                    await self.cog.lb_pagination.callback.func(self.cog, view)
+
+                view.edit_origin.assert_awaited_once()
+                self.assertIn("Remaining Player", view.message.embeds[0].description)
+                left, page, right = view.message.components[-1].components
+                self.assertEqual(page.label, "1/1")
+                self.assertTrue(left.disabled and right.disabled)
+
     async def test_page_button_opens_modal(self):
         # Given: the original leaderboard owner clicks its current/total control
         ctx = MagicMock(spec=ipy.ComponentContext)

@@ -12,7 +12,9 @@ from elo_bot.db.token_models import TokenWallet
 from elo_bot.discord.members import member_guild
 from elo_bot.features.finals.embeds import final_embed
 from elo_bot.features.finals.labels import final_member_names
-from elo_bot.discord.pagination import InvalidPageError, build_page_button, build_page_jump_modal, parse_page_number
+from elo_bot.discord.pagination import (
+    InvalidPageError, build_page_button, build_page_jump_modal, clamp_page, parse_page_number,
+)
 from elo_bot.extensions.final.checks import final_action
 from elo_bot.extensions.final.groups import final
 from elo_bot.features.finals.result_ui import result_embed
@@ -30,7 +32,7 @@ class History:
             query["_id"] = {"$in": [node.result_id for node in edition.nodes.values() if node.result_id]}
         results = await FinalMatchResult.find(query).sort([("created_at", -1), ("version", -1)]).to_list()
         pages = max(1, len(results))
-        page = parse_page_number(str(page), pages)
+        page = clamp_page(page, pages) if isinstance(page, int) else parse_page_number(page, len(results))
         if results:
             result = results[page - 1]
             guild = await member_guild(ctx)
@@ -44,7 +46,8 @@ class History:
         owner = str(ctx.author.id)
         controls = [ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="◀️️", disabled=page == 1,
             custom_id=f"finalhist|{owner}|{edition.season_number}|{user}|{page - 1}"),
-            build_page_button(page, pages, f"finalhistjump|{owner}|{edition.season_number}|{user}"),
+            build_page_button(page, pages, f"finalhistjump|{owner}|{edition.season_number}|{user}",
+                              disabled=not results),
             ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="▶️", disabled=page == pages,
             custom_id=f"finalhist|{owner}|{edition.season_number}|{user}|{page + 1}")]
         if edit:
@@ -72,7 +75,7 @@ class History:
         try:
             if owner != str(ctx.author.id):
                 raise FinalError("You cannot interact with another user's components.")
-            await self._history_view(ctx, int(season), user, page, edit=True)
+            await self._history_view(ctx, int(season), user, int(page), edit=True)
         except (FinalError, InvalidPageError) as error:
             await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
 

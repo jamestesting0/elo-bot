@@ -1085,15 +1085,24 @@ class TestRunList(unittest.IsolatedAsyncioTestCase):
 
         owner = MagicMock(author=MagicMock(id=7), message=message, custom_id="helper_runs_jump|all|#CLAN",
                           send=AsyncMock(), edit=AsyncMock())
-        with patch.object(service, "list_page", new=AsyncMock(return_value=(MagicMock(), [], 3))):
+        runs = [as_run(run_document(final_node_id=f"N{index}")) for index in range(23)]
+        cursor = MagicMock()
+        cursor.sort.return_value.to_list = AsyncMock(return_value=runs)
+        with (
+            patch.object(HelperSequentialRun, "find", return_value=cursor),
+            patch.object(service.chat_reset, "list_resets", new=AsyncMock(return_value=[])),
+        ):
             await cog.helper_runs_jump.callback.func(cog, owner, page="9")
         owner.edit.assert_not_awaited()
         self.assertIn("between 1 and 3", owner.send.await_args.args[0])
 
-    async def test_single_page_keeps_disabled_arrows_and_jump_button(self) -> None:
-        _, components, total = await self.page(0, count=0)
-        left, number, right = components[0].components
-        self.assertEqual((total, left.disabled, right.disabled, number.label), (1, True, True, "1/1"))
+    async def test_single_page_enables_jump_only_when_there_are_runs(self) -> None:
+        for count in (0, 1):
+            with self.subTest(count=count):
+                _, components, total = await self.page(0, count=count)
+                left, number, right = components[0].components
+                self.assertEqual((total, left.disabled, right.disabled, number.label), (1, True, True, "1/1"))
+                self.assertEqual(number.disabled, count == 0)
 
 
 class TestGuardAndForm(unittest.IsolatedAsyncioTestCase):

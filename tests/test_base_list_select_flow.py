@@ -255,6 +255,27 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         self.followups = []
         self.builder = MagicMock(spec=ipy.User, id=OWNER_ID, mention=f"<@{OWNER_ID}>")
 
+    @patch_sites(('elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout'))
+    async def test_old_arrow_clamps_after_filtered_bases_are_removed(self, layouts):
+        bases = self.bases[:2]
+        _install_store(layouts, bases)
+        await self.cog.base_list.callback.func(
+            self.cog, self._slash_ctx(), district="Barbarian Camp", builder=self.builder, sort="best",
+        )
+        right_id = self._row(3).components[2].custom_id
+
+        bases.pop()
+        await self.cog.base_right_button.callback.func(self.cog, self._component_ctx(custom_id=right_id))
+
+        self._assert_selects(district="Barbarian Camp", embed_type="Performance", quality="Any",
+                             builder_id="111", page=1, total=1, field="**Performance**", sort="best")
+        self.assertEqual(self.message.embeds[0].image.url, bases[0].image_url)
+
+        bases.clear()
+        await self.cog.base_right_button.callback.func(self.cog, self._component_ctx(custom_id=right_id))
+        self.assertEqual(self.message.embeds[0].description, "No matching bases remain.")
+        self.assertEqual(self.message.components, [])
+
     def _publish(self, kwargs):
         payload = _discord_json_payload(kwargs)
         embed = kwargs.get("embed")
@@ -655,8 +676,13 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
 
         listed_bases[1] = self.bases[2]
         stale = self._component_ctx(custom_id=older_ctx.custom_id)
+        stale.client = MagicMock()
+        stale.client.http.post_followup = AsyncMock()
+        stale.token = "offline"
         await self.cog.base_defense_page.callback.func(self.cog, stale)
-        self.assertTrue(stale.send.await_args.kwargs["ephemeral"])
+        reply = stale.client.http.post_followup.await_args.args[0]
+        self.assertIn("This base is no longer on this page.", reply["content"])
+        self.assertEqual(reply["flags"], int(ipy.MessageFlags.EPHEMERAL))
         stale.edit_origin.assert_not_awaited()
         self.assertEqual(self._card().components[0].content, header)
 

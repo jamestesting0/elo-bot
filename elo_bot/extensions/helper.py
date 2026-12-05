@@ -15,7 +15,9 @@ from elo_bot.config.ids import GUILD_IDS, LVL1_ROLES, LVL2_ROLES, STAFF_ROLE
 from elo_bot.config.game import HOST_CLAN_CHOICES
 from elo_bot.core.finals import FinalError
 from elo_bot.db import Helper
-from elo_bot.discord.pagination import InvalidPageError, build_page_button, build_page_jump_modal, parse_page_number
+from elo_bot.discord.pagination import (
+    InvalidPageError, build_offset_pager, build_page_jump_modal, clamp_page, parse_page_number,
+)
 from elo_bot.discord.mentions import mention_user
 from elo_bot.discord.members import member_guild
 
@@ -85,9 +87,9 @@ async def construct_helper_leaderboard_string(guild: ipy.Guild, helpers_sorted: 
 
 
 async def _helper_leaderboard_view(guild: ipy.Guild, lb_type: str,
-                                   page: str = "1") -> tuple[ipy.Embed, list[ipy.ActionRow]]:
+                                   page: int | str = 1) -> tuple[ipy.Embed, list[ipy.ActionRow]]:
     helpers = await Helper.find_all().to_list()
-    if not helpers:
+    if not helpers and isinstance(page, str):
         raise FinalError("There are no helpers.")
     if lb_type == "Points":
         helpers.sort(key=lambda helper: helper.points, reverse=True)
@@ -97,23 +99,17 @@ async def _helper_leaderboard_view(guild: ipy.Guild, lb_type: str,
                      reverse=True)
         title = HELPER_HOSTED_TITLE
     total_pages = math.ceil(len(helpers) / LB_ENTRIES_PER_PAGE)
-    current_page = parse_page_number(page, total_pages)
+    current_page = clamp_page(page, total_pages) if isinstance(page, int) else parse_page_number(page, total_pages)
     offset = (current_page - 1) * LB_ENTRIES_PER_PAGE
     description = await construct_helper_leaderboard_string(guild, helpers, lb_type, offset)
-    embed = ipy.Embed(title=title, description=description, color=embed_color(),
+    embed = ipy.Embed(title=title, description=description or "There are no helpers.", color=embed_color(),
                       footer=ipy.EmbedFooter(text=FOOTER_TEXT, icon_url=footer_image()))
     select = ipy.StringSelectMenu(
         ipy.StringSelectOption(label="Helper Points", value="Points", default=lb_type == "Points"),
         ipy.StringSelectOption(label="Matches Hosted", value="Matches Host", default=lb_type == "Matches Host"),
         custom_id="helper_lb_type", placeholder="🔍 Select a leaderboard type",
     )
-    controls = ipy.ActionRow(
-        ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="◀️️", disabled=current_page == 1,
-                   custom_id=f"helper_lb_left|{offset - LB_ENTRIES_PER_PAGE}"),
-        build_page_button(current_page, total_pages, "helper_lb_page"),
-        ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="▶️", disabled=current_page == total_pages,
-                   custom_id=f"helper_lb_right|{offset + LB_ENTRIES_PER_PAGE}"),
-    )
+    controls = build_offset_pager("helper_lb", offset, len(helpers), LB_ENTRIES_PER_PAGE)
     return embed, [ipy.ActionRow(select), controls]
 
 
@@ -179,7 +175,7 @@ class HelperCommands(ipy.Extension):
         await ctx.send(embed=embed, components=components, ephemeral=hidden)
 
     async def _edit_helper_leaderboard(self, ctx: ipy.ComponentContext | ipy.ModalContext,
-                                       lb_type: str, page: str = "1") -> None:
+                                       lb_type: str, page: int | str = 1) -> None:
         try:
             embed, components = await _helper_leaderboard_view(ctx.guild, lb_type, page)
         except (FinalError, InvalidPageError) as error:
@@ -202,7 +198,7 @@ class HelperCommands(ipy.Extension):
             return
         _, starting_index = ctx.custom_id.split("|")
         page = int(starting_index) // LB_ENTRIES_PER_PAGE + 1
-        await self._edit_helper_leaderboard(ctx, _helper_leaderboard_type(message), str(page))
+        await self._edit_helper_leaderboard(ctx, _helper_leaderboard_type(message), page)
 
     @ipy.component_callback("helper_lb_page")
     async def helper_lb_page_button(self, ctx: ipy.ComponentContext):

@@ -9,7 +9,7 @@ from elo_bot.db import EloFinal
 from elo_bot.db.token_models import FinalBet, FinalBettingMarket
 from elo_bot.discord.embeds import footer_image
 from elo_bot.discord.mentions import fetch_members, mention_user
-from elo_bot.discord.pagination import build_page_button
+from elo_bot.discord.pagination import build_page_button, clamp_page, parse_page_number
 from elo_bot.features.finals.embeds import final_embed
 from elo_bot.features.finals.labels import market_label, pairing_label
 from elo_bot.features.tokens.presentation import market_players, pool_shares
@@ -42,18 +42,15 @@ def winner_profits(market: FinalBettingMarket) -> dict[str, int]:
             for wallet, payout in paid.allocations.items() if wallet in market.stakes}
 
 
-def page_count(bets: list[FinalBet]) -> int:
-    return max(1, -(-len(bets) // PAGE_SIZE))
-
-
-async def bets_view(final: EloFinal, market: FinalBettingMarket, owner: str, side: int, page: int,
+async def bets_view(final: EloFinal, market: FinalBettingMarket, owner: str, side: int, page: int | str,
                     guild: ipy.Guild) -> tuple[ipy.Embed, list[ipy.ActionRow]]:
     """One page of the bets on one contestant, also while betting is open."""
     bets = await side_bets(market)
     contestant = market.contestants[side]
     rows = bets[contestant]
-    pages = page_count(rows)
-    page = min(max(page, 1), pages)
+    total_pages = (len(rows) + PAGE_SIZE - 1) // PAGE_SIZE
+    pages = max(1, total_pages)
+    page = clamp_page(page, pages) if isinstance(page, int) else parse_page_number(page, total_pages)
     shown = rows[(page - 1) * PAGE_SIZE:page * PAGE_SIZE]
     members = await fetch_members(guild, dict.fromkeys([*market.contestants, *(bet.user_id for bet in shown)]))
     names = {user: final.player_nicknames.get(user) or getattr(members.get(user), "display_name", None) or user
@@ -93,7 +90,7 @@ async def bets_view(final: EloFinal, market: FinalBettingMarket, owner: str, sid
         ipy.ActionRow(
             ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="◀️️", disabled=page == 1,
                        custom_id=f"{prefix}|{side}|{page - 1}"),
-            build_page_button(page, pages, f"betviewjump|{owner}|{market.id}|{side}"),
+            build_page_button(page, pages, f"betviewjump|{owner}|{market.id}|{side}", disabled=not rows),
             ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="▶️", disabled=page == pages,
                        custom_id=f"{prefix}|{side}|{page + 1}"),
         ),

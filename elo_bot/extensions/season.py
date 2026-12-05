@@ -21,7 +21,9 @@ from elo_bot.core.finals import FinalError
 from elo_bot.features.finals.persistence import transaction
 from elo_bot.features.players.data_boundary import PLAYER_DATA_BOUNDARY, PlayerDataReset
 from elo_bot.db import BaseLayout, Season, Player, DistrictSeasonData, PlayerSeasonData
-from elo_bot.discord.pagination import InvalidPageError, build_page_button, build_page_jump_modal, parse_page_number
+from elo_bot.discord.pagination import (
+    InvalidPageError, build_offset_pager, build_page_jump_modal, clamp_page_offset, parse_page_number,
+)
 from elo_bot.features.seasons.presentation import stats_controls, stats_embed
 from elo_bot.features.seasons.stats import SeasonStatsError, SeasonWindow, season_windows
 from elo_bot.features.seasons.stats_data import load_season_stats
@@ -406,119 +408,44 @@ class SeasonCommands(ipy.Extension):
             title=f"**Season {season_doc.season_number} Best Performing {district} Bases**",
             description=f"Start: {start_date}\n"
                         f"End: {end_date}\n\n"
-                        f"{leaderboard_str}",
+                        f"{leaderboard_str or 'Not enough data.'}",
             footer=ipy.EmbedFooter(text=FOOTER_TEXT, icon_url=footer_image()),
             color=embed_color()
         )
 
-        left_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="◀️️",
-            custom_id=f"season_lb_left|{0 - LB_ENTRIES_PER_PAGE}",
-            disabled=True,
-        )
-
-        total_pages = math.ceil(len(district_data_list) / LB_ENTRIES_PER_PAGE)
-        current_page = 1
-        page_number_button = build_page_button(current_page, total_pages, "season_lb_page")
-
-        right_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="▶️",
-            custom_id=f"season_lb_right|{0 + LB_ENTRIES_PER_PAGE}",
-            disabled=(0 + LB_ENTRIES_PER_PAGE) >= len(district_data_list)
-        )
-
-        components = [ipy.ActionRow(left_button, page_number_button, right_button)]
+        components = [build_offset_pager("season_lb", 0, len(district_data_list), LB_ENTRIES_PER_PAGE)]
 
         await ctx.send(embed=embed, components=components, ephemeral=hidden)
 
     @ipy.component_callback(re.compile(r"season_lb_right\|.*"))
     async def season_lb_right_button(self, ctx: ipy.ComponentContext):
-        if str(ctx.message.interaction.user.id) != str(ctx.author.id):
-            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
-                           ephemeral=True)
-            return
-
-        district = ctx.message.embeds[0].title.replace("**", "").replace(" Best Performing ", "|")
-        district = district.replace(" Bases", "").split("|")[1]
-        season_num = int(ctx.message.embeds[0].title.split("Season ")[1].split(" ")[0])
-
-        _, starting_index = ctx.custom_id.split("|")
-        starting_index = int(starting_index)
-
-        season_doc = await Season.find_one(Season.season_number == season_num)
-        district_data_list = season_doc.districts[district]
-
-        leaderboard_str = await construct_season_leaderboard_string(self.bot, district_data_list, starting_index)
-
-        header = ctx.message.embeds[0].description.split("\n\n")[0]
-        ctx.message.embeds[0].description = f"{header}\n\n{leaderboard_str}"
-
-        left_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="◀️️",
-            custom_id=f"season_lb_left|{starting_index - LB_ENTRIES_PER_PAGE}",
-            disabled=False,
-        )
-
-        total_pages = math.ceil(len(district_data_list) / LB_ENTRIES_PER_PAGE)
-        current_page = int(starting_index / LB_ENTRIES_PER_PAGE) + 1
-        page_number_button = build_page_button(current_page, total_pages, "season_lb_page")
-
-        right_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="▶️",
-            custom_id=f"season_lb_right|{starting_index + LB_ENTRIES_PER_PAGE}",
-            disabled=(starting_index + LB_ENTRIES_PER_PAGE) >= len(district_data_list)
-        )
-
-        ctx.message.components[0] = ipy.ActionRow(left_button, page_number_button, right_button)
-
-        await ctx.edit_origin(embeds=ctx.message.embeds, components=ctx.message.components)
+        await self._move_season_base_page(ctx)
 
     @ipy.component_callback(re.compile(r"season_lb_left\|.*"))
     async def season_lb_left_button(self, ctx: ipy.ComponentContext):
+        await self._move_season_base_page(ctx)
+
+    async def _move_season_base_page(self, ctx: ipy.ComponentContext) -> None:
         if str(ctx.message.interaction.user.id) != str(ctx.author.id):
-            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
-                           ephemeral=True)
+            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
             return
 
-        district = ctx.message.embeds[0].title.replace("**", "").replace(" Best Performing ", "|")
+        embed = ctx.message.embeds[0]
+        district = embed.title.replace("**", "").replace(" Best Performing ", "|")
         district = district.replace(" Bases", "").split("|")[1]
-        season_num = int(ctx.message.embeds[0].title.split("Season ")[1].split(" ")[0])
-
-        _, starting_index = ctx.custom_id.split("|")
-        starting_index = int(starting_index)
-
+        season_num = int(embed.title.split("Season ")[1].split(" ")[0])
+        _, requested_offset = ctx.custom_id.split("|")
         season_doc = await Season.find_one(Season.season_number == season_num)
-        district_data_list = season_doc.districts[district]
+        if not season_doc:
+            await ctx.send(f"{ERROR_EMOJI} The season is no longer available.", ephemeral=True)
+            return
 
-        leaderboard_str = await construct_season_leaderboard_string(self.bot, district_data_list, starting_index)
-
-        header = ctx.message.embeds[0].description.split("\n\n")[0]
-        ctx.message.embeds[0].description = f"{header}\n\n{leaderboard_str}"
-
-        left_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="◀️️",
-            custom_id=f"season_lb_left|{starting_index - LB_ENTRIES_PER_PAGE}",
-            disabled=(starting_index - LB_ENTRIES_PER_PAGE) < 0,
-        )
-
-        total_pages = math.ceil(len(district_data_list) / LB_ENTRIES_PER_PAGE)
-        current_page = int(starting_index / LB_ENTRIES_PER_PAGE) + 1
-        page_number_button = build_page_button(current_page, total_pages, "season_lb_page")
-
-        right_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="▶️",
-            custom_id=f"season_lb_right|{starting_index + LB_ENTRIES_PER_PAGE}",
-            disabled=False
-        )
-
-        ctx.message.components[0] = ipy.ActionRow(left_button, page_number_button, right_button)
-
+        district_data = season_doc.districts.get(district, [])
+        offset = clamp_page_offset(int(requested_offset), len(district_data), LB_ENTRIES_PER_PAGE)
+        leaderboard = await construct_season_leaderboard_string(self.bot, district_data, offset)
+        header = embed.description.split("\n\n")[0]
+        embed.description = f"{header}\n\n{leaderboard or 'Not enough data.'}"
+        ctx.message.components[0] = build_offset_pager("season_lb", offset, len(district_data), LB_ENTRIES_PER_PAGE)
         await ctx.edit_origin(embeds=ctx.message.embeds, components=ctx.message.components)
 
     @ipy.component_callback("season_lb_page")
@@ -568,21 +495,9 @@ class SeasonCommands(ipy.Extension):
         header = message.embeds[0].description.split("\n\n")[0]
         message.embeds[0].description = f"{header}\n\n{leaderboard}"
 
-        left_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="◀️️",
-            custom_id=f"season_lb_left|{starting_index - LB_ENTRIES_PER_PAGE}",
-            disabled=starting_index == 0,
+        message.components[0] = build_offset_pager(
+            "season_lb", starting_index, len(district_data_list), LB_ENTRIES_PER_PAGE,
         )
-        page_number_button = build_page_button(page, total_pages, "season_lb_page")
-        right_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="▶️",
-            custom_id=f"season_lb_right|{starting_index + LB_ENTRIES_PER_PAGE}",
-            disabled=(starting_index + LB_ENTRIES_PER_PAGE) >= len(district_data_list),
-        )
-
-        message.components[0] = ipy.ActionRow(left_button, page_number_button, right_button)
         await ctx.edit(message, embeds=message.embeds, components=message.components)
 
     @ipy.listen(ipy.events.Startup)

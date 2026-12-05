@@ -6,6 +6,8 @@ import interactions as ipy
 
 from elo_bot.extensions.base import BaseCommands
 from elo_bot.config.presentation import LB_ENTRIES_PER_PAGE
+from elo_bot.extensions.base import leaderboard
+from elo_bot.features.bases.layouts.queries import BaseLeaderboardRow
 from tests._patch_sites import patch_sites
 
 
@@ -31,6 +33,38 @@ class TestBaseLeaderboardPagination(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(modal.custom_id, "base_lb_page_modal")
         self.assertEqual(modal.components[0].custom_id, "page")
         ctx.send.assert_not_awaited()
+
+    async def test_empty_leaderboard_disables_page_controls(self):
+        ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
+        with patch.object(leaderboard, "BaseLayout"), patch.object(
+            leaderboard, "sort_bases", new=AsyncMock(return_value=[]),
+        ):
+            await self.cog.base_leaderboard.callback.func(self.cog, ctx, "Barbarian Camp")
+
+        payload = ctx.send.await_args.kwargs
+        self.assertEqual(payload["embed"].description, "Not enough data.")
+        buttons = payload["components"][2].components
+        self.assertEqual(buttons[1].label, "1/1")
+        self.assertTrue(all(button.disabled for button in buttons))
+
+    async def test_stale_next_button_shows_last_available_page(self):
+        ctx = MagicMock(spec=ipy.ComponentContext, edit_origin=AsyncMock())
+        ctx.author.id = ctx.message.interaction.user.id = 123
+        ctx.custom_id = f"base_lb_right|{LB_ENTRIES_PER_PAGE}"
+        ctx.message.embeds = [ipy.Embed(title="**Best Performing Barbarian Camp Bases (Excellent)**")]
+        ctx.message.components = [MagicMock(), MagicMock(), MagicMock()]
+        remaining = BaseLeaderboardRow(records=[["attacker", 1, 60]] * 6)
+        with patch.object(leaderboard, "BaseLayout"), patch.object(
+            leaderboard, "sort_bases", new=AsyncMock(return_value=[remaining]),
+        ):
+            await self.cog.base_lb_right_button.callback.func(self.cog, ctx)
+
+        payload = ctx.edit_origin.await_args.kwargs
+        self.assertIn("1.00⭐ 60.00%", payload["embeds"][0].description)
+        left, page, right = payload["components"][2].components
+        self.assertEqual(page.label, "1/1")
+        self.assertTrue(left.disabled)
+        self.assertTrue(right.disabled)
 
     @patch('elo_bot.extensions.base.leaderboard.construct_base_leaderboard_string', new_callable=AsyncMock)
     @patch('elo_bot.extensions.base.leaderboard.sort_bases', new_callable=AsyncMock)

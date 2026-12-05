@@ -18,6 +18,7 @@ from elo_bot.db import Match, Player, RecordedMatch, Queue, Season
 from elo_bot.features.seasons.selection import SeasonWindowRow, interpret_season_string
 from elo_bot.discord.members import fetch_member_otherwise_user, member_guild
 from elo_bot.discord.mentions import mention_user
+from elo_bot.discord.pagination import clamp_page
 from elo_bot.discord.files import memory_file
 from elo_bot.features.leaderboards.stats import (
     get_season_matches, get_winrate, get_avg_stars, get_avg_destruction, get_opponent_avg_stars,
@@ -654,70 +655,34 @@ class PlayerCommands(ipy.Extension):
 
     @ipy.component_callback(re.compile(r"^match_right\|\w+\|\d+$"))
     async def match_right_button(self, ctx: ipy.ComponentContext):
-        if int(ctx.author.id) != int(ctx.message.interaction.user):
-            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
-                           ephemeral=True)
-
-            return
-
-        _, user_id, index = ctx.custom_id.split("|")
-        index = int(index) + 1
-
-        p_doc = await Player.find_one(Player.user_id == user_id, fetch_links=True)
-
-        sorted_matches = sorted(p_doc.matches, key=lambda m: int(m.id), reverse=True)
-
-        left_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="◀️️",
-            custom_id=f"match_left|{user_id}|{index}",
-            disabled=index == 0,
-        )
-        right_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="▶️",
-            custom_id=f"match_right|{user_id}|{index}",
-            disabled=(index == len(p_doc.matches) - 1)
-        )
-        action_row = ipy.ActionRow(left_button, right_button)
-
-        match = sorted_matches[index]
-        embed = await construct_match_embed(self.bot, ctx.guild, match.id, user_id)
-
-        await ctx.edit_origin(embed=embed, components=action_row)
+        await self._move_match_history(ctx, 1)
 
     @ipy.component_callback(re.compile(r"^match_left\|\w+\|\d+$"))
     async def match_left_button(self, ctx: ipy.ComponentContext):
-        if int(ctx.author.id) != int(ctx.message.interaction.user):
-            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
-                           ephemeral=True)
+        await self._move_match_history(ctx, -1)
 
+    async def _move_match_history(self, ctx: ipy.ComponentContext, step: int) -> None:
+        if int(ctx.author.id) != int(ctx.message.interaction.user):
+            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
             return
 
-        _, user_id, index = ctx.custom_id.split("|")
-        index = int(index) - 1
-
+        _, user_id, current_index = ctx.custom_id.split("|")
         p_doc = await Player.find_one(Player.user_id == user_id, fetch_links=True)
+        if not p_doc or not p_doc.matches:
+            embed = ipy.Embed(title="**Match History**", description="No matches available.", color=embed_color())
+            embed.set_footer(text=FOOTER_TEXT, icon_url=footer_image())
+            await ctx.edit_origin(embed=embed, components=[])
+            return
 
-        sorted_matches = sorted(p_doc.matches, key=lambda m: int(m.id), reverse=True)
-
-        left_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="◀️️",
-            custom_id=f"match_left|{user_id}|{index}",
-            disabled=index == 0,
+        sorted_matches = sorted(p_doc.matches, key=lambda match: int(match.id), reverse=True)
+        index = clamp_page(int(current_index) + step + 1, len(sorted_matches)) - 1
+        action_row = ipy.ActionRow(
+            ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="◀️️", disabled=index == 0,
+                       custom_id=f"match_left|{user_id}|{index}"),
+            ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="▶️", disabled=index == len(sorted_matches) - 1,
+                       custom_id=f"match_right|{user_id}|{index}"),
         )
-        right_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="▶️",
-            custom_id=f"match_right|{user_id}|{index}",
-            disabled=(index == len(p_doc.matches) - 1)
-        )
-        action_row = ipy.ActionRow(left_button, right_button)
-
-        match = sorted_matches[index]
-        embed = await construct_match_embed(self.bot, ctx.guild, match.id, user_id)
-
+        embed = await construct_match_embed(self.bot, ctx.guild, sorted_matches[index].id, user_id)
         await ctx.edit_origin(embed=embed, components=action_row)
 
     @matches_group.subcommand(sub_cmd_name="search", sub_cmd_description="To search a match of a player")

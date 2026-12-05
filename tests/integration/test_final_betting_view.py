@@ -1,4 +1,4 @@
-from unittest.mock import AsyncMock
+import interactions as ipy
 
 from elo_bot.config.emojis import ERROR_EMOJI, LOSS_EMOJI, TOKEN_EMOJI, WIN_EMOJI
 from elo_bot.db import Player
@@ -147,12 +147,23 @@ class TestFinalBettingView(FinalUICase):
         modal_id = jump.send_modal.await_args.args[0].custom_id
         for value, expected in (("3", "Page must be between 1 and 2."), ("2", None)):
             with self.subTest(page=value):
-                modal = self.context(9, manager=False)
-                modal.custom_id = modal_id
-                modal.edit_origin = AsyncMock()
+                modal, transport = self.library_context(modal_id, modal=True)
                 await self.cog.final_bets_jump_page.callback.func(self.cog, modal, page=value)
                 if expected:
-                    self.assertEqual(modal.send.await_args.args[0], f"{ERROR_EMOJI} {expected}")
-                    modal.edit_origin.assert_not_awaited()
+                    reply = transport.http.post_followup.await_args.args[0]
+                    self.assertEqual(reply["content"], f"{ERROR_EMOJI} {expected}")
+                    self.assertEqual(reply["flags"], int(ipy.MessageFlags.EPHEMERAL))
+                    transport.http.edit_interaction_message.assert_not_awaited()
                 else:
-                    self.assertEqual(self.lines(modal.edit_origin.await_args)[4].split(".")[0], "16")
+                    edit = transport.http.edit_interaction_message.await_args.kwargs
+                    self.assertEqual(edit["message_id"], "@original")
+                    payload = edit["payload"]
+                    self.assertTrue(payload["embeds"][0]["description"].splitlines()[4].startswith("16. "))
+
+    async def test_empty_bets_keep_filters_and_disable_the_pager(self):
+        payload = (await self.view()).send.await_args
+        self.assertIn("No bets on this player.", self.lines(payload))
+        matches, sides, pager = payload.kwargs["components"]
+        self.assertFalse(matches.components[0].disabled)
+        self.assertFalse(sides.components[0].disabled)
+        self.assertTrue(all(button.disabled for button in pager.components))

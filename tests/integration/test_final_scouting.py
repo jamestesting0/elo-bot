@@ -22,6 +22,7 @@ from tests.integration._final_ui_fixture import FinalUICase
 
 SCOUT = "elo_bot.extensions.match.bases.store_scout_image"
 BACKGROUND_SCOUT = "elo_bot.features.finals.scout_images.store_scout_image"
+QUALIFIED_DEFENSES = [["past-attacker", 2, 80]] * 6
 
 
 class TestFinalScouting(FinalUICase):
@@ -200,17 +201,52 @@ class TestFinalScouting(FinalUICase):
         locked.send.assert_awaited_once_with(f"{ERROR_EMOJI} Your bases are locked because your opponent has started.",
                                              ephemeral=True)
 
+    async def test_final_draws_use_only_the_top_half_of_ranked_excellent_layouts(self):
+        other = await prepare_match(self.final, "QF2")
+        district = self.source.final_districts[0]
+        now = time.time()
+        for link, stars, destruction, attacks, quality, expires in (
+            ("top-a", 1, 65, 6, "Excellent", now + 3600),
+            ("top-b", 1, 75, 6, "Excellent", now + 3600),
+            ("top-c", 2, 55, 6, "Excellent", now + 3600),
+            ("bottom-a", 2, 85, 6, "Excellent", now + 3600),
+            ("bottom-b", 3, 100, 6, "Excellent", now + 3600),
+            ("few-defenses", 1, 30, 5, "Excellent", now + 3600),
+            ("expired", 1, 30, 6, "Excellent", now - 3600),
+            ("great", 1, 30, 6, "Great", now + 3600),
+        ):
+            await BaseLayout(district=district, link=link, image_url="layout", quality=quality,
+                             records=[["past-attacker", stars, destruction]] * attacks,
+                             expiration_date=expires).insert()
+
+        with patch.object(runtime, "bot", None, create=True), patch(
+                "elo_bot.features.matches.attack_bases.random.choices",
+                side_effect=lambda candidates, **_: [min(candidates, key=lambda base: base.link)]):
+            for match in (self.source, other):
+                for attacker, defender in ((0, 1), (1, 0)):
+                    await choose_bases(match.token, MagicMock(id=match.participants[attacker].user_id),
+                                       MagicMock(id=match.participants[defender].user_id))
+
+        saved = [await Match.get(match.id) for match in (self.source, other)]
+        assigned = [base.link if base else None for match in saved for side in match.participants
+                    for base in side.bases[:1]]
+        self.assertCountEqual(assigned, ["top-a", "top-b", "top-c", None])
+        self.assertCountEqual((await EloFinal.get(self.final.id)).used_helper_base_links, ["top-a", "top-b", "top-c"])
+
     async def test_parallel_pairings_share_one_helper_link_even_after_its_slot_is_cleared(self):
         other = await prepare_match(self.final, "QF2")
         district = self.source.final_districts[0]
         link = self.link(district)
         await BaseLayout(district=district, link=link, image_url="layout", quality="Excellent",
-                         expiration_date=time.time() + 3600).insert()
+                         records=QUALIFIED_DEFENSES, expiration_date=time.time() + 3600).insert()
         second_district = self.source.final_districts[1]
         alternatives = {self.link(second_district) + suffix for suffix in ("1", "2")}
         for alternative in alternatives:
             await BaseLayout(district=second_district, link=alternative, image_url="layout", quality="Excellent",
-                             expiration_date=time.time() + 3600).insert()
+                             records=QUALIFIED_DEFENSES, expiration_date=time.time() + 3600).insert()
+        await BaseLayout(district=second_district, link=self.link(second_district) + "3",
+                         image_url="layout", quality="Excellent", records=[["past-attacker", 3, 100]] * 6,
+                         expiration_date=time.time() + 3600).insert()
 
         async def draw(match):
             attacker, defender = match.participants
@@ -230,7 +266,7 @@ class TestFinalScouting(FinalUICase):
             retry = await draw(saved)
             self.assertIsNone(retry.participants[1].bases[0])
             refusal = missing_bases_message(retry, (1,))
-            self.assertIn(f"No unused Excellent Helper base is available for **{district}**", refusal)
+            self.assertIn(f"No eligible Excellent Helper base is available for **{district}**", refusal)
             self.assertNotIn(second_district, refusal)
 
     async def test_first_draw_imports_only_existing_helper_assignments(self):
@@ -242,7 +278,7 @@ class TestFinalScouting(FinalUICase):
         })
         for district, link in zip(other.final_districts, (generated, submitted)):
             await BaseLayout(district=district, link=link, image_url="layout", quality="Excellent",
-                             expiration_date=time.time() + 3600).insert()
+                             records=QUALIFIED_DEFENSES, expiration_date=time.time() + 3600).insert()
         attacker, defender = other.participants
         with patch.object(runtime, "bot", None, create=True):
             drawn = await choose_bases(other.token, MagicMock(id=attacker.user_id), MagicMock(id=defender.user_id),
@@ -253,7 +289,7 @@ class TestFinalScouting(FinalUICase):
     async def test_failed_helper_link_reservation_rolls_back_slot_before_scouting(self):
         district = self.source.final_districts[0]
         await BaseLayout(district=district, link=self.link(district), image_url="layout", quality="Excellent",
-                         expiration_date=time.time() + 3600).insert()
+                         records=QUALIFIED_DEFENSES, expiration_date=time.time() + 3600).insert()
         with patch.object(EloFinal, "set", new=AsyncMock(side_effect=RuntimeError("write failed"))), \
                 patch("elo_bot.features.matches.attack_bases.request_scout_views") as scout:
             with self.assertRaisesRegex(RuntimeError, "write failed"):
@@ -266,7 +302,8 @@ class TestFinalScouting(FinalUICase):
         await self.schedule(60)
         district = self.source.final_districts[0]
         layout = await BaseLayout(district=district, link=self.link(district), image_url="layout",
-                                  quality="Excellent", expiration_date=time.time() + 3600).insert()
+                                  quality="Excellent", records=QUALIFIED_DEFENSES,
+                                  expiration_date=time.time() + 3600).insert()
         started = asyncio.Future()
         release = asyncio.Event()
 

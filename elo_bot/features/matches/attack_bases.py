@@ -4,6 +4,7 @@ from datetime import datetime
 import interactions as ipy
 from beanie.odm.operators.find.comparison import NotIn
 from pydantic import BaseModel, Field
+from pymongo.asynchronous.client_session import AsyncClientSession
 
 from elo_bot.config.emojis import IMPORTANT_EMOJI, ERROR_EMOJI
 from elo_bot.config.presentation import FOOTER_TEXT, UNAVAILABLE_IMAGE
@@ -11,6 +12,7 @@ from elo_bot.discord.embeds import embed_color, footer_image
 from elo_bot.db import BaseLayout, BaseLink, Match, Player
 from elo_bot.discord import runtime
 from elo_bot.core.finals import is_final_match, FinalError
+from elo_bot.features.bases.layouts.queries import MIN_RANKED_BASE_DEFENSES, base_performance
 from elo_bot.features.matches.base_selection import district_base_quality, ensure_secondary_base_index, get_base_quality
 from elo_bot.db.final_models import FinalMatchResult
 from elo_bot.features.finals.lifecycle import ongoing_final
@@ -24,6 +26,10 @@ class _BaseCandidate(BaseModel):
     image_url: str
     quality: str
     records: list = Field(default_factory=list)
+
+
+class _RankedBaseCandidate(_BaseCandidate):
+    builder_id: str | None = None
 
 
 async def _ongoing_base_links(player_id: str) -> list[str]:
@@ -73,7 +79,7 @@ def missing_bases_message(match: Match, sides: tuple[int, ...] = (0, 1)) -> str 
     where = ("any district" if len(missing) == len(match.final_districts)
              else ", ".join(f"**{district}**" for district in missing))
     if is_final_match(match):
-        return (f"{ERROR_EMOJI} No unused Excellent Helper base is available for {where}. "
+        return (f"{ERROR_EMOJI} No eligible Excellent Helper base is available for {where}. "
                 "If submissions are open, use `/match base submit`.")
     return f"{ERROR_EMOJI} No base is available for {where}. Players can submit their own with `/match base submit`."
 
@@ -105,7 +111,7 @@ async def choose_bases(token: str, player: ipy.User, opponent: ipy.User,
                 used.update(base.link for prior in previous for side in prior.participants
                             for base in side.bases if base and base.base_quality)
             embeds, assigned = await _select_bases(current, player, opponent_index, primary_quality,
-                                                   secondary_quality, used)
+                                                   secondary_quality, used, session=session)
             if assigned:
                 result = await Match.get_pymongo_collection().update_one({
                     "_id": current.id, "final_result_id": None, "final_result_operation": None,
@@ -127,13 +133,15 @@ async def choose_bases(token: str, player: ipy.User, opponent: ipy.User,
 
 
 async def _select_bases(match: Match, player: ipy.User, opponent_index: int, primary_quality: str,
-                        secondary_quality: str, used_helper_links: set[str] | None):
+                        secondary_quality: str, used_helper_links: set[str] | None, *,
+                        session: AsyncClientSession | None = None):
     seed = match.participants[opponent_index].secondary_base_index
     embeds = []
     index = -1
     now = datetime.now().timestamp()
+    player_id = str(player.id)
     opponent_participant = match.participants[opponent_index]
-    player_participant = next(p for p in match.participants if p.user_id == str(player.id))
+    player_participant = next(p for p in match.participants if p.user_id == player_id)
     assigned = {}
     on_going_bases: list[str] | None = None
     final_history: tuple[dict[str, float], dict[str, int]] | None = None
@@ -154,24 +162,31 @@ async def _select_bases(match: Match, player: ipy.User, opponent_index: int, pri
         if not base:
             bases_for_opponent = [b.link for b in player_participant.bases if b]
 
-            # find bases the player has just attacked
             if on_going_bases is None:
-                on_going_bases = await _ongoing_base_links(str(player.id))
+                on_going_bases = await _ongoing_base_links(player_id)
 
-            # filter bases built the player themselves
-            # filter bases identical to opponent's bases if it is not a war match
-            # filter bases that are expired
-            # filter bases on quality
-            # filter bases that has just been attacked
-            base_quality = district_base_quality(match.final_districts[index], base_quality)
-            bases_filtered = await BaseLayout.find(
-                BaseLayout.district == match.final_districts[index],
-                BaseLayout.builder_id != str(player.id),
+            district = match.final_districts[index]
+            base_quality = district_base_quality(district, base_quality)
+            pool = (
+                BaseLayout.district == district,
                 BaseLayout.quality == base_quality,
-                NotIn(BaseLayout.link, bases_for_opponent + list(used_helper_links or ())),
-                NotIn(BaseLayout.link, on_going_bases),
-                BaseLayout.expiration_date > now
-            ).project(_BaseCandidate).to_list()
+                BaseLayout.expiration_date > now,
+            )
+            if used_helper_links is None:
+                bases_filtered = await BaseLayout.find(
+                    *pool, BaseLayout.builder_id != player_id,
+                    NotIn(BaseLayout.link, bases_for_opponent), NotIn(BaseLayout.link, on_going_bases),
+                ).project(_BaseCandidate).to_list()
+            else:
+                ranked = await BaseLayout.find(
+                    *pool, {f"records.{MIN_RANKED_BASE_DEFENSES - 1}": {"$exists": True}}, session=session,
+                ).project(_RankedBaseCandidate).to_list()
+                ranked.sort(key=lambda layout: (base_performance(layout.records), layout.link))
+                # Used links still count toward the cutoff, so they cannot promote lower-ranked bases.
+                cutoff = (len(ranked) + 1) // 2
+                excluded = used_helper_links.union(bases_for_opponent, on_going_bases)
+                bases_filtered = [layout for layout in ranked[:cutoff]
+                                  if layout.builder_id != player_id and layout.link not in excluded]
 
             # no available base for the player
             if not bases_filtered:
@@ -180,7 +195,7 @@ async def _select_bases(match: Match, player: ipy.User, opponent_index: int, pri
                 continue
 
             if used_helper_links is not None and final_history is None:
-                final_history = await _final_base_history(str(player.id))
+                final_history = await _final_base_history(player_id)
             final_hits, final_usage = final_history or ({}, {})
 
             def latest_player_attack_timestamp(base_layout: _BaseCandidate) -> int | float:
@@ -191,7 +206,7 @@ async def _select_bases(match: Match, player: ipy.User, opponent_index: int, pri
 
                     timestamp = record[3]
                     if (
-                            str(record[0]) == str(player.id)
+                            str(record[0]) == player_id
                             and isinstance(timestamp, (int, float))
                             and not isinstance(timestamp, bool)
                             and timestamp > 0

@@ -511,9 +511,11 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   seven scout images of the viewed side under `**Match against Name** in #thread` (a manager's view reads
   `**A vs. B**`), once every image is ready. LVL1 managers can also select
   either player's attacking view. Each view follows that player's schedule and shows the other player's
-  bases. Missing submissions are filled with Excellent Helper bases and scouted. Each automatically
-  assigned Helper link can appear only once across the entire Final. If a district runs out of eligible
-  links, its slot stays open. Player-submitted bases do not count toward this limit.
+  bases. Automatic Helper selection ranks unexpired Excellent bases with at least six recorded defenses
+  for each district. It uses the best half, rounded up, by lowest average stars and then lowest average
+  destruction, both to two decimals. Equal scores are ordered by link. Each automatically assigned link
+  can appear only once across the Final. Used links still count toward the cutoff. When the best half has
+  no eligible link, the slot stays open. Player submissions do not count toward the one-use limit.
   A manual abort pauses scouting for both live players or the aborted war side. If you reschedule,
   scouting reopens 30 minutes before the new time and uses any saved scout images. Helper rollbacks
   keep the scouting window.

@@ -1,3 +1,5 @@
+from typing import Final
+
 import interactions as ipy
 from beanie import PydanticObjectId
 from beanie.odm.queries.find import FindMany
@@ -7,6 +9,7 @@ from elo_bot.core.performance import performance_rank
 from elo_bot.db import BaseLayout
 
 DEFAULT_BASE_LIST_SORT = "oldest"
+MIN_RANKED_BASE_DEFENSES: Final = 6
 _ID_ORDERS = {"oldest": "+_id", "newest": "-_id"}
 
 
@@ -61,16 +64,14 @@ def _resolve_builder_id(bot: ipy.Client, builder_id: str) -> str | None:
 
 
 async def sort_bases(query: FindMany[BaseLayout]) -> list[BaseLeaderboardRow]:
-    query = query.find({"records.5": {"$exists": True}})
+    query = query.find({f"records.{MIN_RANKED_BASE_DEFENSES - 1}": {"$exists": True}})
 
     bases = await query.project(BaseLeaderboardRow).to_list()
     return sorted(bases, key=lambda base: base_performance(base.records))
 
 
-def base_performance(records: list) -> tuple[float, float] | None:
+def base_performance(records: list) -> tuple[float, float]:
     """The ranking of the attacks on a base; fewer stars, then less destruction, is better."""
-    if not records:
-        return None
     entries = len(records)
     return performance_rank(
         sum(record[1] for record in records) / entries, sum(record[2] for record in records) / entries,

@@ -12,6 +12,28 @@ from tests._stored_start_fixture import terminal_job
 
 
 class TestRaidAutostoreLifecycle(RaidAutostoreFixture):
+    async def test_long_report_continues_in_order_without_repeating_the_title(self) -> None:
+        for rows, expected_messages in ((85, 1), (135, 2)):
+            with self.subTest(rows=rows):
+                self.messages.clear()
+                lines = [f"Skipped <#{100000000000000000 + index}> side 1: not a war match." for index in range(rows)]
+
+                await raid_task._send_run_log(self.bot, lines)
+
+                messages = list(self.messages.values())
+                self.assertEqual(len(messages), expected_messages)
+                self.assertGreater(len(messages[0]["embeds"]), 1)
+                all_embeds = [embed for message in messages for embed in message["embeds"]]
+                self.assertEqual(all_embeds[0]["title"], "**Raid Weekend Auto Store**")
+                self.assertTrue(all("title" not in embed for embed in all_embeds[1:]))
+                self.assertEqual([line for embed in all_embeds for line in embed["description"].splitlines()], lines)
+                for message in messages:
+                    self.assertFalse(message["components"])
+                    self.assertLessEqual(len(message["embeds"]), 10)
+                    self.assertLessEqual(sum(len(embed.get("title", "")) + len(embed["description"])
+                                             for embed in message["embeds"]), 6000)
+                self.assertTrue(all(len(embed["description"]) <= 4096 for embed in all_embeds))
+
     async def test_success_is_persisted_before_real_discord_controls_are_enabled(self) -> None:
         await self.store()
 

@@ -3,6 +3,7 @@ import random
 
 import coc
 import interactions as ipy
+from interactions.client.const import EMBED_MAX_DESC_LENGTH, EMBED_TOTAL_MAX
 from pymongo.errors import PyMongoError
 
 from elo_bot.features.base_store.channel_context import ScheduledBaseStoreContext
@@ -146,14 +147,28 @@ async def _reservation_line(match: Match, player: int) -> str:
 
 
 async def _send_run_log(bot: ipy.Client, lines: list[str]) -> None:
-    chunks = [""]
+    title = "**Raid Weekend Auto Store**"
+    color = embed_color()
+    messages = [[ipy.Embed(title=title, color=color)]]
+    message_length = len(title)
     for line in lines or ["No output."]:
-        if len(chunks[-1]) + len(line) + 1 > 4000:
-            chunks.append("")
-        chunks[-1] += line + "\n"
+        line_length = len(line) + 1
+        if message_length + line_length > EMBED_TOTAL_MAX:
+            messages.append([ipy.Embed(color=color)])
+            message_length = 0
+
+        embed = messages[-1][-1]
+        description = embed.description or ""
+        if len(description) + line_length > EMBED_MAX_DESC_LENGTH:
+            embed = ipy.Embed(color=color)
+            messages[-1].append(embed)
+            description = ""
+        embed.description = f"{description}{line}\n"
+        message_length += line_length
+
     try:
         channel = await bot.fetch_channel(RAID_AUTOSTORE_LOGS_CHANNEL)
-        for chunk in chunks:
-            await channel.send(embed=ipy.Embed(title="**Raid Weekend Auto Store**", description=chunk, color=embed_color()))
+        for embeds in messages:
+            await channel.send(embeds=embeds)
     except ipy.errors.HTTPException:
         logging.exception("Unable to send raid auto-store log")

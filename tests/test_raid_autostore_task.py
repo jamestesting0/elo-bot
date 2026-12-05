@@ -33,7 +33,7 @@ class TestRaidAutostoreTask(unittest.IsolatedAsyncioTestCase):
         self.shuffle = self.enterContext(patch.object(raid_task.random, "shuffle", side_effect=lambda players: None))
 
     def log_text(self) -> str:
-        return "".join(call.kwargs["embed"].description for call in self.log.send.await_args_list)
+        return "".join(embed.description for call in self.log.send.await_args_list for embed in call.kwargs["embeds"])
 
     async def test_numeric_thread_creation_order_overrides_matchmaking_order(self) -> None:
         self.matches = [make_match("100"), make_match("90")]
@@ -118,7 +118,7 @@ class TestRaidAutostoreTask(unittest.IsolatedAsyncioTestCase):
             "Skipped <#100> side 1: already stored.\n"
             "Skipped <#100> side 2: opponent bases incomplete.\n"
         ))
-        self.assertEqual(self.log.send.await_args.kwargs["embed"].color, embed_color())
+        self.assertEqual(self.log.send.await_args.kwargs["embeds"][0].color, embed_color())
 
     async def test_log_failure_is_logged_without_affecting_storage(self) -> None:
         self.matches = [make_match()]

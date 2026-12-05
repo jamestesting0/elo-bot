@@ -561,6 +561,7 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   slot to clear in game.
 - Raid auto-store handles scheduled matches first, earliest first, stores a scheduled live match as a pair, and
   lets scheduled sides use the two slots it otherwise keeps free for helpers. The Thursday raid reminder skips Finals.
+  The run log shows its title once and continues in description-only embeds when it needs more room.
 - The sequential progress message (`**QF4 · Sequential Hosting**`) has no fields: a status line with the
   current phase and `updated` with a relative timestamp, followed by one row per district. It is edited only
   when its content changes, so the timestamp is the last change, not the last Helper check

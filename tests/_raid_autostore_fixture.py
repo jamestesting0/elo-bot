@@ -155,8 +155,8 @@ class RaidAutostoreFixture(IsolatedAsyncioTestCase):
         return self.messages["900"]
 
     def log_text(self) -> str:
-        return "".join(message["embeds"][0]["description"] for message in self.messages.values()
-                       if message["channel_id"] == str(RAID_AUTOSTORE_LOGS_CHANNEL))
+        return "".join(embed["description"] for message in self.messages.values()
+                       if message["channel_id"] == str(RAID_AUTOSTORE_LOGS_CHANNEL) for embed in message["embeds"])
 
 def make_match(thread: str = "100") -> Match:
     return Match.model_construct(

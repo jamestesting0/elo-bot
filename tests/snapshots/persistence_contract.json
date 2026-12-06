@@ -2892,6 +2892,26 @@
       "title": "FinalResultSnapshot",
       "type": "object"
      },
+     "FinalStreamArchive": {
+      "properties": {
+       "url": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Url"
+       }
+      },
+      "required": [
+       "url"
+      ],
+      "title": "FinalStreamArchive",
+      "type": "object"
+     },
      "HelperHistory": {
       "properties": {
        "player1": {
@@ -3060,6 +3080,17 @@
       ],
       "default": null,
       "title": "Source Token"
+     },
+     "stream_archive": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/FinalStreamArchive"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
      },
      "version": {
       "title": "Version",

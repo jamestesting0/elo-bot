@@ -7,7 +7,7 @@ from bson.errors import InvalidId
 from interactions import OptionType, SlashContext, slash_option
 
 from elo_bot.core.finals import FinalError
-from elo_bot.db import EloFinal, Match
+from elo_bot.db import EloFinal
 from elo_bot.db.final_models import FinalMatchResult
 from elo_bot.discord.members import fetch_member_otherwise_user, member_guild
 from elo_bot.discord.mentions import fetch_members, member_usernames
@@ -21,6 +21,7 @@ from elo_bot.features.finals.profile_ui import profile_view
 from elo_bot.features.finals.rendering import render_bracket, render_scoreboard
 from elo_bot.features.finals.scoreboard import scoreboard_members
 from elo_bot.features.finals.result_ui import result_embed
+from elo_bot.features.finals.stream_links import finished_match_stream_url
 from elo_bot.features.matches.messages import with_watch_button
 
 
@@ -122,8 +123,7 @@ class Views:
             except FinalError as error:
                 image_error = str(error)
         embed = result_embed(edition, result, names, scoreboard=rendered is not None)
-        source = await Match.get(PydanticObjectId(result.source_match_id)) if result.source_match_id else None
-        controls = with_watch_button([], source.stream_url) if source is not None and source.stream_url else []
+        controls = with_watch_button([], await finished_match_stream_url(self.bot, edition, result))
         if rendered is None:
             if image_error:
                 embed.add_field(name="**Image**", value=image_error)

@@ -1,7 +1,10 @@
 from beanie import PydanticObjectId
 from pydantic import JsonValue
+from pymongo.asynchronous.client_session import AsyncClientSession
 
+from elo_bot.core.finals import is_final_match
 from elo_bot.db import Match
+from elo_bot.db.final_models import FinalMatchResult, FinalStreamArchive
 from elo_bot.features.finals.persistence import transaction
 from elo_bot.features.tokens.challenge_items import return_challenge_code
 from elo_bot.features.tokens.queue_items import finish_district_items
@@ -41,6 +44,10 @@ async def delete_unreserved_match(
     for index, participant in enumerate(match.participants):
         query[f"participants.{index}.user_id"] = participant.user_id
         query[f"participants.{index}.confirmed"] = participant.confirmed
+    is_final = is_final_match(match)
+    final_result_id = match.final_result_id if is_final else None
+    if is_final:
+        query["final_result_id"] = final_result_id
     if not allow_pending_operations:
         query["$and"] = [
             {"$or": [{"final_result_operation": None}, {"final_result_operation.published": True}]},
@@ -52,12 +59,19 @@ async def delete_unreserved_match(
             {"$or": [{"autowin_winner_id": None}, {"autowin_completed": True}]},
         ]
     collection = match.get_pymongo_collection()
-    if match.match_stake_enabled is True or match.token_challenge_use or match.token_districts or match.token_protections:
-        async def delete_with_tokens(session):
+    if (final_result_id or match.match_stake_enabled is True or match.token_challenge_use
+            or match.token_districts or match.token_protections):
+        async def delete_with_related_updates(session: AsyncClientSession) -> bool:
             row = await collection.find_one_and_delete(query, session=session)
             if row is None:
                 return await collection.find_one({"_id": match.id}, {"_id": 1}, session=session) is None
             captured = Match.model_validate(row)
+            if final_result_id:
+                await FinalMatchResult.get_pymongo_collection().update_one(
+                    {"_id": final_result_id, "source_match_id": str(captured.id)},
+                    {"$set": {"stream_archive": FinalStreamArchive(url=captured.stream_url).model_dump()}},
+                    session=session,
+                )
             if captured.match_stake_enabled:
                 await reconcile_stake(str(captured.id), deleted=captured, session=session)
             await return_challenge_code(captured, session)
@@ -65,6 +79,6 @@ async def delete_unreserved_match(
             await release_protections(captured, session)
             return True
 
-        return await transaction(delete_with_tokens)
+        return await transaction(delete_with_related_updates)
     result = await collection.delete_one(query)
     return result.deleted_count == 1 or await collection.find_one({"_id": match.id}, {"_id": 1}) is None

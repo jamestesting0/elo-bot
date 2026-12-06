@@ -1,18 +1,24 @@
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
+from pymongo.errors import OperationFailure
 
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.ids import LVL2_ROLES
 from elo_bot.db import Match
+from elo_bot.db.final_models import FinalMatchResult
 from elo_bot.features.finals.announcement_board import attach_scoreboard
 from elo_bot.features.finals.bracket_ui import bracket_controls
 from elo_bot.features.finals.lifecycle import confirm_bracket, final_for_view
 from elo_bot.features.finals.matches import bind_thread, prepare_match
+from elo_bot.features.finals.recovery import recover_final
+from elo_bot.features.finals.result_publication import publish_result
+from elo_bot.features.finals.results import FinalResultSubmission, submit_result
 from elo_bot.features.hosting.start_ui import spectate_button
 from elo_bot.features.matches.messages import (
     MatchMessageState, mark_match_message_ended, publish_match_message,
 )
+from elo_bot.features.matches.thread_cleanup import prepare_deleted_thread_locked
 from tests.integration._final_ui_fixture import FinalUICase
 
 STREAM = "https://twitch.tv/spyke"
@@ -124,3 +130,99 @@ class TestFinalStreamLink(FinalUICase):
         ctx.values = ["QF1"]
         await self.cog.final_match_select.callback.func(self.cog, ctx)
         self.assertIn(("Watch", STREAM), buttons(ctx.send.await_args.kwargs["components"]))
+
+    async def publish_played_result(self) -> FinalMatchResult:
+        final = await final_for_view()
+        node = final.nodes["QF1"]
+        result = await submit_result(FinalResultSubmission(
+            final_id=final.id, node_id=node.id, actor_id="9", operation_key="stream-result", expected_version=0,
+            contestant_revision=node.contestant_revision, attempt=node.attempt,
+            scores={node.contestants[0]: ["3.100"] * 7, node.contestants[1]: ["2.80"] * 7},
+        ))
+        await publish_result(self.bot, final, result)
+        return result
+
+    async def select_result(self, node_id: str) -> MagicMock:
+        menu = (await bracket_controls(await final_for_view()))[0].components[0]
+        ctx, transport = self.library_context(menu.custom_id, selection=node_id)
+        await self.cog.final_match_select.callback.func(self.cog, ctx)
+        return transport
+
+    async def test_the_finished_bracket_card_keeps_latest_watch_after_cleanup_and_correction(self) -> None:
+        await self.save(STREAM)
+        result = await self.publish_played_result()
+        latest_link = "https://youtube.com/watch?v=vod"
+        await self.save(latest_link)
+        await prepare_deleted_thread_locked(self.bot, self.source.thread)
+        self.assertIsNone(await Match.get(self.source.id))
+        self.posts.pop(str(self.post.id))
+        self.channel.fetch_message.side_effect = lambda message_id, **_: self.posts.get(str(message_id))
+        await recover_final(await final_for_view())
+        winner, loser = result.snapshot.contestants
+        corrected = await submit_result(FinalResultSubmission(
+            final_id=self.final.id, node_id=result.node_id, actor_id="9", operation_key="stream-correction",
+            expected_version=result.version, contestant_revision=result.contestant_revision, attempt=result.attempt,
+            reason="Score correction", scores={winner: ["3.100"] * 7, loser: ["2.81"] * 7},
+        ))
+
+        transport = await self.select_result(corrected.node_id)
+        payload = transport.http.edit_interaction_message.await_args.args[0]
+        self.assertEqual(payload["embeds"][0]["image"]["url"], "attachment://scoreboard.png")
+        self.assertEqual(
+            [(button["label"], button["style"], button["url"])
+             for row in payload["components"] for button in row["components"]],
+            [("Watch", ipy.ButtonStyle.LINK, latest_link)],
+        )
+
+    async def test_failed_stream_archive_keeps_match_and_its_watch_link(self) -> None:
+        await self.save(STREAM)
+        result = await self.publish_played_result()
+
+        with patch.object(FinalMatchResult.get_pymongo_collection(), "update_one",
+                          side_effect=OperationFailure("stream archive write failed")), self.assertRaises(OperationFailure):
+            await prepare_deleted_thread_locked(self.bot, self.source.thread)
+
+        self.assertEqual(await self.stream_url(), STREAM)
+        transport = await self.select_result(result.node_id)
+        payload = transport.http.edit_interaction_message.await_args.args[0]
+        self.assertEqual(payload["components"][0]["components"][0]["url"], STREAM)
+
+    async def test_removing_watch_stays_effective_after_cleanup_when_announcement_edit_fails(self) -> None:
+        await self.save(STREAM)
+        result = await self.publish_played_result()
+        self.post.edit.side_effect = ipy.errors.HTTPException(MagicMock(status=503, reason="Unavailable"))
+        with self.assertRaises(ipy.errors.HTTPException):
+            await self.save("")
+        self.assertEqual(buttons(self.post.components), [("Watch", STREAM)])
+        await prepare_deleted_thread_locked(self.bot, self.source.thread)
+
+        transport = await self.select_result(result.node_id)
+        payload = transport.http.edit_interaction_message.await_args.args[0]
+        self.assertEqual(payload["embeds"][0]["image"]["url"], "attachment://scoreboard.png")
+        self.assertEqual(payload["components"], [])
+
+    async def test_stream_edit_rejects_a_match_deleted_while_waiting_for_its_lock(self) -> None:
+        await self.save(STREAM)
+        result = await self.publish_played_result()
+
+        async def delete_match() -> None:
+            await prepare_deleted_thread_locked(self.bot, self.source.thread)
+
+        with patch("elo_bot.features.finals.stream_links.match_message_lock") as locked:
+            locked.return_value.__aenter__.side_effect = delete_match
+            reply = await self.save("https://youtube.com/watch?v=too-late")
+
+        self.assertTrue(reply.startswith(str(ERROR_EMOJI)))
+        self.assertIsNone(await Match.get(self.source.id))
+        transport = await self.select_result(result.node_id)
+        payload = transport.http.edit_interaction_message.await_args.args[0]
+        self.assertEqual(payload["components"][0]["components"][0]["url"], STREAM)
+
+    async def test_older_finished_bracket_card_uses_public_watch_when_match_is_already_gone(self) -> None:
+        await self.save(STREAM)
+        result = await self.publish_played_result()
+        await Match.get_pymongo_collection().delete_one({"_id": self.source.id})
+
+        transport = await self.select_result(result.node_id)
+        payload = transport.http.edit_interaction_message.await_args.args[0]
+        self.assertEqual(payload["components"][0]["components"][0]["url"], STREAM)

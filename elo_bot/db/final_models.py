@@ -53,6 +53,10 @@ class FinalHelperCredit(BaseModel):
     history: HelperHistory | None = None
 
 
+class FinalStreamArchive(BaseModel):
+    url: str | None
+
+
 class FinalMatchResult(Document):
     id: str
     final_id: str
@@ -65,6 +69,7 @@ class FinalMatchResult(Document):
     source_match_id: str | None = None
     source_token: str | None = None
     source_thread: str | None = None
+    stream_archive: FinalStreamArchive | None = None
     actor_id: str
     reason: str | None = None
     previous_id: str | None = None

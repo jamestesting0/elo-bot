@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 import time
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -25,7 +26,7 @@ from elo_bot.features.matches.timing import awaiting_scheduled_start
 _PREPARING = asyncio.Lock()
 FINAL_BASES_LOCKED = "Your bases are locked because scouting has opened for this match."
 _REMINDER_GRACE: Final = 120
-_REMINDER_TEXT: Final = "Your match starts in 30 minutes. You can use `/match base scout` to scout your opponent's bases."
+_REMINDER_TEXT: Final = "Your match starts in 30 minutes. You can use {command} to scout your opponent's bases."
 
 
 def scheduled_scout_opens_at(match: Match, attacker: int) -> int | None:
@@ -97,21 +98,24 @@ async def _recover_reminder(thread: ipy.ThreadChannel, reference: PostReference,
     return candidate
 
 
-async def _deliver_reminder(thread: ipy.ThreadChannel, bot_id: int, match: Match, nonce: str) -> None:
+async def _deliver_reminder(thread: ipy.ThreadChannel, bot: ipy.Client, match: Match, nonce: str) -> None:
     players = [int(player.user_id) for player in match.participants]
-    content = "\n".join([*(f"<@{player}>" for player in players), _REMINDER_TEXT])
+    content = "\n".join([*(f"<@{player}>" for player in players),
+                         _REMINDER_TEXT.format(command=bot.mention_command("match base scout"))])
     collection = Match.get_pymongo_collection()
     path = f"final_scout_reminders.{nonce}"
     receipt = match.final_scout_reminders.get(nonce)
     if isinstance(receipt, FinalScoutReminder):
         claimed_at = receipt.claimed_at
         known_ids = {item.message_id for item in match.final_scout_reminders.values()}
+        normalized_content = re.sub(r"</match base scout:\d+>", "</match base scout>", content)
         # A previous war reminder can have identical copy. Do not recover it for a second slot.
         def matches_history(message: ipy.Message) -> bool:
-            return (message.nonce is None and int(message.id) not in known_ids and message.content == content
+            return (message.nonce is None and int(message.id) not in known_ids
+                    and re.sub(r"</match base scout:\d+>", "</match base scout>", message.content) == normalized_content
                     and message.created_at.timestamp() >= claimed_at)
 
-        reference = PostReference(nonce, bot_id, match_history=matches_history)
+        reference = PostReference(nonce, bot.user.id, match_history=matches_history)
         message = await _recover_reminder(thread, reference, receipt)
         if message is not None:
             await collection.update_one({"_id": match.id, f"{path}.message_id": None},
@@ -166,7 +170,7 @@ async def _remind_at_opening(bot: ipy.Client, match: Match) -> None:
         for nonce in _due_reminders(match):
             current = await _current_reminder_match(match)
             if current is not None and nonce in _due_reminders(current):
-                await _deliver_reminder(thread, bot.user.id, current, nonce)
+                await _deliver_reminder(thread, bot, current, nonce)
 
 
 async def _prepare_side(bot: ipy.Client, match: Match, attacker: int) -> None:

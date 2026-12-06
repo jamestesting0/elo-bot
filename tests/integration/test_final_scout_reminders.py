@@ -16,7 +16,7 @@ from tests.integration._final_fixture import FinalScenarioCase
 START = 2_000_000_000
 OPENS = START - 30 * 60
 THREAD = 777
-TEXT = "Your match starts in 30 minutes. You can use `/match base scout` to scout your opponent's bases."
+TEXT = "Your match starts in 30 minutes. You can use </match base scout:123> to scout your opponent's bases."
 
 
 class TestFinalScoutReminders(FinalScenarioCase):
@@ -41,9 +41,10 @@ class TestFinalScoutReminders(FinalScenarioCase):
         self.enterContext(patch("elo_bot.features.finals.scouting.choose_bases",
                                 new=AsyncMock(side_effect=current_match)))
 
-    def client_for_thread(self):
+    def client_for_thread(self, command_id=123):
         bot = MagicMock(user=MagicMock(id=42), fetch_user=AsyncMock(side_effect=lambda user: MagicMock(id=user)))
         bot.fetch_channel = AsyncMock(side_effect=lambda channel_id, **_: {THREAD: self.thread}[int(channel_id)])
+        bot.mention_command.return_value = f"</match base scout:{command_id}>"
         return bot
 
     async def post(self, content, *, nonce, **_):
@@ -188,6 +189,22 @@ class TestFinalScoutReminders(FinalScenarioCase):
         self.thread.history.reset_mock()
         await self.sweep(OPENS + 60, self.client_for_thread())
         self.thread.history.assert_not_called()
+
+    async def test_recovery_does_not_repeat_a_ping_when_the_command_id_changes(self):
+        self.source = await schedule_final_match(self.source, START)
+
+        async def unconfirmed(*args, **kwargs):
+            message = await self.post(*args, **kwargs)
+            message.nonce = None
+            raise TimeoutError("simulated lost Discord response")
+
+        self.thread.send.side_effect = unconfirmed
+        with self.assertLogs("elo_bot.features.finals.scouting", level="ERROR"):
+            await self.sweep(OPENS)
+        self.thread.send.side_effect = self.post
+        await self.sweep(OPENS + 30, self.client_for_thread(command_id=456))
+        self.thread.send.assert_awaited_once()
+        self.assertEqual(len(self.messages), 1)
 
     async def interrupt_after_claim(self):
         collection = Match.get_pymongo_collection()

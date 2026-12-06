@@ -130,6 +130,7 @@ async def submit_result(request: FinalResultSubmission, *, session: AsyncClientS
             source_match_id=str(source.id) if source else prior.source_match_id if prior else (
                 str(node.match_id) if node.match_id else None),
             source_token=source.token if source else None, source_thread=source.thread if source else node.thread_id,
+            stream_archive=prior.stream_archive if prior and source is None else None,
             bases={participant.user_id: [base.link if base else None for base in participant.bases]
                    for participant in source.participants} if source else {},
         )

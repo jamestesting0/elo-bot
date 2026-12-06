@@ -535,8 +535,9 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   one-field form prefilled with the saved link. A link adds a Watch link button beside Spectate; an empty field
   removes it. Discord shows link buttons in grey, so its red YouTube icon comes from the `youtube` application emoji.
   The link is saved on the match, so Watch survives the match ending (Spectate goes, Watch stays as the VOD),
-  restarts and repairs, and the bracket's "🔍 View a match" card shows it too. Clearing a match post's controls
-  never removes its link buttons.
+  restarts and repairs, and appears on the bracket's "🔍 View a match" result card. Thread cleanup saves the
+  latest link with the result, so the card can still show Watch if the announcement is deleted. Older results
+  can use the link from their public result post. Clearing a match post's controls keeps its link buttons.
 - Final match management is LVL2 (helpers and managers): hosting, results and corrections, forfeits, and Helper
   runs including district replays. Final administration stays LVL1: start, roster, bracket, rounds, scouting either side, predictions,
   betting, recover, end, cancel and the dashboard.

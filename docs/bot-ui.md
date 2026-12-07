@@ -168,8 +168,9 @@ Back/Next belongs to form steps such as predictions; it never replaces history a
 control only when it gives the user an action they need: Matches opens useful detail, while a Refresh button
 on profiles was removed because it added nothing (leaderboards keep theirs). Retire controls with
 `components=[]` after completion, cancellation or expiry, and disable betting controls once betting closes.
-An ended match message never keeps 👀 Spectate (`mark_match_message_ended` removes it); an ended war side keeps
-its other controls so its scores can still be corrected. A decided match (`is_match_decided`: a recorded result, an
+An ended live match message never keeps 👀 Spectate (`mark_match_message_ended` removes it). An ended war side keeps
+all its controls, Spectate included: its scores can still be corrected, and the Spectate click itself checks who may
+be invited (registered TH5-or-lower account, current match run, no pending opponent attacks in that clan). A decided match (`is_match_decided`: a recorded result, an
 official Final result or a completed auto-win) ends its thread messages through `end_thread_match_messages`, and the
 message repair applies the same rule, so an auto-win also clears a live match's buttons and its public post's.
 Link buttons such as Watch are never cleared. Live and war aborts share `mark_match_message_aborted`.

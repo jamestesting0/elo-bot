@@ -8,7 +8,42 @@ from elo_bot.discord.members import member_guild
 from elo_bot.features.bases.layouts.ui import base_embed_names, construct_base_embed
 
 
-async def update_private_base_message(ctx: ipy.ComponentContext, district: str, index: int):
+PRIVATE_LIST_EMBED_TYPES = ("Performance", "Defense Log")
+
+
+def parse_private_list_id(custom_id: str) -> tuple[str, str, int, list[str]]:
+    """Read district, embed type, index and the trailing parts; lists sent before embed types were kept show
+    Performance."""
+    _, district, *parts = custom_id.split("|")
+    embed_type = parts.pop(0) if parts[0] in PRIVATE_LIST_EMBED_TYPES else "Performance"
+    return district, embed_type, int(parts[0]), parts[1:]
+
+
+def is_preset_base(player: Player | None, base: BaseLayout) -> bool:
+    preset = player.base_presets.get(base.district) if player else None
+    return bool(preset) and preset.link == base.link
+
+
+def private_base_controls(
+        district: str, embed_type: str, index: int, count: int, base: BaseLayout, *, is_preset: bool,
+) -> ipy.ActionRow:
+    state = f"{district}|{embed_type}"
+    return ipy.ActionRow(
+        ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="◀️️", custom_id=f"p_base_left|{state}|{index - 1}",
+                   disabled=index == 0),
+        ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="▶️", custom_id=f"p_base_right|{state}|{index + 1}",
+                   disabled=index >= count - 1),
+        ipy.Button(style=ipy.ButtonStyle.DANGER if is_preset else ipy.ButtonStyle.SUCCESS,
+                   label="Preset Remove" if is_preset else "Preset Add",
+                   custom_id=f"p_base_preset|{state}|{index}|{base.id}|{'remove' if is_preset else 'add'}"),
+        ipy.Button(style=ipy.ButtonStyle.DANGER, label="Delete", custom_id=f"p_base_delete|{state}|{index}|{base.id}"),
+    )
+
+
+async def update_private_base_message(
+        ctx: ipy.ComponentContext, district: str, embed_type: str, index: int, status: str = "",
+) -> None:
+    """Redraw the private list at `index`, with `status` above it; an empty status clears an earlier one."""
     query = BaseLayout.find(BaseLayout.quality == "Private", BaseLayout.builder_id == str(ctx.author.id))
     if district != "Any":
         query = query.find(BaseLayout.district == district)
@@ -16,51 +51,17 @@ async def update_private_base_message(ctx: ipy.ComponentContext, district: str, 
     bases = await query.sort("_id").to_list()
 
     if not bases:
-        await ctx.edit(ctx.message, content=f"{ERROR_EMOJI} No private bases found.", embeds=[], components=[])
+        content = f"{status} No private bases remain." if status else f"{ERROR_EMOJI} No private bases found."
+        await ctx.edit(ctx.message, content=content, embeds=[], components=[])
         return
 
     index = min(max(index, 0), len(bases) - 1)
     base = bases[index]
-
     player = await Player.find_one(Player.user_id == str(ctx.author.id))
-    is_preset = False
-    if player and base.district in player.base_presets:
-        preset_base = player.base_presets[base.district]
-        is_preset = preset_base and preset_base.link == base.link
-
-    left_button = ipy.Button(
-        style=ipy.ButtonStyle.PRIMARY,
-        label="◀️️",
-        custom_id=f"p_base_left|{district}|{index - 1}",
-        disabled=index == 0,
-    )
-
-    right_button = ipy.Button(
-        style=ipy.ButtonStyle.PRIMARY,
-        label="▶️",
-        custom_id=f"p_base_right|{district}|{index + 1}",
-        disabled=(len(bases) - 1 <= index)
-    )
-
-    preset_label = "Preset Remove" if is_preset else "Preset Add"
-    preset_style = ipy.ButtonStyle.DANGER if is_preset else ipy.ButtonStyle.SUCCESS
-    preset_action = "remove" if is_preset else "add"
-    preset_button = ipy.Button(
-        style=preset_style,
-        label=preset_label,
-        custom_id=f"p_base_preset|{district}|{index}|{base.id}|{preset_action}"
-    )
-
-    remove_button = ipy.Button(
-        style=ipy.ButtonStyle.DANGER,
-        label="Delete",
-        custom_id=f"p_base_delete|{district}|{index}|{base.id}"
-    )
-
     guild = await member_guild(ctx)
-    embed = construct_base_embed(base, "Performance", names=await base_embed_names(guild, base, "Performance"))
-    await ctx.edit(ctx.message, embed=embed, components=ipy.ActionRow(
-        left_button, right_button, preset_button, remove_button
+    embed = construct_base_embed(base, embed_type, names=await base_embed_names(guild, base, embed_type))
+    await ctx.edit(ctx.message, content=status, embed=embed, components=private_base_controls(
+        district, embed_type, index, len(bases), base, is_preset=is_preset_base(player, base),
     ))
 
 

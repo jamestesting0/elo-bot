@@ -85,8 +85,9 @@ text outside uses `STAR_EMOJI`. Neutral views and confirmation prompts carry no 
   must be confirmed before marking it complete. Never call `message.edit(...)` directly (only `context=` edits and
   `ctx.edit_origin`, which use the interaction route, bypass it). A component or modal callback that has not
   answered yet edits the clicked message with `ctx.edit_origin(...)`, or answers first and then edits, so a busy
-  channel queue cannot outlast Discord's 3-second response window. Callbacks that wait on a lock use
-  `@acknowledge_privately` (outermost), which defers privately before the lock. Ephemeral messages are only
+  channel queue cannot outlast Discord's 3-second response window. Callbacks that wait on a lock acknowledge
+  first: `@acknowledge_silently` (a deferred update with no visible reply) when the result shows on the clicked
+  message, `@acknowledge_privately` when the answer is a new private message. Ephemeral messages are only
   edited through the interaction. Send
   `embed_edit_payload(embed)` when a description must be cleared, because `Embed.to_dict` drops empty fields.
 
@@ -167,8 +168,9 @@ Back/Next belongs to form steps such as predictions; it never replaces history a
 control only when it gives the user an action they need: Matches opens useful detail, while a Refresh button
 on profiles was removed because it added nothing (leaderboards keep theirs). Retire controls with
 `components=[]` after completion, cancellation or expiry, and disable betting controls once betting closes.
-An ended match message never keeps 👀 Spectate (`mark_match_message_ended` removes it); an ended war side keeps
-its other controls so its scores can still be corrected. A decided match (`is_match_decided`: a recorded result, an
+An ended live match message never keeps 👀 Spectate (`mark_match_message_ended` removes it). An ended war side keeps
+all its controls, Spectate included: its scores can still be corrected, and the Spectate click itself checks who may
+be invited (registered TH5-or-lower account, current match run, no pending opponent attacks in that clan). A decided match (`is_match_decided`: a recorded result, an
 official Final result or a completed auto-win) ends its thread messages through `end_thread_match_messages`, and the
 message repair applies the same rule, so an auto-win also clears a live match's buttons and its public post's.
 Link buttons such as Watch are never cleared. Live and war aborts share `mark_match_message_aborted`.
@@ -240,6 +242,14 @@ builds one screen with `tests._visual.screen(...)`.
 
 - Errors, confirmations, previews and personal tool output are ephemeral; slow commands start with
   `await ctx.defer(ephemeral=True)`.
+- A control whose result shows on its message sends no receipt: the edited message is the confirmation.
+  Refusals and failures still answer privately through `reply_privately`, which posts a private follow-up
+  after a deferred update; there `ctx.send` would overwrite the clicked message. When a change is saved but its
+  message cannot be updated, say what was saved instead of a generic error.
+- Ask before a destructive action with `confirm_prompt` (Abort, Delete thread, Cancel match, freeing an
+  occupied clan). Cancel and expiry close the prompt with "Nothing changed."; the outcome replaces the prompt.
+- Single-step buttons that change state take `ignore_repeated_clicks` outside the acknowledgement decorator.
+  Prompt-based buttons do not: while a prompt waits, a dismissed prompt must not swallow the next click.
 - Display commands take a `hidden` option. Profiles and match history default to public
   (`hidden: bool = False`); queue and base listings default to private (`hidden: bool = True`). Follow the
   default of the command family you extend.

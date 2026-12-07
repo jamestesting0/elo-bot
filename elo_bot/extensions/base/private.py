@@ -7,12 +7,14 @@ import interactions as ipy
 import validators
 
 import elo_bot.extensions.base.groups as groups
-from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
+from elo_bot.config.emojis import CROSS_EMOJI, ERROR_EMOJI, SUCCESS_EMOJI, TICK_EMOJI
 from elo_bot.config.game import DISTRICT_CHOICES
 from elo_bot.config.presentation import (
     UNAVAILABLE_IMAGE,
 )
 from elo_bot.db import BaseLayout, Player
+from elo_bot.discord.decorators import ignore_repeated_clicks
+from elo_bot.discord.interactions import reply_privately
 from elo_bot.discord.members import member_guild
 from elo_bot.features.base_submission.parsing import parse_base_district
 from elo_bot.features.bases.fingerprints.images import attachment_identity, download_base_screenshot
@@ -21,11 +23,23 @@ from elo_bot.db.fingerprint_types import PIPELINE_ID, ExtractionState
 from elo_bot.features.bases.layouts.private import (
     clear_private_base_preset,
     find_private_base_action,
+    is_preset_base,
+    parse_private_list_id,
+    private_base_controls,
     update_private_base_message,
 )
 from elo_bot.features.bases.layouts.ui import base_embed_names, construct_base_embed
 from elo_bot.features.bases.screenshots import capture_base_screenshot
 from elo_bot.integrations.files import delete_file
+
+
+# Lists sent before the embed type was kept in their buttons have no embed type segment.
+_LIST_STATE = r"[^|]+(?:\|(?:Performance|Defense Log))?"
+_BASE_GONE = f"{ERROR_EMOJI} This base is no longer available."
+
+
+def _owns_private_list(ctx: ipy.ComponentContext) -> bool:
+    return not ctx.author or int(ctx.author.id) == int(ctx.message.interaction.user)
 
 
 class PrivateBaseCommands:
@@ -185,91 +199,43 @@ class PrivateBaseCommands:
             await ctx.send(msg, ephemeral=True)
             return
 
-        # pagination and buttons
-        index = 0
-        base = bases[index]
-
-        is_preset = False
-        if base.district in player.base_presets:
-            preset_base = player.base_presets[base.district]
-            is_preset = preset_base and preset_base.link == base.link
-
-        left_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="◀️️",
-            custom_id=f"p_base_left|{district}|{index - 1}",
-            disabled=True,
-        )
-
-        right_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="▶️",
-            custom_id=f"p_base_right|{district}|{index + 1}",
-            disabled=(len(bases) - 1 <= index)
-        )
-
-        preset_label = "Preset Remove" if is_preset else "Preset Add"
-        preset_style = ipy.ButtonStyle.DANGER if is_preset else ipy.ButtonStyle.SUCCESS
-        preset_action = "remove" if is_preset else "add"
-        preset_button = ipy.Button(
-            style=preset_style,
-            label=preset_label,
-            custom_id=f"p_base_preset|{district}|{index}|{base.id}|{preset_action}"
-        )
-
-        remove_button = ipy.Button(
-            style=ipy.ButtonStyle.DANGER,
-            label="Delete",
-            custom_id=f"p_base_delete|{district}|{index}|{base.id}"
-        )
-
+        base = bases[0]
         guild = await member_guild(ctx)
         embed = construct_base_embed(base, embed_type, names=await base_embed_names(guild, base, embed_type))
-        await ctx.send(
-            embed=embed, ephemeral=True,
-            components=ipy.ActionRow(
-                left_button, right_button, preset_button, remove_button
-            )
-        )
+        await ctx.send(embed=embed, ephemeral=True, components=private_base_controls(
+            district, embed_type, 0, len(bases), base, is_preset=is_preset_base(player, base),
+        ))
 
-    @ipy.component_callback(re.compile(r"^p_base_(left|right)\|.*\|\d+$"))
+    @ipy.component_callback(re.compile(rf"^p_base_(left|right|page)\|{_LIST_STATE}\|-?\d+$"))
     async def p_base_pagination(self, ctx: ipy.ComponentContext):
-        if ctx.author and int(ctx.author.id) != int(ctx.message.interaction.user):
+        if not _owns_private_list(ctx):
             await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
             return
 
         await ctx.defer(edit_origin=True)
-        action, district, index_str = ctx.custom_id.split("|")
-        action = action.split("_")[1]
-        index = int(index_str)
+        district, embed_type, index, _ = parse_private_list_id(ctx.custom_id)
+        await update_private_base_message(ctx, district, embed_type, index)
 
-        if action == "left":
-            index -= 1
-        elif action == "right":
-            index += 1
-
-        await update_private_base_message(ctx, district, index)
-
-    @ipy.component_callback(re.compile(r"^p_base_preset\|[^|]+\|\d+(?:\|[0-9a-f]{24}(?:\|(?:add|remove))?)?$"))
+    @ipy.component_callback(re.compile(
+        rf"^p_base_preset\|{_LIST_STATE}\|\d+(?:\|[0-9a-f]{{24}}(?:\|(?:add|remove))?)?$"))
+    @ignore_repeated_clicks
     async def p_base_preset(self, ctx: ipy.ComponentContext):
-        if ctx.author and int(ctx.author.id) != int(ctx.message.interaction.user):
+        if not _owns_private_list(ctx):
             await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
             return
 
-        await ctx.defer(ephemeral=True)
-        _, district, index_str, *identity = ctx.custom_id.split("|")
-        index = int(index_str)
+        await ctx.defer(edit_origin=True)
+        district, embed_type, index, identity = parse_private_list_id(ctx.custom_id)
 
         base = await find_private_base_action(ctx, district, identity[0] if identity else None)
         if base is None:
-            await ctx.edit(ctx.message, components=[])
-            await ctx.send(f"{ERROR_EMOJI} Base not found.", ephemeral=True)
+            await update_private_base_message(ctx, district, embed_type, index, _BASE_GONE)
             return
         player = await Player.find_one(Player.user_id == str(ctx.author.id), fetch_links=True)
 
         if not player:
             # Should not happen if they are adding private bases, but good to check
-            await ctx.send(f"{ERROR_EMOJI} Player not found.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} Player not found.")
             return
 
         remove_requested = identity[1] == "remove" if len(identity) > 1 else None
@@ -279,32 +245,51 @@ class PrivateBaseCommands:
                     if component.custom_id == ctx.custom_id and component.label in {"Preset Add", "Preset Remove"}:
                         remove_requested = component.label == "Preset Remove"
         if remove_requested is None:
-            await ctx.edit(ctx.message, components=[])
-            await ctx.send(f"{ERROR_EMOJI} Reopen your private bases to use this preset control.", ephemeral=True)
+            await update_private_base_message(ctx, district, embed_type, index,
+                                              f"{ERROR_EMOJI} This control is outdated. Nothing changed.")
             return
         if remove_requested:
             await clear_private_base_preset(player, base)
-            action_str = "removed from"
+            status = f"{SUCCESS_EMOJI} Preset removed for {base.district}."
         else:
             await player.set({f"base_presets.{base.district}": base})
-            action_str = "added to"
-        await ctx.send(f"{SUCCESS_EMOJI} Base {action_str} presets.", ephemeral=True)
-        await update_private_base_message(ctx, district, index)
+            status = f"{SUCCESS_EMOJI} Preset set for {base.district}."
+        await update_private_base_message(ctx, district, embed_type, index, status)
 
-    @ipy.component_callback(re.compile(r"^p_base_delete\|[^|]+\|\d+(?:\|[0-9a-f]{24})?$"))
+    @ipy.component_callback(re.compile(rf"^p_base_delete\|{_LIST_STATE}\|\d+(?:\|[0-9a-f]{{24}})?$"))
+    @ignore_repeated_clicks
     async def p_base_delete(self, ctx: ipy.ComponentContext):
-        if ctx.author and int(ctx.author.id) != int(ctx.message.interaction.user):
+        if not _owns_private_list(ctx):
             await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
             return
 
-        await ctx.defer(ephemeral=True)
-        _, district, index_str, *identity = ctx.custom_id.split("|")
-        index = int(index_str)
-
+        await ctx.defer(edit_origin=True)
+        district, embed_type, index, identity = parse_private_list_id(ctx.custom_id)
         base = await find_private_base_action(ctx, district, identity[0] if identity else None)
         if base is None:
-            await ctx.edit(ctx.message, components=[])
-            await ctx.send(f"{ERROR_EMOJI} Base not found.", ephemeral=True)
+            await update_private_base_message(ctx, district, embed_type, index, _BASE_GONE)
+            return
+
+        state = f"{district}|{embed_type}"
+        await ctx.edit_origin(content="Delete this base? This cannot be undone.", components=[ipy.ActionRow(
+            ipy.Button(style=ipy.ButtonStyle.DANGER, label="Cancel", emoji=CROSS_EMOJI,
+                       custom_id=f"p_base_page|{state}|{index}"),
+            ipy.Button(style=ipy.ButtonStyle.SUCCESS, label="Confirm", emoji=TICK_EMOJI,
+                       custom_id=f"p_base_delete_confirm|{state}|{index}|{base.id}"),
+        )])
+
+    @ipy.component_callback(re.compile(rf"^p_base_delete_confirm\|{_LIST_STATE}\|\d+\|[0-9a-f]{{24}}$"))
+    @ignore_repeated_clicks
+    async def p_base_delete_confirm(self, ctx: ipy.ComponentContext):
+        if not _owns_private_list(ctx):
+            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
+            return
+
+        await ctx.defer(edit_origin=True)
+        district, embed_type, index, (base_id,) = parse_private_list_id(ctx.custom_id)
+        base = await find_private_base_action(ctx, district, base_id)
+        if base is None:
+            await update_private_base_message(ctx, district, embed_type, index, _BASE_GONE)
             return
 
         player = await Player.find_one(Player.user_id == str(ctx.author.id))
@@ -315,13 +300,10 @@ class PrivateBaseCommands:
             "_id": base.id, "quality": "Private", "builder_id": str(ctx.author.id), "district": base.district,
         })
         if deleted.deleted_count == 0:
-            await ctx.edit(ctx.message, components=[])
-            await ctx.send(
-                f"{ERROR_EMOJI} This base changed or is no longer available to delete. Reopen your private bases.",
-                ephemeral=True,
+            await update_private_base_message(
+                ctx, district, embed_type, index,
+                f"{ERROR_EMOJI} This base changed or is no longer available to delete. Nothing was deleted.",
             )
             return
-        await ctx.send(f"{SUCCESS_EMOJI} Base deleted.", ephemeral=True)
-
-        # update message, index might need adjustment if it was the last element
-        await update_private_base_message(ctx, district, index)
+        # The index now points at the next base, or the list clamps to the new last one.
+        await update_private_base_message(ctx, district, embed_type, index, f"{SUCCESS_EMOJI} Base deleted.")

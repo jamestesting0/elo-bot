@@ -14,6 +14,7 @@ from pymongo.errors import OperationFailure
 import interactions as ipy
 
 from elo_bot.core.finals import FinalError
+from tests._contexts import PROMPT_CONFIRM, prompt_context
 from elo_bot.extensions import match as match_module
 import elo_bot.features.matches.occupancy as occupancy_module
 from elo_bot.features.matches.occupancy import PlayerOccupied
@@ -558,7 +559,8 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
 
         await self.cog.challenge_accept_button.callback.func(self.cog, self.ctx)
 
-        self.ctx.send.assert_awaited_once_with(f"{ERROR_EMOJI} This challenge has expired.", ephemeral=True)
+        self.ctx.send.assert_awaited_once()
+        self.assertEqual(self.ctx.send.await_args.args[0], f"{ERROR_EMOJI} This challenge has expired.")
         self.accept.assert_not_awaited()
 
     async def test_acceptance_names_a_deregistered_challenger(self) -> None:
@@ -567,7 +569,8 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
 
         await self.cog.challenge_accept_button.callback.func(self.cog, self.ctx)
 
-        self.ctx.send.assert_awaited_once_with(f"{ERROR_EMOJI} The challenger is no longer registered.", ephemeral=True)
+        self.ctx.send.assert_awaited_once()
+        self.assertEqual(self.ctx.send.await_args.args[0], f"{ERROR_EMOJI} The challenger is no longer registered.")
         self.accept.assert_not_awaited()
 
     async def test_district_choice_waiting_on_acceptance_cannot_change_accepted_districts(self) -> None:
@@ -589,8 +592,9 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
                 match.participants[1].confirmed = True
             await wait_for(select, timeout=1)
 
-        ctx.send.assert_awaited_once_with(
-            f"{ERROR_EMOJI} The challenge is already accepted, so its districts are fixed.", ephemeral=True)
+        ctx.send.assert_awaited_once()
+        self.assertEqual(ctx.send.await_args.args[0],
+                         f"{ERROR_EMOJI} The challenge is already accepted, so its districts are fixed.")
         self.assertEqual(match.participants[1].districts, DISTRICTS)
         save.assert_not_awaited()
 
@@ -702,6 +706,7 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
     async def test_acceptance_waits_for_a_district_choice_being_saved(self) -> None:
         match = self.pending_acceptance()
         match.participants[1].districts = [*DISTRICTS[:2], None]
+        edit = self.enterContext(patch("elo_bot.extensions.challenge.edit_channel_message", new_callable=AsyncMock))
         lock = asyncio.Lock()
         # create=True (first target only) lets the pre-fix check patch code without a shared district lock.
         with patch_sites(("elo_bot.extensions.match.lifecycle.CHALLENGE_ACCEPT_LOCK",
@@ -719,7 +724,8 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
             await wait_for(accept, timeout=1)
 
         self.accept.assert_awaited_once()
-        self.assertIn("<#42>", self.ctx.send.await_args.args[0])
+        self.assertIn("<#42>", edit.await_args.kwargs["content"])
+        self.ctx.send.assert_not_awaited()
 
     async def test_a_ranked_pairing_made_while_the_send_waits_blocks_the_challenge(self) -> None:
         self.sender.matches = self.recipient.matches = [self.record(index) for index in range(1, 4)]
@@ -873,7 +879,7 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
         for failure in (ipy.errors.HTTPException(MagicMock(status=503, reason="Unavailable")), TimeoutError(),
                         TypeError("'NoneType' object is not subscriptable")):
             with self.subTest(failure=type(failure).__name__):
-                self.accepted_invitation()
+                edit = self.accepted_invitation()
                 self.sender.last_challenged = ["", ""]
                 self.accept.reset_mock()
                 self.ctx.send.reset_mock()
@@ -884,9 +890,11 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
                     await self.cog.challenge_accept_button.callback.func(self.cog, self.ctx)
 
                 self.accept.assert_awaited_once()
-                self.ctx.send.assert_awaited_once_with(
-                    f"{IMPORTANT_EMOJI} The challenge is accepted. Its thread publication is incomplete "
-                    f"and will be retried.", ephemeral=True)
+                # The invitation itself says the thread is pending; no separate reply is sent.
+                self.assertEqual(edit.await_args.kwargs["content"],
+                                 f"{IMPORTANT_EMOJI} The challenge is accepted. Its thread publication is incomplete "
+                                 f"and will be retried.")
+                self.ctx.send.assert_not_awaited()
 
     async def test_failed_invitation_update_after_a_created_thread_still_confirms(self) -> None:
         for failure in (ipy.errors.HTTPException(MagicMock(status=503, reason="Unavailable")), TimeoutError()):
@@ -918,6 +926,9 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(embed["description"], SUBMIT_BASES_HINT if base_submission else "")
                 self.assertEqual([component.label for component in payload["components"]],
                                  ["Submit Bases"] if base_submission else [])
+                # The thread link is on the invitation rather than in a separate reply.
+                self.assertIn("<#42>", payload["content"])
+                self.ctx.send.assert_not_awaited()
 
     async def test_duplicate_acceptance_does_not_consume_another_weekly_slot(self) -> None:
         # Given: the invitation has already been accepted.
@@ -1007,7 +1018,8 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
                                          defer=AsyncMock(), send=AsyncMock(return_value=MagicMock(id=12)),
                                          message=MagicMock(edit=AsyncMock(), components=[]),
                                          edit=AsyncMock(), edit_origin=AsyncMock())
-                    response = MagicMock(custom_id="confirm", defer=AsyncMock(), send=AsyncMock())
+                    prompt_context(terminal, self.cog.bot)
+                    response = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock())
                     self.cog.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=response))
                     self.cog.bot.fetch_user = AsyncMock(return_value=MagicMock(id=111, send=AsyncMock()))
 
@@ -1065,7 +1077,7 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
                         self.assertIsNotNone(stored[0])
                         self.assertEqual(stored[0].participants[1].confirmed_at, NOW.timestamp())
                         confirm.assert_awaited_once()
-                        response.send.assert_awaited_once()
+                        self.assertIn("It was not", response.edit_origin.await_args.kwargs["content"])
                     else:
                         self.assertIsNone(stored[0])
                         confirm.assert_not_awaited()

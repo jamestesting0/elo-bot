@@ -10,6 +10,7 @@ from elo_bot.config.ids import STAFF_ROLE
 from elo_bot.config.emojis import SUCCESS_EMOJI
 from elo_bot.db import Match, Player
 from elo_bot.features.matches.message_lock import match_message_lock
+from tests._contexts import private_reply, private_reply_context
 from tests._patch_sites import patch_sites
 
 
@@ -29,6 +30,7 @@ class TestMatchControlGeneration(unittest.IsolatedAsyncioTestCase):
         self.ctx.send_modal = AsyncMock()
         self.bot.fetch_user = AsyncMock(return_value=MagicMock(mention="<@111>"))
         self.bot.coc_client.get_clan = AsyncMock(return_value=MagicMock(tag="#CLAN"))
+        private_reply_context(self.ctx)
 
     async def test_old_host_clan_and_result_controls_cannot_target_new_message(self) -> None:
         for name, prefix in (
@@ -38,7 +40,7 @@ class TestMatchControlGeneration(unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(control=name):
                 self.ctx.custom_id = f"{prefix}|TOKEN|0"
-                self.ctx.responded = self.ctx.deferred = False
+                self.ctx.responded = self.ctx.deferred = self.ctx.editing_origin = False
                 for mock in (self.ctx.send, self.ctx.send_modal, self.ctx.defer, self.ctx.edit, self.ctx.message.edit):
                     mock.reset_mock()
                 with (
@@ -61,13 +63,15 @@ class TestMatchControlGeneration(unittest.IsolatedAsyncioTestCase):
                 self.ctx.custom_id = f"{prefix}|TOKEN|0"
                 acknowledged = asyncio.Event()
                 self.ctx.defer = AsyncMock(side_effect=lambda **_: acknowledged.set())
+                self.ctx.responded = self.ctx.deferred = self.ctx.editing_origin = False
                 async with asyncio.timeout(5):
                     async with match_message_lock(self.ctx.channel.id):
                         callback = asyncio.create_task(getattr(self.cog, name).callback.func(self.cog, self.ctx))
                         await acknowledged.wait()
                         self.assertFalse(callback.done())
                     await callback
-                self.ctx.defer.assert_awaited_once_with(ephemeral=True)
+                # A deferred update: the result shows on the match message, so no "thinking" reply is opened.
+                self.ctx.defer.assert_awaited_once_with(edit_origin=True)
 
     async def test_already_open_old_result_modal_cannot_write_after_restart(self) -> None:
         self.ctx.custom_id = "store_modal|TOKEN|0"
@@ -89,7 +93,7 @@ class TestMatchControlGeneration(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(query["times.0"], 500)
         self.assertEqual(update, {"$set": {"hosts.0": "999"}})
         self.assertIsNone(self.match.hosts[0])
-        self.assertNotIn(str(SUCCESS_EMOJI), self.ctx.send.await_args.args[0])
+        self.assertIn("latest match message", private_reply(self.ctx))
 
     async def test_result_modal_commit_rejects_restart_during_user_lookup(self) -> None:
         self.ctx.message.id = 200
@@ -137,7 +141,25 @@ class TestMatchControlGeneration(unittest.IsolatedAsyncioTestCase):
         payload = self.ctx.message.edit.await_args.kwargs["embed"]
         self.assertEqual(payload["description"], "")
         self.assertEqual(payload["fields"][1]["value"], "**[Host](<https://discordapp.com/users/999?tab=wishlist>)**")
-        self.assertIn(str(SUCCESS_EMOJI), self.ctx.send.await_args.args[0])
+        # The Host field is the confirmation; no private receipt repeats it.
+        self.ctx.send.assert_not_awaited()
+        self.ctx.client.http.post_followup.assert_not_awaited()
+
+    async def test_host_saved_when_the_match_message_cannot_be_updated(self) -> None:
+        # Regression: a failed thread edit after the host was saved fell through to the generic error, which
+        # suggests nothing changed.
+        self.ctx.message.id = 200
+        self.ctx.message._channel_id = self.ctx.channel_id = int(self.match.thread)
+        self.ctx.message.components = []
+        self.ctx.message.edit.side_effect = ipy.errors.HTTPException(MagicMock(status=503, reason="Unavailable"))
+        self.ctx.custom_id = "match_host|TOKEN|0"
+        collection = MagicMock(update_one=AsyncMock(return_value=UpdateResult({"n": 1}, True)),
+                               find_one=AsyncMock(return_value={"_id": self.match.id}))
+        with patch.object(Match, "get_pymongo_collection", return_value=collection):
+            await self.cog.host_match_button.callback.func(self.cog, self.ctx)
+        self.assertEqual(self.match.hosts[0], "999")
+        self.assertIn("You are the host of this match. The match message could not be updated.",
+                      private_reply(self.ctx))
 
 
 if __name__ == "__main__":

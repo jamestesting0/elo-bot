@@ -1,18 +1,10 @@
-import anyio
-
 import interactions as ipy
 from beanie import PydanticObjectId
-from elo_bot.config.emojis import CROSS_EMOJI, ERROR_EMOJI, LOADING_EMOJI, SUCCESS_EMOJI, TICK_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.config.ids import FINAL_CHANNEL, GUILD_IDS, LVL1_ROLES, MATCH_CHANNEL
 from elo_bot.core.match_results import is_match_decided
 from elo_bot.db import EloFinal, Match
-import asyncio
-from elo_bot.features.matches.cleanup import has_pending_match_operation, has_reserved_match_slots
-from elo_bot.features.base_store.preparation import BASE_STORE_RESERVATION_LOCK
-from elo_bot.features.hosting.war import result_store
-from elo_bot.features.matches.thread_cleanup import (
-    finish_deleted_thread, prepare_deleted_thread_locked, reconcile_deleted_thread,
-)
+from elo_bot.features.matches.thread_cleanup import delete_thread_after_confirmation, reconcile_deleted_thread
 
 
 class ThreadCommands(ipy.Extension):
@@ -39,81 +31,7 @@ class ThreadCommands(ipy.Extension):
                 await ctx.send(f"{ERROR_EMOJI} The match is not yet finished!", ephemeral=True)
                 return
 
-        cancel_button = ipy.Button(
-            style=ipy.ButtonStyle.DANGER,
-            label="Cancel",
-            custom_id="cancel",
-            emoji=CROSS_EMOJI
-        )
-        confirm_button = ipy.Button(
-            style=ipy.ButtonStyle.SUCCESS,
-            label="Confirm",
-            custom_id="confirm",
-            emoji=TICK_EMOJI
-        )
-        button_actionrow = ipy.ActionRow(cancel_button, confirm_button)
-
-        msg = await ctx.send(
-            "Are you sure that you would like to **delete** the thread? If the match is not "
-            "finished, deleting it will invalidate the match.\n\n"
-            "*Note: you cannot undo this action.*",
-            components=button_actionrow,
-            ephemeral=True
-        )
-
-        try:
-            res: ipy.ComponentContext = (
-                await self.bot.wait_for_component(
-                    components=button_actionrow,
-                    messages=int(msg.id),
-                    timeout=180
-                )
-            ).ctx
-        except asyncio.TimeoutError:
-            await ctx.delete(msg)
-            return
-
-        if res.custom_id == "confirm":
-            await res.defer(ephemeral=True)
-            match = await Match.find_one(Match.thread == str(res.channel.id))
-            lock_key = match.token if match else f"thread:{res.channel.id}"
-            lock = result_store.RESULT_FINALIZATION_LOCKS.setdefault(lock_key, anyio.Lock())
-            async with lock:
-                match = await Match.find_one(Match.thread == str(res.channel.id))
-                if match and has_pending_match_operation(match):
-                    await res.send(
-                        f"{ERROR_EMOJI} A result or auto-win submission is unfinished. "
-                        "Complete it before deleting this thread.",
-                        ephemeral=True,
-                    )
-                    return
-                if match and has_reserved_match_slots(match):
-                    await res.send(
-                        f"{ERROR_EMOJI} This match still has reserved bases. "
-                        "Finish the match or use Undo before deleting this thread.", ephemeral=True,
-                    )
-                    return
-
-                await ctx.edit(msg, components=ipy.utils.misc_utils.disable_components(button_actionrow))
-                await res.send(f"{LOADING_EMOJI} The thread will be deleted in 5 seconds.", ephemeral=True)
-                await asyncio.sleep(5)
-
-                async with BASE_STORE_RESERVATION_LOCK:
-                    match = await Match.find_one(Match.thread == str(res.channel.id))
-                    if match and (has_pending_match_operation(match) or has_reserved_match_slots(match)):
-                        await res.send(
-                            f"{ERROR_EMOJI} This match now has reserved bases or an unfinished submission. "
-                            "Finish the match, or use Undo for its reservation, before deleting this thread.",
-                            ephemeral=True,
-                        )
-                        return
-                    await ctx.channel.delete(reason=f"Deleted by: {ctx.author} ({ctx.author.id})")
-                    effects = await prepare_deleted_thread_locked(self.bot, str(match.thread)) if match else None
-                await finish_deleted_thread(effects)
-
-        if res.custom_id == "cancel":
-            await res.edit_origin(components=ipy.utils.misc_utils.disable_components(button_actionrow))
-            await ctx.send(f"{SUCCESS_EMOJI} The action has been cancelled.", ephemeral=True)
+        await delete_thread_after_confirmation(self.bot, ctx)
 
     @ipy.listen(ipy.events.ThreadDelete)
     async def on_thread_delete(self, event: ipy.events.ThreadDelete):

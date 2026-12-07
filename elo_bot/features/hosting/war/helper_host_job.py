@@ -14,6 +14,7 @@ import interactions as ipy
 from elo_bot.features.hosting.helper_progress import HelperProgressEdits
 
 from elo_bot.discord.message_edits import edit_channel_message
+from elo_bot.discord.interactions import refuse_other_user
 from elo_bot.features.base_store.publication import BaseStoreMessageConflict
 from elo_bot.features.hosting.war.confirmation import confirm_helper_queue
 from elo_bot.integrations.helper_api import (
@@ -240,8 +241,8 @@ async def run_helper_host_job(
             async with send_outcome.clone() as outcome_stream:
                 await outcome_stream.send(await poller.wait(session, job_id, update_progress))
 
-        def can_cancel(event: ipy.events.Component) -> bool:
-            user_id = str(event.ctx.author.id)
+        def can_cancel(component_ctx: ipy.ComponentContext) -> bool:
+            user_id = str(component_ctx.author.id)
             return user_id == request.requester_id or user_id in request.additional_cancel_user_ids
 
         async def wait_for_cancellation() -> None:
@@ -252,9 +253,11 @@ async def run_helper_host_job(
                         await runtime.bot.wait_for_component(
                             components=cancel_button,
                             messages=int(progress_message.id),
-                            check=can_cancel,
                         )
                     ).ctx
+                    if not can_cancel(component_ctx):
+                        await refuse_other_user(component_ctx)
+                        continue
                     if not cancel_available:
                         with progress_edits.changing():
                             await component_ctx.edit_origin(components=[])

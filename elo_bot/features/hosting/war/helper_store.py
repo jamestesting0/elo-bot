@@ -11,6 +11,7 @@ import coc
 import interactions as ipy
 
 from elo_bot.features.hosting.helper_progress import HelperProgressEdits
+from elo_bot.discord.interactions import refuse_other_user
 
 from elo_bot.features.hosting.war import result_store_ui
 from elo_bot.integrations.helper_api import (
@@ -412,8 +413,8 @@ async def store_helper_score(
 
         requester_id = str(ctx.author.id)
 
-        def is_requester(event: ipy.events.Component) -> bool:
-            return str(event.ctx.author.id) == requester_id
+        def is_requester(component_ctx: ipy.ComponentContext) -> bool:
+            return str(component_ctx.author.id) == requester_id
 
         async def wait_for_cancellation() -> None:
             nonlocal cancellation_requested
@@ -422,9 +423,11 @@ async def store_helper_score(
                     await runtime.bot.wait_for_component(
                         components=cancel_button,
                         messages=int(progress_message.id),
-                        check=is_requester,
                     )
                 ).ctx
+                if not is_requester(component_ctx):
+                    await refuse_other_user(component_ctx)
+                    continue
                 async with progress_lock:
                     if job_finished:
                         with progress_edits.changing():

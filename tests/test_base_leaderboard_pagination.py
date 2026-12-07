@@ -8,6 +8,7 @@ from elo_bot.extensions.base import BaseCommands
 from elo_bot.config.presentation import LB_ENTRIES_PER_PAGE
 from elo_bot.extensions.base import leaderboard
 from elo_bot.features.bases.layouts.queries import BaseLeaderboardRow
+from tests._contexts import track_acknowledgement
 from tests._patch_sites import patch_sites
 
 
@@ -104,7 +105,7 @@ class TestBaseLeaderboardPagination(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(ctx.message.components[2].components[2].disabled)
         ctx.edit.assert_awaited_once()
         ctx.message.edit.assert_not_awaited()
-        ctx.defer.assert_not_awaited()
+        ctx.defer.assert_awaited_once_with(edit_origin=True)
         ctx.send.assert_not_awaited()
 
     @patch('elo_bot.extensions.base.leaderboard.sort_bases', new_callable=AsyncMock)
@@ -122,18 +123,41 @@ class TestBaseLeaderboardPagination(unittest.IsolatedAsyncioTestCase):
         ctx.message.components = [MagicMock(), MagicMock(), MagicMock()]
         ctx.message.edit = AsyncMock()
         ctx.edit = AsyncMock()
-        ctx.defer = AsyncMock()
         ctx.send = AsyncMock()
+        ctx.client, ctx.token = MagicMock(), "token"
+        ctx.client.http.post_followup = AsyncMock()
+        track_acknowledgement(ctx)
 
         # When: the owner submits the stale page number
         await self.cog.base_lb_page_modal.callback(ctx, page="2")
 
-        # Then: the fresh one-page bound is reported without editing
-        self.assertIn("between 1 and 1", ctx.send.await_args.args[0])
-        self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
+        # Then: the fresh one-page bound is reported privately without editing
+        reply = ctx.client.http.post_followup.await_args.args[0]
+        self.assertIn("between 1 and 1", reply["content"])
+        self.assertEqual(reply["flags"], ipy.MessageFlags.EPHEMERAL)
+        ctx.send.assert_not_awaited()
         ctx.edit.assert_not_awaited()
         ctx.message.edit.assert_not_awaited()
-        ctx.defer.assert_not_awaited()
+
+    async def test_select_with_no_bases_shows_the_empty_board_and_marks_the_choice(self):
+        # A select that keeps the old board would show a district the board is not for.
+        ctx = MagicMock(spec=ipy.ComponentContext, edit_origin=AsyncMock(), send=AsyncMock(), defer=AsyncMock())
+        ctx.author.id = ctx.message.interaction.user.id = 123
+        ctx.message.embeds = [ipy.Embed(title="**Best Performing Barbarian Camp Bases (Excellent)**",
+                                        description="old board")]
+        ctx.values = ["Goblin Mines"]
+        with patch.object(leaderboard, "BaseLayout"), patch.object(
+            leaderboard, "sort_bases", new=AsyncMock(return_value=[]),
+        ):
+            await self.cog.district_type_select.callback.func(self.cog, ctx)
+
+        payload = ctx.edit_origin.await_args.kwargs
+        self.assertEqual(payload["embeds"][0].title, "**Best Performing Goblin Mines Bases (Excellent)**")
+        self.assertEqual(payload["embeds"][0].description, "Not enough data.")
+        district, quality = (row.components[0] for row in payload["components"][:2])
+        self.assertEqual([option.value for option in district.options if option.default], ["Goblin Mines"])
+        self.assertEqual([option.value for option in quality.options if option.default], ["Excellent"])
+        ctx.send.assert_not_awaited()
 
 
 if __name__ == "__main__":

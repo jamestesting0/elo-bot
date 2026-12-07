@@ -760,17 +760,23 @@ async def watch_run(bot: ipy.Client, run_id: PydanticObjectId) -> None:
         delay = min(delay * 2, MAX_POLL_BACKOFF_SECONDS)
 
 
-async def choose(bot: ipy.Client, ctx: ipy.BaseContext, prompt: str, *buttons: ipy.Button) -> str | None:
+async def choose(
+        bot: ipy.Client, ctx: ipy.BaseContext, prompt: str, *buttons: ipy.Button,
+) -> ipy.ComponentContext | None:
+    """Ask privately; return the click with the prompt's buttons removed, or None once the prompt expires.
+
+    The caller can write the outcome over the question with `used.edit("@original", ...)`.
+    """
     row = ipy.ActionRow(*buttons)
     message = await ctx.send(prompt, components=row, ephemeral=True)
     try:
         used = (await bot.wait_for_component(components=row, messages=int(message.id),
                                              timeout=PROMPT_TIMEOUT_SECONDS)).ctx
     except TimeoutError:
-        await ctx.edit(message, components=[])
+        await ctx.edit(message, content=f"{ERROR_EMOJI} Confirmation expired. Nothing changed.", components=[])
         return None
     await used.edit_origin(components=[])
-    return used.custom_id
+    return used
 
 
 async def cancel_run(bot: ipy.Client, ctx: ipy.ComponentContext, run_id: PydanticObjectId) -> None:
@@ -785,7 +791,7 @@ async def cancel_run(bot: ipy.Client, ctx: ipy.ComponentContext, run_id: Pydanti
         await ctx.send(f"{ERROR_EMOJI} Helper has not confirmed this job yet. Run `/match helper recover` first.",
                        ephemeral=True)
         return
-    choice = await choose(
+    used = await choose(
         bot, ctx,
         (f"{IMPORTANT_EMOJI} Cancel this replay? Verified score replacements are kept."
          if run.replay_baseline is not None else
@@ -796,16 +802,20 @@ async def cancel_run(bot: ipy.Client, ctx: ipy.ComponentContext, run_id: Pydanti
                    custom_id="seq_cancel_confirm"),
         ipy.Button(style=ipy.ButtonStyle.GRAY, label="Back", custom_id="seq_cancel_back"),
     )
-    if choice != "seq_cancel_confirm":
+    if used is None or used.custom_id != "seq_cancel_confirm":
         return
+
+    async def report(outcome: str) -> None:
+        await used.edit("@original", content=outcome)
+
     async with _RUN_LOCKS.setdefault(run_id, anyio.Lock()):
         run = await HelperSequentialRun.get(run_id)
         if run is None or not run.open:
-            await ctx.send(f"{ERROR_EMOJI} This Helper run has already ended.", ephemeral=True)
+            await report(f"{ERROR_EMOJI} This Helper run has already ended.")
             return
         if not await transition(run, {"cancel_requested_by": str(ctx.author.id)}, "cancel_requested",
                                 actor_id=str(ctx.author.id)):
-            await ctx.send(f"{ERROR_EMOJI} The Helper run changed. Use `/match helper status`.", ephemeral=True)
+            await report(f"{ERROR_EMOJI} The Helper run changed. Use `/match helper status`.")
             return
         run = run.model_copy(update={"cancel_requested_by": str(ctx.author.id)})
         start_watcher(bot, run.id)
@@ -813,23 +823,23 @@ async def cancel_run(bot: ipy.Client, ctx: ipy.ComponentContext, run_id: Pydanti
             run = await _poll_active_run(bot, run, cancel_ctx=ctx)
         except (PyMongoError, ipy.errors.HTTPException, TerminalCleanupPending):
             logging.exception("Helper cancellation for run %s remains pending", run_id)
-            await ctx.send(f"{IMPORTANT_EMOJI} The cancellation request was saved. Local cleanup will retry. "
-                           "Use `/match helper status` to check it.", ephemeral=True)
+            await report(f"{IMPORTANT_EMOJI} The cancellation request was saved. Local cleanup will retry. "
+                         "Use `/match helper status` to check it.")
             return
         if run is None or run.open:
             if run is not None:
                 await refresh_progress(bot, run)
-            await ctx.send(f"{IMPORTANT_EMOJI} The cancellation request is saved, but Helper has not stopped. "
-                           "Check it with `/match helper status`.", ephemeral=True)
+            await report(f"{IMPORTANT_EMOJI} The cancellation request is saved, but Helper has not stopped. "
+                         "Check it with `/match helper status`.")
             return
         await refresh_progress(bot, run)
     if run.terminal_cleanup:
-        await ctx.send(f"{IMPORTANT_EMOJI} Helper stopped, but local cleanup is still pending. "
-                       "Use `/match helper recover` to check it.", ephemeral=True)
+        await report(f"{IMPORTANT_EMOJI} Helper stopped, but local cleanup is still pending. "
+                     "Use `/match helper recover` to check it.")
     elif run.job_status == "cancelled":
-        await ctx.send(f"{SUCCESS_EMOJI} The Helper run was cancelled.", ephemeral=True)
+        await report(f"{SUCCESS_EMOJI} The Helper run was cancelled.")
     else:
-        await ctx.send(f"{IMPORTANT_EMOJI} The Helper run ended before cancellation was confirmed.", ephemeral=True)
+        await report(f"{IMPORTANT_EMOJI} The Helper run ended before cancellation was confirmed.")
 
 
 def _saved_create_request(run: HelperSequentialRun) -> HelperSequentialJobCreateRequest:
@@ -1072,13 +1082,14 @@ async def adopt_uncertain(bot: ipy.Client, ctx: ipy.SlashContext, run: HelperSeq
               if replay else f"{IMPORTANT_EMOJI} Helper never confirmed this job. **Check and adopt** asks Helper "
               "again; if Helper already has the job it is adopted, otherwise Helper starts it now. "
               "**Discard** closes this record only.")
-    choice = await choose(
+    used = await choose(
         bot, ctx, prompt,
         ipy.Button(style=ipy.ButtonStyle.GRAY, label="Try Again" if replay else "Check and adopt",
                    custom_id="seq_adopt"),
         (ipy.Button(style=ipy.ButtonStyle.GRAY, label="Back", custom_id="seq_adopt_back") if replay else
          ipy.Button(style=ipy.ButtonStyle.DANGER, label="Discard", custom_id="seq_discard")),
     )
+    choice = used.custom_id if used is not None else None
     if choice is None or choice == "seq_adopt_back":
         return
     async with _RUN_LOCKS.setdefault(run.id, anyio.Lock()):

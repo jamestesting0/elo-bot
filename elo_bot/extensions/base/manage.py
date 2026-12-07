@@ -13,8 +13,7 @@ from interactions import utils
 import elo_bot.extensions.base.groups as groups
 import elo_bot.features.hosting.war.helper_preserve as helper_preserve
 from elo_bot.core.links import extract_base_link, format_base_link
-from elo_bot.discord.message_edits import edit_channel_message
-from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.ids import (
     BASE_RENEWAL_LOGS_CHANNEL,
     BASE_RENEWAL_THREAD,
@@ -32,6 +31,7 @@ from elo_bot.config.presentation import (
 from elo_bot.discord.embeds import embed_color, footer_image
 from elo_bot.db import BaseLayout
 from elo_bot.discord.checks import has_any, has_any_id
+from elo_bot.discord.interactions import reply_privately
 from elo_bot.discord.members import member_guild
 from elo_bot.extensions.base.groups import BASE_QUALITY_CHOICES
 from elo_bot.features.base_submission.parsing import parse_base_district
@@ -541,8 +541,8 @@ class BaseManagementCommands:
         old_link = extract_base_link(ctx.message.embeds[0].fields[0].value)
         existing_base = await BaseLayout.find_one(BaseLayout.link == old_link)
         if not existing_base:
-            await ctx.edit_origin(components=utils.misc_utils.disable_components(*ctx.message.components))
-            await ctx.send(f"{ERROR_EMOJI} It seems that the base is already renewed.", ephemeral=True)
+            await ctx.edit_origin(content=f"{IMPORTANT_EMOJI} This base was already renewed or removed.",
+                                  components=utils.misc_utils.disable_components(*ctx.message.components))
             return
 
         modal = ipy.Modal(
@@ -561,53 +561,63 @@ class BaseManagementCommands:
 
     @ipy.modal_callback("renew_base_modal")
     async def base_renew_modal(self, ctx: ipy.ModalContext, **response):
-        await ctx.defer(ephemeral=True)
+        # The form is opened from the public reminder, and the reminder shows the outcome.
+        await ctx.defer(edit_origin=True)
 
         old_link = extract_base_link(ctx.message.embeds[0].fields[0].value)
         new_link = response.get("renewed_link", "").strip()
-        new_district = parse_base_district(new_link)
-        if new_district is None:
-            await ctx.send(f"{ERROR_EMOJI} The link you have provided does not look like a Clash of "
-                           f"Clans base link.", ephemeral=True)
-            return
+        # An empty field extends the expiry and keeps the current link.
+        if new_link:
+            new_district = parse_base_district(new_link)
+            if new_district is None:
+                await reply_privately(ctx, f"{ERROR_EMOJI} The link you have provided does not look like a Clash of "
+                                           f"Clans base link.")
+                return
 
-        old_district = parse_base_district(old_link)
-        if old_district is None:
-            await ctx.send(f"{ERROR_EMOJI} The original base link is invalid. Reopen the base to renew it.",
-                           ephemeral=True)
-            return
-        if old_district != new_district:
-            await ctx.send(f"{ERROR_EMOJI} Your district of your renewed link is incorrect. The district of the link "
-                           f"you provided is `{new_district}`, but the expected district is `{old_district}`.",
-                           ephemeral=True)
+            old_district = parse_base_district(old_link)
+            if old_district is None:
+                await reply_privately(ctx, f"{ERROR_EMOJI} The original base link is invalid. "
+                                           f"Reopen the base to renew it.")
+                return
+            if old_district != new_district:
+                await reply_privately(ctx, f"{ERROR_EMOJI} Your district of your renewed link is incorrect. The "
+                                           f"district of the link you provided is `{new_district}`, but the "
+                                           f"expected district is `{old_district}`.")
+                return
 
-            return
-
-        if new_link and old_link == new_link:
-            await ctx.send(f"{ERROR_EMOJI} The new link you have entered is the same as the old link.",
-                           ephemeral=True)
-
-            return
+            if old_link == new_link:
+                await reply_privately(ctx, f"{ERROR_EMOJI} The new link you have entered is the same as the old link.")
+                return
 
         base = await BaseLayout.find_one(BaseLayout.link == old_link)
         if not base:
-            await ctx.send(f"{ERROR_EMOJI} The original base could not be found (it may have been deleted).",
-                           ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} The original base could not be found "
+                                       f"(it may have been deleted).")
             return
 
+        changes = {"expiration_date": datetime.now().timestamp() + 15 * 86400}
         if new_link:
-            base.link = new_link
-        base.expiration_date = datetime.now().timestamp() + 15 * 86400
+            changes["link"] = new_link
+        # Conditioned on the state this form read, so two staff renewing the same reminder cannot both apply.
+        renewed = await base.get_pymongo_collection().update_one(
+            {"_id": base.id, "link": old_link, "expiration_date": base.expiration_date}, {"$set": changes},
+        )
+        if renewed.matched_count == 0:
+            await reply_privately(ctx, f"{ERROR_EMOJI} This base was already renewed. Nothing changed.")
+            return
+        base.expiration_date = changes["expiration_date"]
+        base.link = changes.get("link", base.link)
 
-        await base.save_changes()
+        embed = ctx.message.embeds[0]
+        expires = ipy.Timestamp.fromtimestamp(base.expiration_date).format(ipy.TimestampStyles.RelativeTime)
+        embed.description = f"Expires {expires}"
+        if new_link:
+            embed.add_field(name="**New Base Link**", value=format_base_link(new_link))
+        else:
+            embed.add_field(name="**Expiry Extended**", value="The base link is unchanged.")
+        await ctx.edit(ctx.message, embeds=[embed],
+                       components=utils.misc_utils.disable_components(*ctx.message.components))
         await self.send_base_renewal_log(base)
-
-        ctx.message.embeds[0].add_field(name="New Base Link", value=format_base_link(new_link))
-        await edit_channel_message(ctx.message, embeds=ctx.message.embeds,
-                               components=utils.misc_utils.disable_components(*ctx.message.components))
-
-        await ctx.send(f"{SUCCESS_EMOJI} You have successfully renewed a base for `{new_district}`.",
-                       ephemeral=True)
 
     async def warm_builder_names(self) -> None:
         names = _builder_names(self.bot)

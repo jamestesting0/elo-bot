@@ -68,6 +68,19 @@ def acknowledge_privately(callback):
     return acknowledged
 
 
+def acknowledge_silently(callback):
+    """Acknowledge a component or modal before its callback waits on locks or the channel edit queue.
+
+    For controls whose result shows on the clicked message: the user sees that message change, not a reply.
+    Answer refusals and failures with `reply_privately`; `ctx.send` would overwrite the clicked message.
+    """
+    @wraps(callback)
+    async def acknowledged(owner, ctx: interactions.InteractionContext, *args, **kwargs):
+        await ctx.defer(edit_origin=True)
+        return await callback(owner, ctx, *args, **kwargs)
+    return acknowledged
+
+
 _CLICKS_IN_FLIGHT: set[tuple[int, int]] = set()
 # Per message and user, the newest message version a click already replaced. Bounded so it cannot grow forever.
 _REPLACED_VERSIONS: OrderedDict[tuple[int, int], datetime] = OrderedDict()

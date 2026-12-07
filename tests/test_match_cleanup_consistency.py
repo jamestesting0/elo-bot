@@ -71,7 +71,7 @@ class TestMatchCleanupConsistency(MatchCleanupStateMixin, unittest.IsolatedAsync
         self.assertIsNotNone(self.persisted)
         self.bot.fetch_user.assert_not_awaited()
         self.player.save_changes.assert_not_awaited()
-        self.assertNotIn(str(SUCCESS_EMOJI), self.confirm.send.await_args.args[0])
+        self.assertNotIn(str(SUCCESS_EMOJI), self.confirm.edit_origin.await_args.kwargs["content"])
 
 
     async def test_challenge_confirmation_preserves_accepted_match(self) -> None:
@@ -85,8 +85,10 @@ class TestMatchCleanupConsistency(MatchCleanupStateMixin, unittest.IsolatedAsync
                 self.collection.delete_one.assert_awaited_once()
                 self.assertIsNotNone(self.persisted)
                 self.bot.fetch_user.assert_not_awaited()
-                self.ctx.edit.assert_awaited_once()
-                self.assertIn("It was not", self.confirm.send.await_args.args[0])
+                # The outcome replaces the prompt and its buttons.
+                outcome = self.confirm.edit_origin.await_args.kwargs
+                self.assertIn("It was not", outcome["content"])
+                self.assertEqual(outcome["components"], [])
 
     async def test_close_after_another_path_removed_the_match_announces_nothing(self) -> None:
         async def removed_meanwhile(_match):
@@ -115,7 +117,7 @@ class TestMatchCleanupConsistency(MatchCleanupStateMixin, unittest.IsolatedAsync
                         await getattr(cog, callback_name).callback.func(cog, self.ctx)
                 self.bot.fetch_user.assert_not_awaited()
                 self.player.save_changes.assert_not_awaited()
-                self.assertIn("It was not", self.confirm.send.await_args.args[0])
+                self.assertIn("It was not", self.confirm.edit_origin.await_args.kwargs["content"])
 
     async def test_ranked_expiry_after_another_path_removed_the_match_sends_nothing(self) -> None:
         self.make_pre_thread()
@@ -170,9 +172,11 @@ class TestMatchCleanupConsistency(MatchCleanupStateMixin, unittest.IsolatedAsync
                 await getattr(cog, f"{callback_name}_button").callback.func(cog, self.ctx)
                 self.assertIn(f"**{verb}** the", self.ctx.send.await_args.args[0])
                 self.ctx.delete.assert_not_awaited()
-                self.assertEqual(self.ctx.edit.await_args.args[0], 123)
-                rows = self.ctx.edit.await_args.kwargs["components"]
-                self.assertTrue(all(component.disabled for row in rows for component in row.components))
+                # The prompt says it expired and loses its buttons; the invitation or match card is not touched.
+                self.assertIs(self.ctx.edit.await_args.args[0], self.ctx.send.return_value)
+                self.assertIn("Confirmation expired", self.ctx.edit.await_args.kwargs["content"])
+                self.assertEqual(self.ctx.edit.await_args.kwargs["components"], [])
+                self.ctx.message.edit.assert_not_awaited()
                 self.assertIsNotNone(self.persisted)
 
     async def test_automatic_challenge_expiry_preserves_accepted_match(self) -> None:
@@ -226,9 +230,8 @@ class TestMatchCleanupConsistency(MatchCleanupStateMixin, unittest.IsolatedAsync
         # Given: the Discord deletion succeeds for a fully released Match.
         async def delete_thread(**_kwargs):
             self.assertIsNotNone(self.persisted)
-            self.confirm.defer.assert_awaited_once_with(ephemeral=True)
-            self.assertTrue(self.confirm.send.await_args.args[0].startswith(str(LOADING_EMOJI)))
-            self.assertTrue(self.confirm.send.await_args.kwargs["ephemeral"])
+            self.confirm.defer.assert_awaited_once_with(edit_origin=True)
+            self.assertTrue(self.confirm.edit_origin.await_args.kwargs["content"].startswith(str(LOADING_EMOJI)))
 
         self.ctx.channel.delete.side_effect = delete_thread
         # When: the registered staff command completes.

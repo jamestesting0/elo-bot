@@ -1,4 +1,3 @@
-import asyncio
 import logging
 import re
 from datetime import datetime
@@ -10,15 +9,12 @@ from pymongo.errors import PyMongoError
 
 import elo_bot.features.hosting.war.result_store as result_store
 from elo_bot.features.hosting.sequential.service import restart_watchers
-from elo_bot.discord.decorators import acknowledge_privately
-from elo_bot.discord.message_edits import edit_channel_message
+from elo_bot.discord.decorators import acknowledge_silently, ignore_repeated_clicks
+from elo_bot.discord.interactions import confirm_prompt, reply_privately
 from elo_bot.config.emojis import (
-    CROSS_EMOJI,
     ERROR_EMOJI,
     IMPORTANT_EMOJI,
-    LOADING_EMOJI,
     SUCCESS_EMOJI,
-    TICK_EMOJI,
 )
 from elo_bot.config.ids import (
     COMMAND_CHANNEL,
@@ -59,7 +55,8 @@ from elo_bot.features.matches.messages import (
 from elo_bot.features.matches.recovery import repair_match_messages
 from elo_bot.features.matches.resources import append_helper_task
 from elo_bot.features.matches.thread_cleanup import (
-    finish_deleted_thread, prepare_deleted_thread_locked, reconcile_deleted_thread, resume_deleted_thread_effects,
+    delete_thread_after_confirmation, finish_deleted_thread, prepare_deleted_thread_locked,
+    reconcile_deleted_thread, resume_deleted_thread_effects,
 )
 from elo_bot.features.matches.timing import awaiting_scheduled_start
 from elo_bot.features.queue.policy import QUEUE_OPERATION_LOCK
@@ -71,7 +68,7 @@ from elo_bot.features.results.operations import (
 
 class MatchLifecycleCommands:
     @ipy.component_callback(re.compile(r"^district_select\|\w+\|\d+$"))
-    @acknowledge_privately
+    @acknowledge_silently
     async def district_select(self, ctx: ipy.ComponentContext):
         _, token, index = ctx.custom_id.split("|")
         match = await Match.find_one(Match.token == token)
@@ -84,37 +81,34 @@ class MatchLifecycleCommands:
             async with CHALLENGE_ACCEPT_LOCK:
                 match = await Match.find_one(Match.token == token)
                 if match is not None and all(participant.confirmed for participant in match.participants):
-                    await ctx.send(f"{ERROR_EMOJI} The challenge is already accepted, so its districts are fixed.",
-                                   ephemeral=True)
+                    await reply_privately(ctx, f"{ERROR_EMOJI} The challenge is already accepted, "
+                                               "so its districts are fixed.")
                     return
                 await self._select_match_district(ctx, match, index)
         else:
             await self._select_match_district(ctx, match, index)
 
     async def _select_match_district(self, ctx: ipy.ComponentContext, match: Match | None, index: str) -> None:
+        """Save one district pick and show it as the select's choice; the caller deferred with `edit_origin`."""
         if ctx.channel and int(ctx.channel.id) == COMMAND_CHANNEL and not str(ctx.author.id) in ctx.message.content:
-            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
-                           ephemeral=True)
-
+            await reply_privately(ctx, f"{ERROR_EMOJI} You cannot interact with another user's components.")
             return
 
         if not match:
-            await edit_channel_message(ctx.message, components=utils.misc_utils.disable_components(*ctx.message.components))
-            await ctx.send(f"{ERROR_EMOJI} It seems that this match is **cancelled**.", ephemeral=True)
-
+            await ctx.edit_origin(content=f"{ERROR_EMOJI} It seems that this match is **cancelled**.",
+                                  components=utils.misc_utils.disable_components(*ctx.message.components))
             return
 
         if not await check_current_match(ctx, match):
             return
         if is_final_match(match):
-            await ctx.send("Final districts are fixed. A manager can resume its thread with `/final round start`.",
-                           ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} Final districts are fixed. "
+                                       "A manager can resume its thread with `/final round start`.")
             return
         if match.thread:
-            await edit_channel_message(ctx.message, components=utils.misc_utils.disable_components(*ctx.message.components))
-            await ctx.send(f"{ERROR_EMOJI} The match is already in process, is too late to select districts now.",
-                           ephemeral=True)
-
+            await ctx.edit_origin(content=f"{ERROR_EMOJI} The match is already in process, is too late to select "
+                                          "districts now.",
+                                  components=utils.misc_utils.disable_components(*ctx.message.components))
             return
 
         district_index = int(index)
@@ -124,17 +118,21 @@ class MatchLifecycleCommands:
         )
         selected_district = ctx.values[0]
         if district_index >= len(district_options) or selected_district not in district_options[district_index]:
-            await ctx.send(f"{ERROR_EMOJI} That district is not available for this match.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} That district is not available for this match.")
             return
 
         participant = next(p for p in match.participants if p.user_id == str(ctx.author.id))
         if participant.queue_districts_locked:
-            await ctx.send(f"{ERROR_EMOJI} Your districts are already locked for this match.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} Your districts are already locked for this match.")
             return
         participant.districts[district_index] = selected_district
         await match.save_changes()
 
-        await ctx.send(f"{SUCCESS_EMOJI} You have selected **{selected_district.lower()}**", ephemeral=True)
+        # Every surface that offers these picks keeps the three district selects in its first three rows.
+        components = ctx.message.components
+        for option in components[district_index].components[0].options:
+            option.default = option.value == selected_district
+        await ctx.edit_origin(components=components)
 
     @ipy.component_callback(re.compile(r"^confirm_occupied_match\|\w+$"))
     async def confirm_occupied_match_button(self, ctx: ipy.ComponentContext):
@@ -144,7 +142,8 @@ class MatchLifecycleCommands:
             await ctx.send(f"{ERROR_EMOJI} It seems that this match is **cancelled**.", ephemeral=True)
             return
         if is_final_match(match):
-            await ctx.send("Final districts are fixed. A manager can resume its thread with `/final round start`.", ephemeral=True)
+            await ctx.send(f"{ERROR_EMOJI} Final districts are fixed. "
+                           "A manager can resume its thread with `/final round start`.", ephemeral=True)
             return
 
         await ctx.send_modal(build_district_confirmation_modal(
@@ -154,7 +153,7 @@ class MatchLifecycleCommands:
         ))
 
     @ipy.modal_callback(re.compile(r"^confirm_occupied_match_modal\|\w+$"))
-    @acknowledge_privately
+    @acknowledge_silently
     async def confirm_occupied_match_modal(self, ctx: ipy.ModalContext, **response):
         async with QUEUE_OPERATION_LOCK:
             await self._confirm_occupied_match_modal(ctx, response)
@@ -163,10 +162,12 @@ class MatchLifecycleCommands:
         _, token = ctx.custom_id.split("|")
         match = await Match.find_one(Match.token == token)
         if not match:
-            await ctx.send(f"{ERROR_EMOJI} It seems that this match is **cancelled**.", ephemeral=True)
+            await ctx.edit(ctx.message, content=f"{ERROR_EMOJI} It seems that this match is **cancelled**.",
+                           components=[])
             return
         if is_final_match(match):
-            await ctx.send("Final districts are fixed. A manager can resume its thread with `/final round start`.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} Final districts are fixed. "
+                                       "A manager can resume its thread with `/final round start`.")
             return
 
         selected_districts = [
@@ -178,106 +179,85 @@ class MatchLifecycleCommands:
             match.capital_peak_available,
         )
         if any(district not in options for district, options in zip(selected_districts, district_options)):
-            await ctx.send(f"{ERROR_EMOJI} One or more districts are not available for this match.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} One or more districts are not available for this match.")
             return
 
         participant = next(p for p in match.participants if p.user_id == str(ctx.author.id))
         opponent = next(p for p in match.participants if p.user_id != str(ctx.author.id))
         participant.districts = selected_districts
-        await self._confirm_match_participant(ctx, match, participant, opponent, token)
+        outcome = await self._confirm_match_participant(ctx, match, participant, opponent, token)
+        if outcome is not None:
+            # The reminder that offered Confirm Match is answered; its button would only repeat the confirmation.
+            await ctx.edit(ctx.message, content=outcome, components=[])
 
     @ipy.component_callback(re.compile(r"^match_confirm\|\w+$"))
-    @acknowledge_privately
+    @ignore_repeated_clicks
+    @acknowledge_silently
     async def match_confirm_button(self, ctx: ipy.ComponentContext):
         async with QUEUE_OPERATION_LOCK:
             await self._match_confirm_button(ctx)
 
     async def _match_confirm_button(self, ctx: ipy.ComponentContext) -> None:
         if ctx.channel and int(ctx.channel.id) == COMMAND_CHANNEL and not str(ctx.author.id) in ctx.message.content:
-            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
-                           ephemeral=True)
-
+            await reply_privately(ctx, f"{ERROR_EMOJI} You cannot interact with another user's components.")
             return
 
         _, token = ctx.custom_id.split("|")
         match = await Match.find_one(Match.token == token)
         if not match:
-            await edit_channel_message(ctx.message, components=utils.misc_utils.disable_components(*ctx.message.components))
-            await ctx.send(f"{ERROR_EMOJI} It seems that this match is **cancelled**.", ephemeral=True)
-
+            await ctx.edit_origin(content=f"{ERROR_EMOJI} It seems that this match is **cancelled**.",
+                                  components=utils.misc_utils.disable_components(*ctx.message.components))
             return
 
         participant = next(p for p in match.participants if p.user_id == str(ctx.author.id))
         opponent = next(p for p in match.participants if p.user_id != str(ctx.author.id))
-        if not participant.districts[0]:
-            await ctx.send(f"{ERROR_EMOJI} Please select a district for the 1st select menu.")
+        for position, district in zip(("1st", "2nd", "3rd"), participant.districts):
+            if not district:
+                await reply_privately(ctx, f"{ERROR_EMOJI} Please select a district for the {position} select menu.")
+                return
 
+        outcome = await self._confirm_match_participant(ctx, match, participant, opponent, token)
+        if outcome is None:
             return
-
-        if not participant.districts[1]:
-            await ctx.send(f"{ERROR_EMOJI} Please select a district for the 2nd select menu.")
-
-            return
-
-        if not participant.districts[2]:
-            await ctx.send(f"{ERROR_EMOJI} Please select a district for the 3rd select menu.")
-
-            return
-
-        await self._confirm_match_participant(ctx, match, participant, opponent, token, update_message=True)
+        embed = ctx.message.embeds[0]
+        embed.title = "**Match Confirmed**"
+        embed.description = SUBMIT_BASES_HINT
+        guild = await member_guild(ctx)
+        member = await guild.fetch_member(opponent.user_id)
+        embed.add_field(name="**Opponent**", value=mention_user(member, opponent.user_id))
+        submit_bases_button = ipy.Button(
+            style=ipy.ButtonStyle.GRAY,
+            label="Submit Bases",
+            emoji="📥",
+            custom_id=f"submit_bases|{token}",
+        )
+        await ctx.edit_origin(content=outcome, embeds=match_message_embeds(ctx.message.embeds),
+                              components=[ipy.ActionRow(submit_bases_button)])
 
     async def _confirm_match_participant(
-            self, ctx, match: Match, participant: Participant, opponent: Participant,
-            token: str, update_message: bool = False):
+            self, ctx, match: Match, participant: Participant, opponent: Participant, token: str,
+    ) -> str | None:
+        """Confirm `participant`, creating the thread once both have; returns the outcome for the caller's message."""
         if participant.confirmed:
-            await ctx.send(f"{ERROR_EMOJI} You have already confirmed this match.", ephemeral=True)
-            return
+            await reply_privately(ctx, f"{ERROR_EMOJI} You have already confirmed this match.")
+            return None
 
-        # confirm this participant and persist
         participant.confirmed = True
         if match.confirmation_tracking:
             participant.confirmed_at = datetime.now().timestamp()
             participant.confirmation_method = "manual"
         await match.save_changes()
 
-        if update_message:
-            submit_bases_button = ipy.Button(
-                style=ipy.ButtonStyle.GRAY,
-                label="Submit Bases",
-                emoji="📥",
-                custom_id=f"submit_bases|{token}",
-            )
-
-            ctx.message.embeds[0].title = "**Match Confirmed**"
-            ctx.message.embeds[0].description = SUBMIT_BASES_HINT
-            guild = await member_guild(ctx)
-            member = await guild.fetch_member(opponent.user_id)
-            ctx.message.embeds[0].add_field(name="**Opponent**", value=mention_user(member, opponent.user_id))
-            await edit_channel_message(
-                ctx.message,
-                content="", components=submit_bases_button, embeds=match_message_embeds(ctx.message.embeds),
-            )
-
-        # if opponent not confirmed yet → wait
         if not all(p.confirmed for p in match.participants):
-            await ctx.send(f"{SUCCESS_EMOJI} The match is **confirmed**, now waiting for your opponent to confirm!")
-            return
+            return f"{SUCCESS_EMOJI} The match is **confirmed**, now waiting for your opponent to confirm!"
 
-        # both confirmed → create thread
         try:
             thread_id = await confirm_match(self.bot, token)
         except Exception:  # noqa: BROAD_EXCEPT_OK - the confirmation is committed and the sweep retries publication
             logging.exception("Match %s confirmed but its thread publication is incomplete", token)
-            await ctx.send(
-                f"{IMPORTANT_EMOJI} The match is confirmed. Its thread publication is incomplete and will be retried.",
-                ephemeral=True,
-            )
-            return
-        await ctx.send(
-            f"{SUCCESS_EMOJI} The match is **confirmed**, please determine the match "
-            f"timing with your opponent in <#{thread_id}>",
-            ephemeral=True,
-        )
+            return f"{IMPORTANT_EMOJI} The match is confirmed. Its thread publication is incomplete and will be retried."
+        return (f"{SUCCESS_EMOJI} The match is **confirmed**, please determine the match "
+                f"timing with your opponent in <#{thread_id}>")
 
     @ipy.component_callback(re.compile(r"^delete_thread\|\w+$"))
     async def delete_thread_button(self, ctx: ipy.ComponentContext):
@@ -289,91 +269,21 @@ class MatchLifecycleCommands:
 
             return
 
-        cancel_button = ipy.Button(
-            style=ipy.ButtonStyle.DANGER,
-            label="Cancel",
-            custom_id="cancel",
-            emoji=CROSS_EMOJI
-        )
-        confirm_button = ipy.Button(
-            style=ipy.ButtonStyle.SUCCESS,
-            label="Confirm",
-            custom_id="confirm",
-            emoji=TICK_EMOJI
-        )
-
-        button_actionrow = ipy.ActionRow(cancel_button, confirm_button)
-
-        msg = await ctx.send("Are you sure that you would like to **delete** the thread? If the match is not "
-                             "finished, deleting it will invalidate the match.\n\n"
-                             "*Note: you cannot undo this action.*",
-                             components=button_actionrow, ephemeral=True)
-
-        try:
-            res: ipy.ComponentContext = (
-                await self.bot.wait_for_component(components=button_actionrow, messages=int(msg.id), timeout=180)).ctx
-        except asyncio.TimeoutError:
-            await ctx.delete(msg)
-
-            return
-
-        if res.custom_id == "confirm":
-            match = await Match.find_one(Match.thread == str(ctx.channel.id))
-            lock_key = match.token if match else f"thread:{ctx.channel.id}"
-            lock = result_store.RESULT_FINALIZATION_LOCKS.setdefault(lock_key, anyio.Lock())
-            async with lock:
-                match = await Match.find_one(Match.thread == str(ctx.channel.id))
-                if match and has_pending_match_operation(match):
-                    await ctx.send(
-                        f"{ERROR_EMOJI} A result or auto-win submission is unfinished. "
-                        "Complete it before deleting this thread.", ephemeral=True,
-                    )
-                    return
-                if match and has_reserved_match_slots(match):
-                    await ctx.send(
-                        f"{ERROR_EMOJI} This match still has reserved bases. "
-                        "Finish the match or use Undo before deleting this thread.", ephemeral=True,
-                    )
-                    return
-                await res.edit_origin(components=ipy.utils.misc_utils.disable_components(button_actionrow))
-
-                await ctx.send(f"{LOADING_EMOJI} The thread will be deleted in 5 seconds.", ephemeral=True)
-                await asyncio.sleep(5)
-
-                async with BASE_STORE_RESERVATION_LOCK:
-                    match = await Match.find_one(Match.thread == str(ctx.channel.id))
-                    if match and (has_pending_match_operation(match) or has_reserved_match_slots(match)):
-                        await ctx.send(
-                            f"{ERROR_EMOJI} This match now has reserved bases or an unfinished submission. "
-                            "Finish the match, or use Undo for its reservation, before deleting this thread.",
-                            ephemeral=True,
-                        )
-                        return
-                    await ctx.channel.delete(reason=f"Deleted by: {ctx.author} ({ctx.author.id})")
-                    effects = await prepare_deleted_thread_locked(self.bot, str(match.thread)) if match else None
-                await finish_deleted_thread(effects)
-
-        if res.custom_id == "cancel":
-            await res.edit_origin(components=ipy.utils.misc_utils.disable_components(button_actionrow))
-
-            await ctx.send(f"{SUCCESS_EMOJI} The action has been cancelled.", ephemeral=True)
+        await delete_thread_after_confirmation(self.bot, ctx)
 
     @ipy.component_callback(re.compile(r"^reveal_opponent\|\w+$"))
+    @ignore_repeated_clicks
+    @acknowledge_silently
     async def reveal_opponent_button(self, ctx: ipy.ComponentContext):
-        await ctx.defer(ephemeral=True)
-
         if ctx.channel and int(ctx.channel.id) == COMMAND_CHANNEL and not ctx.message.contains_mention(ctx.author):
-            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
-                           ephemeral=True)
-
+            await reply_privately(ctx, f"{ERROR_EMOJI} You cannot interact with another user's components.")
             return
 
         _, token = ctx.custom_id.split("|", 1)
         match = await Match.find_one(Match.token == token)
         if not match:
-            await edit_channel_message(ctx.message, components=utils.misc_utils.disable_components(*ctx.message.components))
-            await ctx.send(f"{ERROR_EMOJI} It seems that this match has been cancelled.", ephemeral=True)
-
+            await ctx.edit_origin(content=f"{ERROR_EMOJI} It seems that this match has been cancelled.",
+                                  components=utils.misc_utils.disable_components(*ctx.message.components))
             return
 
         opponent = next(p for p in match.participants if p.user_id != str(ctx.author.id))
@@ -388,10 +298,10 @@ class MatchLifecycleCommands:
         guild = await member_guild(ctx)
         member = await guild.fetch_member(opponent.user_id)
         ctx.message.embeds[0].add_field(name="**Opponent**", value=mention_user(member, opponent.user_id))
-        await edit_channel_message(ctx.message, components=submit_bases_button, embeds=match_message_embeds(ctx.message.embeds))
-
-        await ctx.send(f"{SUCCESS_EMOJI} Your opponent is now revealed, and you cannot cancel the match anymore.",
-                       ephemeral=True)
+        await ctx.edit_origin(
+            content=f"{SUCCESS_EMOJI} Your opponent is now revealed, and you cannot cancel the match anymore.",
+            embeds=match_message_embeds(ctx.message.embeds), components=[ipy.ActionRow(submit_bases_button)],
+        )
 
     @ipy.component_callback(re.compile(r"^match_cancel\|\w+$"))
     async def match_cancel_button(self, ctx: ipy.ComponentContext):
@@ -417,125 +327,103 @@ class MatchLifecycleCommands:
         if last_cancel_ts:
             last_cancel = datetime.fromtimestamp(last_cancel_ts)
             if (datetime.now() - last_cancel).days <= 7:
-                await ctx.send(f"{ERROR_EMOJI} You can only cancel a match once every week.", ephemeral=True)
+                await reply_privately(ctx, f"{ERROR_EMOJI} You can only cancel a match once every week.")
                 return
 
         # match must exist and not have started
         if not match:
             await ctx.message.edit(components=utils.misc_utils.disable_components(*ctx.message.components), context=ctx)
-            await ctx.send(f"{ERROR_EMOJI} It seems that this match is invalidated.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} It seems that this match is invalidated.")
             return
 
         if not await check_current_match(ctx, match):
             return
         if is_final_match(match):
-            await ctx.send(f"{ERROR_EMOJI} Ask a manager to cancel the Final with `/final cancel`.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} Ask a manager to cancel the Final with `/final cancel`.")
             return
         if match.thread:
-            await ctx.send(f"{ERROR_EMOJI} The match has already started.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} The match has already started.")
             return
 
-        # confirm/cancel UI
-        cancel_btn = ipy.Button(style=ipy.ButtonStyle.DANGER, label="Cancel", custom_id="cancel", emoji=CROSS_EMOJI)
-        confirm_btn = ipy.Button(style=ipy.ButtonStyle.SUCCESS, label="Confirm", custom_id="confirm", emoji=TICK_EMOJI)
-        row = ipy.ActionRow(cancel_btn, confirm_btn)
-
-        msg = await ctx.send(
-            "Are you sure that you would like to **cancel** the match? "
-            "You may only perform this action once in a week.\n\n"
-            "*Note: you cannot undo this action.*",
-            components=row, ephemeral=True
+        used = await confirm_prompt(
+            ctx, "Are you sure that you would like to **cancel** the match? "
+                 "You may only perform this action once in a week.\n\n*Note: you cannot undo this action.*",
         )
+        if used is None:
+            # Only the prompt expires; the match card keeps its controls.
+            return
+        async with QUEUE_OPERATION_LOCK:
+            current_match = await Match.find_one(Match.token == token)
+            deleted = False
+            if current_match is not None and current_match.id == match.id:
+                await remove_matched_queue_attempts(match)
+                deleted = await delete_unreserved_match(match, pre_thread=True, missing_ok=False)
+        if not deleted:
+            await used.edit_origin(
+                content=f"{ERROR_EMOJI} The match changed while cancellation was being confirmed. It was not cancelled.",
+                components=[],
+            )
+            return
+
+        # figure out players (assumes exactly two participants)
+        p1_id = match.participants[0].user_id if match.participants else None
+        p2_id = match.participants[1].user_id if len(match.participants) > 1 else None
+
+        forfeited_id = author_id
+        innocent_id = p2_id if p1_id == forfeited_id else p1_id
 
         try:
-            res: ipy.ComponentContext = (
-                await self.bot.wait_for_component(components=row, messages=int(msg.id), timeout=180)
-            ).ctx
-        except asyncio.TimeoutError:
-            # Only the prompt expires; the match card keeps its controls.
-            await ctx.edit(msg.id, components=utils.misc_utils.disable_components(row))
+            if innocent_id:
+                innocent_player = await Player.find_one(Player.user_id == innocent_id)
+                if innocent_player:
+                    innocent_player.priority = True
+                    await innocent_player.save_changes()
+
+            if author_player:
+                author_player.last_cancel = datetime.now().timestamp()
+                await author_player.save_changes()
+        except PyMongoError:
+            logging.exception("Cancelled match %s has incomplete player bookkeeping", token)
+            await used.edit_origin(
+                content=f"{ERROR_EMOJI} The match was removed, but saving cancellation cooldown or opponent priority "
+                        "failed. Please contact staff.",
+                components=[],
+            )
             return
 
-        if res.custom_id == "confirm":
-            await res.defer(ephemeral=True)
-            async with QUEUE_OPERATION_LOCK:
-                current_match = await Match.find_one(Match.token == token)
-                deleted = False
-                if current_match is not None and current_match.id == match.id:
-                    await remove_matched_queue_attempts(match)
-                    deleted = await delete_unreserved_match(match, pre_thread=True, missing_ok=False)
-            if not deleted:
-                await ctx.edit(msg.id, components=utils.misc_utils.disable_components(row))
-                await res.send(
-                    f"{ERROR_EMOJI} The match changed while cancellation was being confirmed. It was not cancelled.",
-                    ephemeral=True,
-                )
-                return
+        # DM notifications (best-effort)
+        forfeited_user = await self.bot.fetch_user(forfeited_id)
+        innocent_user = await self.bot.fetch_user(innocent_id)
 
-            # figure out players (assumes exactly two participants)
-            p1_id = match.participants[0].user_id if match.participants else None
-            p2_id = match.participants[1].user_id if len(match.participants) > 1 else None
-
-            forfeited_id = author_id
-            innocent_id = p2_id if p1_id == forfeited_id else p1_id
-
+        if innocent_user:
             try:
-                if innocent_id:
-                    innocent_player = await Player.find_one(Player.user_id == innocent_id)
-                    if innocent_player:
-                        innocent_player.priority = True
-                        await innocent_player.save_changes()
-
-                if author_player:
-                    author_player.last_cancel = datetime.now().timestamp()
-                    await author_player.save_changes()
-            except PyMongoError:
-                logging.exception("Cancelled match %s has incomplete player bookkeeping", token)
-                await res.send(
-                    f"{ERROR_EMOJI} The match was removed, but saving cancellation cooldown or opponent priority failed. "
-                    "Please contact staff.", ephemeral=True,
+                await innocent_user.send(
+                    f"{IMPORTANT_EMOJI} Unfortunately, "
+                    f"{forfeited_user.mention if forfeited_user else 'the opponent'} "
+                    f"has decided to **cancel** the match against you. Please find a new match. "
+                    f"If this happens repeatedly, please report it to staff!"
                 )
-                return
+            except ipy.errors.Forbidden:
+                pass
 
-            # DM notifications (best-effort)
-            forfeited_user = await self.bot.fetch_user(forfeited_id)
-            innocent_user = await self.bot.fetch_user(innocent_id)
+        if forfeited_user:
+            try:
+                await forfeited_user.send(
+                    f"{IMPORTANT_EMOJI} The match is **cancelled**. "
+                    f"Next time please make sure your schedule is free when finding a match!"
+                )
+            except ipy.errors.Forbidden:
+                pass
 
-            if innocent_user:
-                try:
-                    await innocent_user.send(
-                        f"{IMPORTANT_EMOJI} Unfortunately, "
-                        f"{forfeited_user.mention if forfeited_user else 'the opponent'} "
-                        f"has decided to **cancel** the match against you. Please find a new match. "
-                        f"If this happens repeatedly, please report it to staff!"
-                    )
-                except ipy.errors.Forbidden:
-                    pass
-
-            if forfeited_user:
-                try:
-                    await forfeited_user.send(
-                        f"{IMPORTANT_EMOJI} The match is **cancelled**. "
-                        f"Next time please make sure your schedule is free when finding a match!"
-                    )
-                except ipy.errors.Forbidden:
-                    pass
-
-            # disable buttons in both places
-            for actionrow in ctx.message.components:
-                for component in actionrow.components:
-                    component.disabled = True
-            await ctx.message.edit(components=ctx.message.components, context=ctx)
-            await ctx.edit(msg.id, components=utils.misc_utils.disable_components(row))
-
-            await res.send(
-                f"{SUCCESS_EMOJI} Match successfully cancelled. "
-                f"You may only cancel once per week—please ensure your schedule is clear next time."
-            )
-
-        if res.custom_id == "cancel":
-            await ctx.edit(msg.id, components=utils.misc_utils.disable_components(row))
-            await res.send(f"{SUCCESS_EMOJI} The action has been cancelled.", ephemeral=True)
+        for actionrow in ctx.message.components:
+            for component in actionrow.components:
+                component.disabled = True
+        await ctx.message.edit(components=ctx.message.components, context=ctx)
+        await used.edit_origin(
+            content=f"{SUCCESS_EMOJI} Match successfully cancelled. "
+                    "You may only cancel once per week—please ensure your schedule is clear next time.",
+            components=[],
+        )
 
     @base.subcommand(sub_cmd_name="list", sub_cmd_description="List the upcoming matches")
     @ipy.slash_option(

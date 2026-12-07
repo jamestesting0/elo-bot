@@ -6,6 +6,7 @@ from interactions import OptionType, SlashContext, slash_option
 from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.config.presentation import FOOTER_TEXT
 from elo_bot.discord.embeds import footer_image
+from elo_bot.discord.interactions import reply_privately
 from elo_bot.core.finals import FinalError
 from elo_bot.db.final_models import FinalMatchResult
 from elo_bot.db.token_models import TokenWallet
@@ -72,12 +73,13 @@ class History:
     @final_action
     async def final_history_page(self, ctx: ipy.ComponentContext):
         _, owner, season, user, page = ctx.custom_id.split("|")
+        if owner != str(ctx.author.id):
+            raise FinalError("You cannot interact with another user's components.")
+        await ctx.defer(edit_origin=True)
         try:
-            if owner != str(ctx.author.id):
-                raise FinalError("You cannot interact with another user's components.")
             await self._history_view(ctx, int(season), user, int(page), edit=True)
         except (FinalError, InvalidPageError) as error:
-            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} {error}")
 
     @ipy.component_callback(re.compile(r"^finalhistjump\|.+$"))
     @final_action
@@ -91,9 +93,11 @@ class History:
     @final_action
     async def final_history_jump_modal(self, ctx: ipy.ModalContext, page: str):
         _, owner, season, user = ctx.custom_id.split("|")
+        if owner != str(ctx.author.id):
+            raise FinalError("You cannot interact with another user's components.")
+        has_origin = ctx.message is not None
+        await ctx.defer(edit_origin=has_origin)
         try:
-            if owner != str(ctx.author.id):
-                raise FinalError("You cannot interact with another user's components.")
-            await self._history_view(ctx, int(season), user, page, edit=ctx.message is not None)
+            await self._history_view(ctx, int(season), user, page, edit=has_origin)
         except (FinalError, InvalidPageError) as error:
-            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} {error}")

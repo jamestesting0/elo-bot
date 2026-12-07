@@ -59,7 +59,7 @@ class TestLeaderboardReloadRecovery(unittest.IsolatedAsyncioTestCase):
             edit.assert_awaited_once()
             self.assertIn("Cached results", embed.description)
             self.assertNotIn("Last refreshed", embed.description)
-            self.assertIn("showing cached results", ctx.send.await_args.args[0])
+            ctx.send.assert_not_awaited()  # the embed's "Cached results" line is the only notice
 
             finish_retry.set()
             await asyncio.wait_for(cog._ranking_task, timeout=2)

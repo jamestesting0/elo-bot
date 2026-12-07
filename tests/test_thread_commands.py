@@ -12,6 +12,7 @@ from elo_bot.features.matches.lifecycle import confirm_match
 from elo_bot.extensions.thread import ThreadCommands
 from elo_bot.config.ids import FINAL_CHANNEL, LVL1_ROLES, MATCH_CHANNEL, STAFF_ROLE
 from elo_bot.db import BaseStore, Participant
+from tests._contexts import PROMPT_CANCEL, PROMPT_CONFIRM, prompt_context
 from tests._patch_sites import patch_sites
 from tests._thread_cleanup_fakes import stub_thread_cleanup_journal
 import elo_bot.features.matches.lifecycle as lifecycle_module
@@ -155,7 +156,8 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
                 ctx.send = AsyncMock(return_value=MagicMock(id=123))
                 ctx.author.roles = [MagicMock(id=role)]
                 ctx.channel.name = channel_name
-                response = MagicMock(custom_id="cancel")
+                prompt_context(ctx, self.bot)
+                response = MagicMock(custom_id=PROMPT_CANCEL)
                 response.edit_origin = AsyncMock()
                 self.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=response))
 
@@ -187,7 +189,8 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
         ctx.send = AsyncMock(return_value=MagicMock(id=123))
         ctx.channel.name = "Project Thread"
         ctx.channel.parent_channel.id = 999
-        response = MagicMock(custom_id="cancel")
+        prompt_context(ctx, self.bot)
+        response = MagicMock(custom_id=PROMPT_CANCEL)
         response.edit_origin = AsyncMock()
         self.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=response))
 
@@ -205,7 +208,8 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
             ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock(return_value=MagicMock(id=1)))
             ctx.channel.name = "🟢 Player A vs. Player B"
             ctx.channel.parent_channel.id = MATCH_CHANNEL
-            response = MagicMock(custom_id="cancel", edit_origin=AsyncMock())
+            prompt_context(ctx, self.bot)
+            response = MagicMock(custom_id=PROMPT_CANCEL, edit_origin=AsyncMock())
             self.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=response))
             await self.cog.thread_delete.callback.func(self.cog, ctx)
         self.bot.wait_for_component.assert_awaited_once()
@@ -222,7 +226,8 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
                 ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock(return_value=MagicMock(id=1)))
                 ctx.channel.name = "🟡 QF1 · A vs. B"
                 ctx.channel.parent_channel.id = FINAL_CHANNEL
-                response = MagicMock(custom_id="cancel", edit_origin=AsyncMock())
+                prompt_context(ctx, self.bot)
+                response = MagicMock(custom_id=PROMPT_CANCEL, edit_origin=AsyncMock())
                 self.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=response))
                 await self.cog.thread_delete.callback.func(self.cog, ctx)
                 self.assertEqual(self.bot.wait_for_component.await_count, int(offered))
@@ -243,8 +248,9 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
 
         prompt = MagicMock(id=123)
         ctx.send.return_value = prompt
+        prompt_context(ctx, self.bot)
         res = MagicMock(spec=ipy.ComponentContext)
-        res.custom_id = "confirm"
+        res.custom_id = PROMPT_CONFIRM
         res.channel.id = 987
         self.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=res))
 
@@ -257,13 +263,14 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
         collection.delete_one = AsyncMock(return_value=MagicMock(deleted_count=1))
         mock_match.find_one = AsyncMock(return_value=match)
 
-        with patch("elo_bot.extensions.thread.asyncio.sleep", new=AsyncMock()):
+        with patch("elo_bot.features.matches.thread_cleanup.asyncio.sleep", new=AsyncMock()):
             await self.cog.thread_delete.callback.func(self.cog, ctx)
 
         mock_clear_base_stores.assert_not_awaited()
-        ctx.edit.assert_awaited_once()
-        self.assertIs(ctx.edit.await_args.args[0], prompt)
-        res.defer.assert_awaited_once_with(ephemeral=True)
+        # The countdown replaces the prompt and its buttons.
+        res.defer.assert_awaited_once_with(edit_origin=True)
+        self.assertEqual(res.edit_origin.await_args.kwargs["components"], [])
+        ctx.edit.assert_not_awaited()
         mock_free_match_clans.assert_awaited_once_with("#CLAN", expected_thread="987")
         match.delete.assert_not_awaited()
         collection.delete_one.assert_awaited_once()

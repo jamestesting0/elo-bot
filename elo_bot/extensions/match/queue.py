@@ -9,6 +9,7 @@ from pymongo.errors import PyMongoError
 
 from elo_bot.config.emojis import (
     ERROR_EMOJI,
+    IMPORTANT_EMOJI,
     SUCCESS_EMOJI,
 )
 from elo_bot.config.ids import (
@@ -18,6 +19,7 @@ from elo_bot.config.presentation import (
     FOOTER_TEXT,
 )
 from elo_bot.discord.embeds import embed_color, footer_image
+from elo_bot.discord.interactions import reply_privately
 from elo_bot.db import Player, Queue, ServerState
 from elo_bot.db.player_models import QueueDistrictSelection
 from elo_bot.extensions.match.groups import base
@@ -178,13 +180,13 @@ class QueueCommands:
 
     @ipy.component_callback(re.compile(r"^queued_(?:district|confirm|cancel)\|\d+\|\w+(?:\|[0-2])?$"))
     async def queued_district_action(self, ctx: ipy.ComponentContext) -> None:
-        await ctx.defer(ephemeral=True)
+        await ctx.defer(edit_origin=True)
         action, user_id, attempt_id, *indexes = ctx.custom_id.split("|")
         if user_id != str(ctx.author.id):
-            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} You cannot interact with another user's components.")
             return
         if action == "queued_district" and (not indexes or len(ctx.values) != 1):
-            await ctx.send(f"{ERROR_EMOJI} That district is not available for this queue entry.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} That district is not available for this queue entry.")
             return
         cancel_token = None
         saved_state = "Any saved queue or match changes remain saved."
@@ -194,32 +196,32 @@ class QueueCommands:
                 if match is not None:
                     participant = next(p for p in match.participants if p.user_id == user_id)
                     if match.thread:
-                        await ctx.message.edit(components=[], context=ctx)
-                        await ctx.send(f"{ERROR_EMOJI} The match has already started.", ephemeral=True)
+                        await ctx.edit_origin(content=f"{ERROR_EMOJI} The match has already started.", components=[])
+                        return
+                    if action != "queued_cancel" and participant.confirmed:
+                        await ctx.edit_origin(content=f"{ERROR_EMOJI} You have already confirmed this match.",
+                                              components=[])
                         return
                     match action:
                         case "queued_cancel":
                             cancel_token = match.token
                         case "queued_district":
-                            if participant.confirmed:
-                                await ctx.message.edit(components=[], context=ctx)
-                                await ctx.send(f"{ERROR_EMOJI} You have already confirmed this match.", ephemeral=True)
-                                return
                             await self._select_match_district(ctx, match, indexes[0])
                         case "queued_confirm":
                             if not all(participant.districts):
-                                await ctx.send(f"{ERROR_EMOJI} Please select all three districts.", ephemeral=True)
+                                await reply_privately(ctx, f"{ERROR_EMOJI} Please select all three districts.")
                                 return
                             participant.queue_districts_locked = True
                             opponent = next(p for p in match.participants if p.user_id != user_id)
-                            await self._confirm_match_participant(ctx, match, participant, opponent, match.token)
+                            outcome = await self._confirm_match_participant(
+                                ctx, match, participant, opponent, match.token)
                             saved_state = "Your match confirmation is saved."
-                            await ctx.message.edit(components=[], context=ctx)
+                            await ctx.edit_origin(content=outcome, components=[])
                 else:
                     queue = await find_attempt_queue(user_id, attempt_id, QUEUE_TIERS)
                     if queue is None:
-                        await ctx.message.edit(components=[], context=ctx)
-                        await ctx.send(f"{ERROR_EMOJI} This queue entry is no longer active.", ephemeral=True)
+                        await ctx.edit_origin(content=f"{ERROR_EMOJI} This queue entry is no longer active.",
+                                              components=[])
                         return
                     selection = queue.district_selections[user_id]
                     player = next(player for player in queue.players if str(player.user_id) == user_id)
@@ -232,46 +234,43 @@ class QueueCommands:
                                     remove_player_from_queue(current, user_id)
                                     await current.save_changes()
                             saved_state = "You have been removed from the match-making queue."
-                            await ctx.message.edit(components=[], context=ctx)
-                            await ctx.send(f"{SUCCESS_EMOJI} You have been removed from the match-making queue.",
-                                           ephemeral=True)
+                            await ctx.edit_origin(
+                                content=f"{SUCCESS_EMOJI} You have been removed from the match-making queue.",
+                                components=[],
+                            )
                         case "queued_district" | "queued_confirm":
                             if action == "queued_district":
                                 index = int(indexes[0])
                                 if len(ctx.values) != 1 or ctx.values[0] not in options[index]:
-                                    await ctx.send(f"{ERROR_EMOJI} That district is not available for this queue entry.",
-                                                   ephemeral=True)
+                                    await reply_privately(
+                                        ctx, f"{ERROR_EMOJI} That district is not available for this queue entry.")
                                     return
                                 selection.districts[index] = ctx.values[0]
                                 selection.confirmed = False
                                 await queue.save_changes()
                                 saved_state = "Your updated district choices are saved and need confirmation."
-                                await ctx.send(f"{SUCCESS_EMOJI} You have selected **{ctx.values[0].lower()}**. "
-                                               "Press Confirm again.",
-                                               ephemeral=True)
+                                status = f"{IMPORTANT_EMOJI} Unsaved changes. Press **Confirm** to save them."
                             else:
                                 if any(district not in group for district, group in zip(selection.districts, options)):
-                                    await ctx.send(f"{ERROR_EMOJI} Please select all three available districts.",
-                                                   ephemeral=True)
+                                    await reply_privately(
+                                        ctx, f"{ERROR_EMOJI} Please select all three available districts.")
                                     return
                                 selection.confirmed = True
                                 await queue.save_changes()
                                 saved_state = "Your districts are saved."
-                                await ctx.message.edit(
-                                    components=queue_district_components(user_id, selection, options), context=ctx,
-                                )
-                                await ctx.send(f"{SUCCESS_EMOJI} Districts saved. "
-                                               "You can change them until an opponent is found.",
-                                               ephemeral=True)
+                                status = (f"{SUCCESS_EMOJI} Districts saved. "
+                                          "You can change them until an opponent is found.")
+                            await ctx.edit_origin(
+                                content=status, components=queue_district_components(user_id, selection, options),
+                            )
         except PyMongoError:
             logging.exception("Queue district action failed for user %s, attempt %s", user_id, attempt_id)
-            await ctx.send(f"{ERROR_EMOJI} The action could not be saved. Check your queue or match before retrying.",
-                           ephemeral=True)
+            await reply_privately(
+                ctx, f"{ERROR_EMOJI} The action could not be saved. Check your queue or match before retrying.")
             return
         except ipy.errors.HTTPException:
             logging.exception("Queue district publication failed for user %s, attempt %s", user_id, attempt_id)
-            await ctx.send(f"{ERROR_EMOJI} {saved_state} The display could not be updated.",
-                           ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} {saved_state} The display could not be updated.")
             return
         if cancel_token is not None:
             await self._cancel_match(ctx, cancel_token)

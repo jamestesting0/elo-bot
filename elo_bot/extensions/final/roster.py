@@ -138,7 +138,9 @@ class Roster:
         try:
             invitation = await FinalInvitation.get(invitation_id)
             if invitation is None:
-                raise FinalError("This invitation no longer exists.")
+                # Nothing can answer this DM any more; other refusals can be fixed, so they keep the buttons.
+                await ctx.edit_origin(content=f"{ERROR_EMOJI} This invitation no longer exists.", components=[])
+                return
             member = await self._invitee(invitation)
             answer = (await accept_invitation(invitation_id, member) if action == "accept"
                       else await decline_invitation(invitation_id))
@@ -183,7 +185,7 @@ class Roster:
 
         await ctx.defer(edit_origin=True)
         if not await save_pick(final, index, int(time.time()), opponent):
-            await ctx.send(f"{ERROR_EMOJI} This pick is closed.", ephemeral=True)
+            await ctx.edit_origin(content=f"{ERROR_EMOJI} This pick is closed.", components=[])
             return
         try:
             await ctx.edit_origin(embed=pick_receipt(final, opponent, timed_out=False), components=[])

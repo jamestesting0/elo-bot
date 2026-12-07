@@ -26,6 +26,7 @@ from elo_bot.config.ids import (
 from elo_bot.db import BaseLayout, PendingBaseSubmission
 from elo_bot.db.base_submission_models import SubmissionAcceptance, SubmissionDelivery, SubmissionRejection
 from elo_bot.discord.checks import has_any, has_any_id
+from elo_bot.discord.interactions import reply_privately
 from elo_bot.discord.members import member_guild
 from elo_bot.discord.mentions import mention_user
 from elo_bot.features.base_submission.delivery import deliver_submission_resolution, pending_delivery_filter
@@ -281,7 +282,8 @@ class BaseSubmissionCommands:
     async def _resolve_submission(
         self, ctx: ipy.ModalContext | ipy.ComponentContext, decision: ResolutionDecision,
     ) -> None:
-        await ctx.defer(ephemeral=True)
+        # The modal was opened from the review message, which shows the decision; replies are only for problems.
+        await ctx.defer(edit_origin=True)
         message_id = str(ctx.message.id)
         lock_key = int(message_id)
         lock = self._review_locks.setdefault(lock_key, anyio.Lock())
@@ -289,7 +291,7 @@ class BaseSubmissionCommands:
             async with lock:
                 submission = await PendingBaseSubmission.get(message_id)
                 if submission is None:
-                    await ctx.send(f"{ERROR_EMOJI} This submission is no longer pending.", ephemeral=True)
+                    await reply_privately(ctx, f"{ERROR_EMOJI} This submission is no longer pending.")
                     return
 
                 newly_resolved = False
@@ -320,16 +322,15 @@ class BaseSubmissionCommands:
                     if not newly_resolved:
                         submission = await PendingBaseSubmission.get(message_id)
                         if submission is None:
-                            await ctx.send(f"{ERROR_EMOJI} This submission is no longer pending.", ephemeral=True)
+                            await reply_privately(ctx, f"{ERROR_EMOJI} This submission is no longer pending.")
                             return
 
                 match submission.resolution:
                     case SubmissionAcceptance(phase="accepting") as resolution:
                         match decision:
                             case RejectDecision():
-                                await ctx.send(
-                                    f"{ERROR_EMOJI} Acceptance is already in progress. Retry Accept to finish it.",
-                                    ephemeral=True,
+                                await reply_privately(
+                                    ctx, f"{ERROR_EMOJI} Acceptance is already in progress. Retry Accept to finish it.",
                                 )
                                 return
                             case AcceptDecision():
@@ -365,7 +366,7 @@ class BaseSubmissionCommands:
                         if not newly_resolved:
                             submission = await PendingBaseSubmission.get(message_id)
                             if submission is None:
-                                await ctx.send(f"{ERROR_EMOJI} This submission is no longer pending.", ephemeral=True)
+                                await reply_privately(ctx, f"{ERROR_EMOJI} This submission is no longer pending.")
                                 return
                     case SubmissionAcceptance(phase="accepted") | SubmissionRejection() | None:
                         pass
@@ -374,9 +375,8 @@ class BaseSubmissionCommands:
 
                 await self._show_submission_resolution(ctx, submission, newly_resolved=newly_resolved)
         except PyMongoError:
-            await ctx.send(
-                f"{ERROR_EMOJI} I could not confirm the saved review decision. Retry the same decision to finish it.",
-                ephemeral=True,
+            await reply_privately(
+                ctx, f"{ERROR_EMOJI} I could not confirm the saved review decision. Retry the same decision to finish it.",
             )
         finally:
             lock_state = lock.statistics()
@@ -395,7 +395,7 @@ class BaseSubmissionCommands:
                 decision = RejectDecision(resolution.reason)
                 status = "rejected"
             case SubmissionAcceptance(phase="accepting") | None:
-                await ctx.send(f"{ERROR_EMOJI} This review is incomplete. Retry the same decision.", ephemeral=True)
+                await reply_privately(ctx, f"{ERROR_EMOJI} This review is incomplete. Retry the same decision.")
                 return
             case unreachable:
                 assert_never(unreachable)
@@ -409,24 +409,14 @@ class BaseSubmissionCommands:
                 name for name, done in (("the review message", published), ("the submitter notice", notified))
                 if not done
             )
-            await ctx.send(f"{LOADING_EMOJI} The decision was saved as {status}. Updating {pending} "
-                           "is pending and will retry automatically.", ephemeral=True)
+            await reply_privately(ctx, f"{LOADING_EMOJI} The decision was saved as {status}. Updating {pending} "
+                                       "is pending and will retry automatically.")
             return
-        fingerprint_status = ""
-        if status == "accepted":
-            try:
-                base = await BaseLayout.get(resolution.base_id)
-                if base and isinstance(base.fingerprint_extraction, ExtractionState):
-                    fingerprint_status = f" Fingerprint extraction: {base.fingerprint_extraction.status}."
-            except PyMongoError:
-                fingerprint_status = " Fingerprint status is temporarily unavailable."
-                logging.warning("Fingerprint status unavailable for accepted review %s", submission.id)
         if newly_resolved:
             if not isinstance(submission.resolution_delivery, SubmissionDelivery):
                 await self._notify_submitter(submission.submitter_id, build_resolution_embed(submission, decision))
-            await ctx.send(f"{SUCCESS_EMOJI} This base submission was {status}.{fingerprint_status}", ephemeral=True)
         else:
-            await ctx.send(f"{ERROR_EMOJI} This base submission was already {status}.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} This base submission was already {status}.")
 
     async def _recover_submission_deliveries(self) -> None:
         query = pending_delivery_filter(time())

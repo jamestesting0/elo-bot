@@ -4,6 +4,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
 
+from elo_bot.config.emojis import ERROR_EMOJI
+
 import elo_bot.extensions.auditlog as auditlog_module
 from elo_bot.extensions.auditlog import AuditlogCommands, _load_auditlog_page
 
@@ -187,7 +189,7 @@ class TestAuditlogCommands(unittest.IsolatedAsyncioTestCase):
         with patch("elo_bot.extensions.auditlog.AuditLogEntry.find_all", return_value=query):
             await cog.auditlog_page_modal.callback(ctx, page="4")
 
-        ctx.send.assert_awaited_once_with("Page must be between 1 and 3.", ephemeral=True)
+        ctx.send.assert_awaited_once_with(f"{ERROR_EMOJI} Page must be between 1 and 3.", ephemeral=True)
         ctx.edit.assert_not_awaited()
 
     async def test_auditlog_buttons_remain_usable_when_page_modal_is_not_submitted(self) -> None:

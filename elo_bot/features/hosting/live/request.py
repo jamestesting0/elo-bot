@@ -8,6 +8,7 @@ from weakref import WeakValueDictionary
 
 import interactions as ipy
 
+from elo_bot.discord.interactions import reply_privately
 from elo_bot.discord.message_edits import edit_channel_message
 from elo_bot.features.base_store.live import live_pair_ready
 from elo_bot.discord.embeds import embed_color
@@ -174,7 +175,11 @@ class LiveRequestCoordinator:
         if parsed is None:
             await ctx.send(f"{ERROR_EMOJI} This live match request is invalid.", ephemeral=True)
             return
-        await ctx.defer(ephemeral=True)
+        # A rejection shows on the request itself; an acceptance is answered by Helper's private hosting progress.
+        if parsed.action == "reject":
+            await ctx.defer(edit_origin=True)
+        else:
+            await ctx.defer(ephemeral=True)
         message_id = int(ctx.message.id)
         lock = self._locks.setdefault(message_id, asyncio.Lock())
         accepted: tuple[Match, int] | None = None
@@ -182,20 +187,17 @@ class LiveRequestCoordinator:
             try:
                 message = await ctx.channel.fetch_message(message_id)
             except (ipy.errors.NotFound, ipy.errors.Forbidden):
-                await ctx.send(
-                    f"{ERROR_EMOJI} This live match request has already been resolved or is stale.",
-                    ephemeral=True,
-                )
+                await reply_privately(ctx, f"{ERROR_EMOJI} This live match request has already been resolved or is stale.")
                 return
             match = await Match.find_one({"token": parsed.identity.token})
             validation = self._validate(ctx, message, match, parsed.identity)
             if validation is not None:
-                await ctx.send(f"{ERROR_EMOJI} {validation}", ephemeral=True)
+                await reply_privately(ctx, f"{ERROR_EMOJI} {validation}")
                 return
             assert message is not None and match is not None
             if time.time() >= parsed.identity.expires_at:
                 await self._resolve_message(message, parsed.identity, "Live match request expired.")
-                await ctx.send(f"{ERROR_EMOJI} This live match request has expired.", ephemeral=True)
+                await reply_privately(ctx, f"{ERROR_EMOJI} This live match request has expired.")
                 return
             requester_index = next(
                 index
@@ -208,7 +210,6 @@ class LiveRequestCoordinator:
                     parsed.identity,
                     f"Live match request rejected by {ctx.author.mention}.",
                 )
-                await ctx.send(f"{SUCCESS_EMOJI} Live match request rejected.", ephemeral=True)
                 return
             await self._resolve_message(
                 message,

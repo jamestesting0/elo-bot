@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 import interactions as ipy
 
 from elo_bot.extensions.base import BaseCommands
+from tests._contexts import track_acknowledgement
 from tests._patch_sites import patch_sites
 
 
@@ -153,6 +154,7 @@ class TestBasePagination(unittest.IsolatedAsyncioTestCase):
         ctx.client = MagicMock()
         ctx.client.http.post_followup = AsyncMock()
         ctx.token = "offline"
+        track_acknowledgement(ctx)
 
         # When: the owner submits the now-missing page
         await self.cog.base_page_modal.callback(ctx, page="3")

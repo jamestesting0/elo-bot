@@ -15,6 +15,7 @@ from elo_bot.config.ids import COMMAND_CHANNEL
 from elo_bot.config.emojis import CROSS_EMOJI, TICK_EMOJI
 from tests._base_submission_fixtures import configure_pending_resolution
 from tests._patch_sites import BASE_MODULE_FAMILY, patch_family
+from tests._contexts import private_reply_context
 
 
 BASE_LINK = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
@@ -102,11 +103,14 @@ class TestBaseSubmissionCommands(unittest.IsolatedAsyncioTestCase):
         )
         ctx.channel = MagicMock()
         ctx.channel.fetch_message = AsyncMock(return_value=message)
-        ctx.defer = AsyncMock()
         ctx.send = AsyncMock()
         ctx.edit = AsyncMock()
         ctx.send_modal = AsyncMock()
-        return ctx
+        return private_reply_context(ctx)
+
+    @staticmethod
+    def private_replies(ctx: MagicMock) -> list[str]:
+        return [call.args[0]["content"] for call in ctx.client.http.post_followup.await_args_list]
 
     async def test_accept_button_opens_quality_and_required_submitter_builder_modal(self) -> None:
         # Given: pending submission data exists independently of the rendered review.
@@ -173,7 +177,8 @@ class TestBaseSubmissionCommands(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.pending.resolution.phase, "rejected")
         ctx.edit.assert_not_awaited()
         submitter.send.assert_awaited_once()
-        self.assertNotIn("invalid", " ".join(str(call) for call in ctx.send.await_args_list).lower())
+        self.assertNotIn("invalid", " ".join(self.private_replies(ctx)).lower())
+        ctx.send.assert_not_awaited()
 
     async def test_reject_updates_source_review_with_disabled_emoji_buttons(self) -> None:
         # Given: a pending review and a submitter who can receive the decision.
@@ -239,8 +244,9 @@ class TestBaseSubmissionCommands(unittest.IsolatedAsyncioTestCase):
         self.pending.delete.assert_not_awaited()
         self.assertEqual(self.pending.resolution.phase, "accepted")
         ctx.edit.assert_not_awaited()
-        self.assertIn("accepted", ctx.send.await_args.args[0].lower())
-        self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
+        # The review message is the confirmation; no private receipt repeats it.
+        self.assertEqual(self.private_replies(ctx), [])
+        ctx.send.assert_not_awaited()
 
     async def test_accept_persists_selected_builder_or_elobot_sentinel(self) -> None:
         bot_user = ipy.User.from_dict({"id": "42", "username": "Elo Bot", "discriminator": "0", "avatar": None}, self.bot)
@@ -295,7 +301,8 @@ class TestBaseSubmissionCommands(unittest.IsolatedAsyncioTestCase):
         self.assertIn("already exists in the base bank", self._field(edited["embed"], "Rejection Reason"))
         self.assertTrue(all(button.disabled for button in edited["components"].components))
         submitter.send.assert_awaited_once()
-        self.assertIn("rejected", ctx.send.await_args.args[0])
+        self.assertEqual(self.private_replies(ctx), [])
+        ctx.send.assert_not_awaited()
         self.assertEqual(self.cog._review_locks, {})
 
     async def test_reject_notifies_via_fallback_without_base_layout_access(self) -> None:
@@ -330,8 +337,8 @@ class TestBaseSubmissionCommands(unittest.IsolatedAsyncioTestCase):
         self.pending.delete.assert_not_awaited()
         self.assertEqual(self.pending.resolution.phase, "rejected")
         ctx.edit.assert_not_awaited()
-        self.assertIn("rejected", ctx.send.await_args.args[0].lower())
-        self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
+        self.assertEqual(self.private_replies(ctx), [])
+        ctx.send.assert_not_awaited()
 
     async def test_competing_decisions_have_exactly_one_winner(self) -> None:
         # Given: two moderators submit decisions for the same pending review.
@@ -369,7 +376,10 @@ class TestBaseSubmissionCommands(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(submitter.send.await_count, 1)
         self.assertEqual(review.edit.await_count, 2)
         self.assertEqual(first.edit.await_count + second.edit.await_count, 0)
-        self.assertEqual(first.send.await_count + second.send.await_count, 2)
+        # Only the losing decision hears back, and privately.
+        [loser_reply] = self.private_replies(first) + self.private_replies(second)
+        self.assertIn("was already", loser_reply)
+        self.assertEqual(first.send.await_count + second.send.await_count, 0)
         self.assertEqual(self.cog._review_locks, {})
 
     async def test_modal_decision_does_not_read_review_status_field(self) -> None:
@@ -407,7 +417,7 @@ class TestBaseSubmissionCommands(unittest.IsolatedAsyncioTestCase):
         # Then: no side effect occurs and the transient lock is released.
         self.bot.fetch_user.assert_not_awaited()
         ctx.message.edit.assert_not_awaited()
-        self.assertIn("no longer pending", ctx.send.await_args.args[0].lower())
+        self.assertIn("no longer pending", self.private_replies(ctx)[-1].lower())
         self.assertEqual(self.cog._review_locks, {})
 
 

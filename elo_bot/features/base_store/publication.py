@@ -19,9 +19,11 @@ from elo_bot.discord.mentions import mention_user
 from elo_bot.db import Match
 
 
-def _store_status_payload(embeds: list[ipy.Embed], title: str) -> list[dict[str, JsonValue] | ipy.Embed]:
+def _store_status_payload(
+        embeds: list[ipy.Embed], title: str, description: str | None = None,
+) -> list[dict[str, JsonValue] | ipy.Embed]:
     embeds[0].title = title
-    embeds[0].description = None
+    embeds[0].description = description
     payload = embed_edit_payload(embeds[0])
     payloads = payload if isinstance(payload, list) else [payload]
     payloads.extend(embeds[1:])
@@ -32,9 +34,10 @@ async def mark_store_status(
         message: ipy.Message,
         title: str,
         *,
+        description: str | None = None,
         context: ipy.SlashContext | ipy.ComponentContext | ScheduledBaseStoreContext | None = None,
 ) -> None:
-    payloads = _store_status_payload(deepcopy(message.embeds) or [ipy.Embed()], title)
+    payloads = _store_status_payload(deepcopy(message.embeds) or [ipy.Embed()], title, description)
     if context is not None and ipy.MessageFlags.EPHEMERAL in message.flags:
         await context.edit(message, embeds=payloads, components=[])
     else:

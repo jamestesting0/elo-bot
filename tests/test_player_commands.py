@@ -444,6 +444,10 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         ctx.author.id = 123
         ctx.values = ["1050"]
         ctx.send = AsyncMock()
+        ctx.message.components = [ipy.ActionRow(ipy.StringSelectMenu(
+            *(ipy.StringSelectOption(label=value, value=value) for value in ("950", "1050", "1150")),
+            custom_id="elo_select",
+        ))]
 
         # Mock queue (empty)
         mock_queue.find_all.return_value.to_list = AsyncMock(return_value=[])
@@ -466,8 +470,21 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         mock_p_doc.save_changes.assert_called_once()
         self.assertEqual(mock_p_doc.elo, 1050)
         self.assertEqual(mock_p_doc.highest_elo, 1050)
-        ctx.send.assert_called()
-        self.assertIn("1050", ctx.send.call_args[0][0])
+        # The registration message shows the choice; no separate confirmation is sent.
+        edit = ctx.edit_origin.await_args.kwargs
+        self.assertIn("Starting Elo: `1050`", edit["content"])
+        menu = edit["components"][0].components[0]
+        self.assertEqual([option.value for option in menu.options if option.default], ["1050"])
+        ctx.send.assert_not_awaited()
+
+        # Once the player has played, the select is replaced by the reason and nothing is saved.
+        mock_p_doc.matches = ["played"]
+        mock_p_doc.save_changes.reset_mock()
+        await self.cog.elo_select.callback(ctx)
+        mock_p_doc.save_changes.assert_not_called()
+        edit = ctx.edit_origin.await_args.kwargs
+        self.assertIn("after playing a match", edit["content"])
+        self.assertEqual(edit["components"], [])
 
     @patch_sites(('elo_bot.extensions.player.Player', 'elo_bot.features.players.match_choices.Player'))
     @patch("elo_bot.extensions.player.Season")
@@ -479,6 +496,11 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         ctx.custom_id = "stats_select|123"
         ctx.values = ["All Seasons"]
         ctx.edit_origin = AsyncMock()
+        ctx.message.components = [ipy.ActionRow(ipy.StringSelectMenu(
+            *(ipy.StringSelectOption(label=value, value=value, default=value == "Current Season")
+              for value in ("All Seasons", "Current Season")),
+            custom_id="stats_select|123",
+        ))]
         ctx.message.embeds = [MagicMock()]
         ctx.message.embeds[0].fields = [MagicMock()]
 
@@ -496,6 +518,8 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         # Verify
         ctx.edit_origin.assert_called()
         self.assertIn("Statistics (All Seasons)", ctx.message.embeds[0].fields[0].name)
+        menu = ctx.edit_origin.await_args.kwargs["components"][0].components[0]
+        self.assertEqual([option.value for option in menu.options if option.default], ["All Seasons"])
 
     async def test_match_history_arrow_handles_removed_results(self):
         ctx = MagicMock(spec=ipy.ComponentContext, edit_origin=AsyncMock(), send=AsyncMock())
@@ -615,6 +639,7 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         # Verify
         ctx.edit_origin.assert_called()
         self.assertEqual(ctx.message.embeds[0].fields[0].value, "All Seasons")
+        self.assertEqual(ctx.message.embeds[0].description, "No hits in this season.")
 
 if __name__ == "__main__":
     unittest.main()

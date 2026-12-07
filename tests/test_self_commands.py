@@ -18,6 +18,7 @@ from elo_bot.config.game import BASE_STORE_SLOTS
 from elo_bot.config.ids import BOT_ID
 from elo_bot.discord.embeds import embed_color
 from elo_bot.config.emojis import ERROR_EMOJI, LOADING_EMOJI, TICK_EMOJI
+from tests._contexts import private_reply_context
 from tests._patch_sites import patch_sites
 
 
@@ -220,10 +221,9 @@ class TestSelfCommands(unittest.IsolatedAsyncioTestCase):
         ctx.channel.send = AsyncMock()
         ctx.message = message
         ctx.custom_id = custom_id
-        ctx.defer = AsyncMock()
         ctx.send = AsyncMock()
         ctx.edit = AsyncMock()
-        return ctx
+        return private_reply_context(ctx)
 
     async def invoke_live_accept(self, *, poll_statuses: list[str] | None = None):
         from elo_bot.features.hosting.live import live_start
@@ -518,10 +518,6 @@ class TestSelfCommands(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("ephemeral", progress.kwargs)
         progress_message.edit.assert_awaited()
         self.bot.wait_for_component.assert_awaited()
-        cancellation_check = self.bot.wait_for_component.await_args.kwargs["check"]
-        self.assertTrue(cancellation_check(MagicMock(ctx=MagicMock(author=MagicMock(id=REQUESTER_ID)))))
-        self.assertTrue(cancellation_check(MagicMock(ctx=MagicMock(author=MagicMock(id="200")))))
-        self.assertFalse(cancellation_check(MagicMock(ctx=MagicMock(author=MagicMock(id="300")))))
 
     async def test_self_host_live_opponent_can_cancel_helper_job(self) -> None:
         component_ctx = MagicMock(spec=ipy.ComponentContext)
@@ -529,10 +525,12 @@ class TestSelfCommands(unittest.IsolatedAsyncioTestCase):
         component_ctx.edit_origin = AsyncMock()
         component_ctx.send = AsyncMock()
 
-        async def opponent_click(*_args, **kwargs):
-            event = MagicMock(ctx=component_ctx)
-            self.assertTrue(kwargs["check"](event))
-            return event
+        # A player outside the match presses Cancel first and is refused; the opponent may cancel.
+        outsider_ctx = MagicMock(spec=ipy.ComponentContext, author=MagicMock(id="300"), send=AsyncMock())
+        clicks = iter([outsider_ctx, component_ctx])
+
+        async def opponent_click(*_args, **_kwargs):
+            return MagicMock(ctx=next(clicks))
 
         self.bot.wait_for_component.side_effect = opponent_click
         with patch(
@@ -546,6 +544,7 @@ class TestSelfCommands(unittest.IsolatedAsyncioTestCase):
         self.assertLess(self.events.index("cancel"), self.events.index("poll-cancelled"))
         abort.assert_awaited_once()
         component_ctx.edit_origin.assert_awaited_once()
+        self.assertTrue(outsider_ctx.send.await_args.kwargs["ephemeral"])
         self.assertFalse(progress_message.edit.await_args.kwargs["components"])
 
     async def test_self_host_live_reject_and_timeout_do_not_mutate(self) -> None:
@@ -563,6 +562,11 @@ class TestSelfCommands(unittest.IsolatedAsyncioTestCase):
                 patch("elo_bot.features.hosting.live.request.time.time", return_value=1299):
             match_model.find_one = AsyncMock(return_value=match)
             await coordinator.resolve(reject_ctx)
+        # The request itself says who rejected it; a private receipt would only repeat that.
+        self.assertEqual(rejected.edit.await_args.kwargs["content"], "Live match request rejected by <@200>.")
+        reject_ctx.defer.assert_awaited_once_with(edit_origin=True)
+        reject_ctx.send.assert_not_awaited()
+        reject_ctx.client.http.post_followup.assert_not_awaited()
         expired = self.make_live_request_message(identity)
         channel = MagicMock(fetch_message=AsyncMock(return_value=expired))
         with patch("elo_bot.features.hosting.live.request.asyncio.sleep", new=AsyncMock()), \

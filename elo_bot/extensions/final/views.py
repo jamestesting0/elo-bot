@@ -6,12 +6,14 @@ from beanie import PydanticObjectId
 from bson.errors import InvalidId
 from interactions import OptionType, SlashContext, slash_option
 
+from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.core.finals import FinalError
 from elo_bot.db import EloFinal
 from elo_bot.db.final_models import FinalMatchResult
 from elo_bot.discord.members import fetch_member_otherwise_user, member_guild
 from elo_bot.discord.mentions import fetch_members, member_usernames
 from elo_bot.discord.files import memory_file
+from elo_bot.discord.interactions import reply_privately
 from elo_bot.extensions.final.checks import final_action
 from elo_bot.extensions.final.groups import bracket_group, final
 from elo_bot.features.finals.bracket_ui import bracket_controls, bracket_embed, match_view
@@ -48,12 +50,18 @@ class Views:
         parts = ctx.custom_id.split("|")
         if parts[1] != str(ctx.author.id):
             raise FinalError("You cannot interact with another user's components.")
+        await ctx.defer(edit_origin=True)
         season = int(parts[3]) if parts[0] == "finalprofilerefresh" else int(ctx.values[0])
-        edition = await self._edition(ctx, season)
-        guild = await member_guild(ctx)
-        user = await fetch_member_otherwise_user(guild, self.bot, parts[2])
-        if user is None:
-            raise FinalError("This player is unavailable.")
+        try:
+            edition = await self._edition(ctx, season)
+            guild = await member_guild(ctx)
+            user = await fetch_member_otherwise_user(guild, self.bot, parts[2])
+            if user is None:
+                raise FinalError("This player is unavailable.")
+        except FinalError as error:
+            # final_action would replace the deferred profile with the error; the profile stays usable instead.
+            await reply_privately(ctx, f"{ERROR_EMOJI} {error}")
+            return
         embed, controls = await profile_view(edition, user, parts[1], guild=guild)
         await ctx.edit_origin(embed=embed, components=controls)
 

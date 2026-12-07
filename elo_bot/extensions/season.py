@@ -21,6 +21,7 @@ from elo_bot.core.finals import FinalError
 from elo_bot.features.finals.persistence import transaction
 from elo_bot.features.players.data_boundary import PLAYER_DATA_BOUNDARY, PlayerDataReset
 from elo_bot.db import BaseLayout, Season, Player, DistrictSeasonData, PlayerSeasonData
+from elo_bot.discord.interactions import reply_privately
 from elo_bot.discord.pagination import (
     InvalidPageError, build_offset_pager, build_page_jump_modal, clamp_page_offset, parse_page_number,
 )
@@ -93,10 +94,7 @@ class SeasonCommands(ipy.Extension):
                        allowed_mentions=ipy.AllowedMentions.none())
 
     async def _stats_error(self, ctx: ipy.ComponentContext | ipy.ModalContext, message: str) -> None:
-        await ctx.client.http.post_followup(
-            {"content": f"{ERROR_EMOJI} {message}", "flags": int(ipy.MessageFlags.EPHEMERAL)},
-            ctx.client.app.id, ctx.token,
-        )
+        await reply_privately(ctx, f"{ERROR_EMOJI} {message}")
 
     async def _stats_source(self, ctx: ipy.ComponentContext | ipy.ModalContext) -> str | None:
         message = ctx.message
@@ -392,7 +390,7 @@ class SeasonCommands(ipy.Extension):
             return
 
         if district not in season_doc.districts:
-            await ctx.send(f"{ERROR_EMOJI} There are not enough data for this leaderboard.", ephemeral=True)
+            await ctx.send(f"{ERROR_EMOJI} There is not enough data for this leaderboard.", ephemeral=True)
 
             return
 
@@ -429,6 +427,7 @@ class SeasonCommands(ipy.Extension):
         if str(ctx.message.interaction.user.id) != str(ctx.author.id):
             await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
             return
+        await ctx.defer(edit_origin=True)
 
         embed = ctx.message.embeds[0]
         district = embed.title.replace("**", "").replace(" Best Performing ", "|")
@@ -437,7 +436,7 @@ class SeasonCommands(ipy.Extension):
         _, requested_offset = ctx.custom_id.split("|")
         season_doc = await Season.find_one(Season.season_number == season_num)
         if not season_doc:
-            await ctx.send(f"{ERROR_EMOJI} The season is no longer available.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} The season is no longer available.")
             return
 
         district_data = season_doc.districts.get(district, [])
@@ -468,16 +467,17 @@ class SeasonCommands(ipy.Extension):
             await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
                            ephemeral=True)
             return
+        await ctx.defer(edit_origin=True)
 
         district = message.embeds[0].title.replace("**", "").replace(" Best Performing ", "|")
         district = district.replace(" Bases", "").split("|")[1]
         season_num = int(message.embeds[0].title.split("Season ")[1].split(" ")[0])
         season_doc = await Season.find_one(Season.season_number == season_num)
         if not season_doc:
-            await ctx.send(f"{ERROR_EMOJI} The season is no longer available.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} The season is no longer available.")
             return
         if district not in season_doc.districts or not season_doc.districts[district]:
-            await ctx.send(f"{ERROR_EMOJI} There are not enough data for this leaderboard.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} There is not enough data for this leaderboard.")
             return
 
         district_data_list = season_doc.districts[district]
@@ -485,7 +485,7 @@ class SeasonCommands(ipy.Extension):
         try:
             page = parse_page_number(response["page"], total_pages)
         except InvalidPageError as error:
-            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} {error}")
             return
 
         starting_index = (page - 1) * LB_ENTRIES_PER_PAGE

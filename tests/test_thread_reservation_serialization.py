@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, patch
 
 import anyio
 
-from elo_bot.extensions import match as match_commands
+from elo_bot.features.matches import thread_cleanup
 from elo_bot.features.base_store.models import BaseStorePreparationFailure, PreparedBaseStore
 
 
@@ -40,7 +40,7 @@ class TestThreadReservationSerialization(ThreadReservationStateMixin, unittest.I
             outcomes.append(await self.reserve())
 
         self.case.channel.delete = AsyncMock(side_effect=delete)
-        self.enterContext(patch.object(match_commands.asyncio, "sleep", new=AsyncMock()))
+        self.enterContext(patch.object(thread_cleanup.asyncio, "sleep", new=AsyncMock()))
         with anyio.fail_after(3):
             async with anyio.create_task_group() as tasks:
                 tasks.start_soon(self.invoke, "button")

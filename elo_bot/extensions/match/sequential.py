@@ -11,6 +11,7 @@ from elo_bot.config.ids import LVL2_ROLES
 from elo_bot.db import Match
 from elo_bot.extensions.match.groups import helper_group
 from elo_bot.discord.pagination import InvalidPageError, build_page_jump_modal
+from elo_bot.discord.interactions import reply_privately
 from elo_bot.features.hosting.sequential.ui import (
     CANCEL_PREFIX,
     CONTINUE_PREFIX,
@@ -88,6 +89,7 @@ class MatchSequentialCommands:
     async def helper_runs_arrow(self, ctx: ipy.ComponentContext) -> None:
         if not await owns_list(ctx):
             return
+        await ctx.defer(edit_origin=True)
         _, page, state, clan = ctx.custom_id.split("|")
         embed, components, _ = await sequential_service.list_page(state, None if clan == "-" else clan, int(page))
         await ctx.edit_origin(embed=embed, components=components)
@@ -103,12 +105,13 @@ class MatchSequentialCommands:
     async def helper_runs_jump(self, ctx: ipy.ModalContext, **response) -> None:
         if not await owns_list(ctx):
             return
+        await ctx.defer(edit_origin=True)
         _, state, clan = ctx.custom_id.split("|")
         clan_tag = None if clan == "-" else clan
         try:
             embed, components, _ = await sequential_service.list_page(state, clan_tag, response["page"])
         except InvalidPageError as error:
-            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} {error}")
             return
         await ctx.edit(ctx.message, embed=embed, components=components)
 

@@ -8,6 +8,7 @@ from elo_bot.extensions.base import BaseCommands
 from elo_bot.config.ids import BASE_RENEWAL_LOGS_CHANNEL
 from elo_bot.discord.embeds import embed_color
 from elo_bot.features.base_submission.parsing import parse_base_district
+from tests._contexts import track_acknowledgement
 from tests._patch_sites import patch_sites
 
 
@@ -53,16 +54,10 @@ class TestBaseRenewalCommands(unittest.IsolatedAsyncioTestCase):
         # Given
         old_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
         new_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3ABBBBB"
-        base = MagicMock(district="Barbarian Camp", link=old_link, image_url="https://example.com/base.png")
-        base.save_changes = AsyncMock()
+        base = self.stored_base(old_link, matched=1)
         mock_base_layout.link = ExpressionField("link")
         mock_base_layout.find_one = AsyncMock(return_value=base)
-        ctx = MagicMock(spec=ipy.ModalContext)
-        ctx.defer = AsyncMock()
-        ctx.send = AsyncMock()
-        ctx.message.embeds = [ipy.Embed(fields=[ipy.EmbedField(name="Base Link", value=f"[Base Link]({old_link})")])]
-        ctx.message.components = []
-        ctx.message.edit = AsyncMock()
+        ctx = self.renewal_context(f"[Base Link]({old_link})")
 
         # When
         clock = MagicMock()
@@ -73,8 +68,9 @@ class TestBaseRenewalCommands(unittest.IsolatedAsyncioTestCase):
         # Then
         self.assertEqual(base.link, new_link)
         mock_base_layout.find_one.assert_awaited_once_with({"link": old_link})
-        self.assertEqual(base.expiration_date, 2_000_000_000 + 15 * 86400)
-        base.save_changes.assert_awaited_once_with()
+        self.assertEqual(base.get_pymongo_collection.return_value.update_one.await_args.args[1], {"$set": {
+            "expiration_date": 2_000_000_000 + 15 * 86400, "link": new_link,
+        }})
         self.bot.fetch_channel.assert_awaited_once_with(BASE_RENEWAL_LOGS_CHANNEL)
         self.renewal_logs_channel.send.assert_awaited_once()
         renewal_embed = self.renewal_logs_channel.send.await_args.kwargs["embed"].to_dict()
@@ -82,13 +78,15 @@ class TestBaseRenewalCommands(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(renewal_embed["description"], f"[Base Link]({new_link})")
         self.assertEqual(renewal_embed["image"]["url"], "https://example.com/base.png")
         self.assertEqual(renewal_embed["color"], embed_color())
-        self.assertEqual(ctx.message.embeds[0].fields[-1].value, f"[Base Link]({new_link})")
+        reminder = ctx.edit.await_args.kwargs["embeds"][0]
+        self.assertEqual((reminder.fields[-1].name, reminder.fields[-1].value),
+                         ("**New Base Link**", f"[Base Link]({new_link})"))
+        ctx.client.http.post_followup.assert_not_awaited()
 
     async def test_renewal_modal_rejects_invalid_links_before_accessing_the_base(self) -> None:
         valid_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
         prefix = valid_link.split("%")[0]
         for old_link, new_link, expected in (
-            (valid_link, "", "does not look like"),
             (valid_link, prefix, "does not look like"),
             (valid_link, f"{prefix}%3ACC", "does not look like"),
             (valid_link, f"{prefix}%3ACC%3A1", "does not look like"),
@@ -97,18 +95,66 @@ class TestBaseRenewalCommands(unittest.IsolatedAsyncioTestCase):
             (prefix, valid_link, "original base link is invalid"),
         ):
             with self.subTest(old_link=old_link, new_link=new_link):
-                ctx = MagicMock(spec=ipy.ModalContext)
-                ctx.defer = AsyncMock()
-                ctx.send = AsyncMock()
-                ctx.message.embeds = [ipy.Embed(fields=[ipy.EmbedField(name="Base Link", value=old_link)])]
+                ctx = self.renewal_context(old_link)
                 with patch("elo_bot.extensions.base.manage.BaseLayout") as model:
                     model.find_one = AsyncMock()
                     callback = self.cog.base_renew_modal.callback
                     await getattr(callback, "func", callback)(self.cog, ctx, renewed_link=new_link)
                 model.find_one.assert_not_awaited()
-                ctx.send.assert_awaited_once()
-                self.assertIn(expected, ctx.send.await_args.args[0])
-                self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
+                ctx.edit.assert_not_awaited()
+                reply = ctx.client.http.post_followup.await_args.args[0]
+                self.assertIn(expected, reply["content"])
+                self.assertEqual(reply["flags"], ipy.MessageFlags.EPHEMERAL)
+
+    def renewal_context(self, old_link: str):
+        ctx = MagicMock(spec=ipy.ModalContext, send=AsyncMock(), edit=AsyncMock())
+        ctx.message.embeds = [ipy.Embed(description="Expires in 2 days",
+                                        fields=[ipy.EmbedField(name="**Old Base Link**", value=old_link)])]
+        ctx.message.components = []
+        ctx.client, ctx.token = MagicMock(), "token"
+        ctx.client.http.post_followup = AsyncMock()
+        return track_acknowledgement(ctx)
+
+    def stored_base(self, link: str, matched: int):
+        base = MagicMock(district="Barbarian Camp", link=link, expiration_date=1_000, image_url="https://example.com/base.png")
+        base.get_pymongo_collection.return_value.update_one = AsyncMock(return_value=MagicMock(matched_count=matched))
+        return base
+
+    async def test_empty_link_extends_the_expiry_and_keeps_the_link(self) -> None:
+        old_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
+        base = self.stored_base(old_link, matched=1)
+        ctx = self.renewal_context(old_link)
+        with patch("elo_bot.extensions.base.manage.BaseLayout") as model, \
+                patch("elo_bot.extensions.base.manage.datetime") as clock:
+            model.find_one = AsyncMock(return_value=base)
+            clock.now.return_value.timestamp.return_value = 2_000_000_000
+            callback = self.cog.base_renew_modal.callback
+            await getattr(callback, "func", callback)(self.cog, ctx, renewed_link="  ")
+
+        query, update = base.get_pymongo_collection.return_value.update_one.await_args.args
+        self.assertEqual(query["link"], old_link)
+        self.assertEqual(update, {"$set": {"expiration_date": 2_000_000_000 + 15 * 86400}})
+        reminder = ctx.edit.await_args.kwargs["embeds"][0]
+        self.assertEqual(reminder.fields[-1].name, "**Expiry Extended**")
+        self.renewal_logs_channel.send.assert_awaited_once()
+        ctx.client.http.post_followup.assert_not_awaited()
+
+    async def test_second_renewal_of_the_same_reminder_changes_nothing(self) -> None:
+        old_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
+        new_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3ABBBBB"
+        # Another staff member renewed this base after this one opened the form.
+        base = self.stored_base(old_link, matched=0)
+        ctx = self.renewal_context(old_link)
+        with patch("elo_bot.extensions.base.manage.BaseLayout") as model:
+            model.find_one = AsyncMock(return_value=base)
+            callback = self.cog.base_renew_modal.callback
+            await getattr(callback, "func", callback)(self.cog, ctx, renewed_link=new_link)
+
+        query = base.get_pymongo_collection.return_value.update_one.await_args.args[0]
+        self.assertEqual((query["link"], query["expiration_date"]), (old_link, 1_000))
+        ctx.edit.assert_not_awaited()
+        self.renewal_logs_channel.send.assert_not_awaited()
+        self.assertIn("already renewed", ctx.client.http.post_followup.await_args.args[0]["content"])
 
     def test_district_parser_accepts_published_link_formats(self) -> None:
         # Layout IDs are URL-safe base64, and the language path segment varies or is absent.

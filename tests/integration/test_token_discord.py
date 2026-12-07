@@ -112,11 +112,14 @@ class TestTokenDiscord(FinalScenarioCase):
         await self.matches.match_stake.callback.func(self.matches, ctx, amount)
         return self.edit()
 
-    async def stake_reply(self, post, button, *, user="2"):
+    async def stake_reply(self, post, button, *, user="2") -> str | None:
+        """Click a stake offer's button; returns the private refusal, or None when only the offer post changes."""
         self.discord.cache.get_message.return_value = post
+        self.http.post_followup.reset_mock()
         ctx = self.context(ipy.ComponentContext, {"custom_id": button.custom_id, "component_type": 2}, user)
         await self.matches.match_stake_reply.callback.func(self.matches, ctx)
-        return self.edit()
+        followup = self.http.post_followup.await_args
+        return followup.args[0]["content"] if followup else None
 
     async def test_balance_user_option_shows_the_selected_wallet_without_creating_the_callers_wallet(self) -> None:
         await adjust_balance("2", 242, "9", "view-other-balance")
@@ -867,26 +870,25 @@ class TestTokenDiscord(FinalScenarioCase):
                                           "Match the offer or play without a stake.")
         self.assertEqual((old_button.style, pass_button.style), (ipy.ButtonStyle.SUCCESS, ipy.ButtonStyle.SECONDARY))
         self.assertEqual(initial.allowed_mentions.to_dict(), {"users": [2], "replied_user": False})
-        self.assertIn("Only the opponent", (await self.stake_reply(initial, old_button, user="1"))["content"])
-        self.assertIn("Only the opponent", (await self.stake_reply(initial, old_button, user="3"))["content"])
+        self.assertIn("Only the opponent", await self.stake_reply(initial, old_button, user="1"))
+        self.assertIn("Only the opponent", await self.stake_reply(initial, old_button, user="3"))
         await self.stake("1", "600")
         self.assertEqual(initial.components, [])
-        self.assertIn("no longer open", (await self.stake_reply(initial, old_button))["content"])
+        self.assertIn("no longer open", await self.stake_reply(initial, old_button))
         current = self.stake_posts[701]
         original_offer = current.content
         accept = current.components[0].components[0]
         self.assertEqual((await ParticipantStake.get(str(match.id))).offer_message_id, current.id)
-        self.assertIn("no longer open", (await self.stake_reply(initial, accept))["content"])
+        self.assertIn("no longer open", await self.stake_reply(initial, accept))
         self.assertIsNone(await TokenWallet.get("2"))
 
-        accepted = await self.stake_reply(current, accept)
+        self.assertIsNone(await self.stake_reply(current, accept))
 
-        self.assertIn(f"Stakes fixed at 600 {TOKEN_EMOJI} each", accepted["content"])
         self.assertEqual(current.content, f"{original_offer}\n\n*Stake matched.*")
         self.assertEqual(current.edit.await_args.kwargs["allowed_mentions"].to_dict(), {"replied_user": False})
         self.assertEqual(current.components, [])
         self.assertIn(f"<@2> matches the stake with 600 {TOKEN_EMOJI}", embed.fields[0].value)
-        self.assertIn("no longer open", (await self.stake_reply(current, accept))["content"])
+        self.assertIn("no longer open", await self.stake_reply(current, accept))
         self.assertEqual([(await TokenWallet.get(user)).balance for user in ("1", "2")], [4400, 4400])
         self.assertEqual(await TokenLedgerEntry.find({"kind": "match_hold"}).count(), 2)
 
@@ -898,13 +900,12 @@ class TestTokenDiscord(FinalScenarioCase):
         post = self.stake_posts[700]
         accept, decline = post.components[0].components
 
-        response = await self.stake_reply(post, decline)
+        self.assertIsNone(await self.stake_reply(post, decline))
 
-        self.assertIn("You passed on the stake", response["content"])
         self.assertEqual((await ParticipantStake.get(str(match.id))).state, "closed")
         self.assertEqual(post.components, [])
         self.assertEqual(embed.fields[0].value, "- Existing note.")
-        self.assertIn("no longer open", (await self.stake_reply(post, accept))["content"])
+        self.assertIn("no longer open", await self.stake_reply(post, accept))
         self.assertEqual((await TokenWallet.get("1")).balance, 5000)
         self.assertIsNone(await TokenWallet.get("2"))
         self.assertEqual(await TokenLedgerEntry.find({"kind": "match_hold"}).count(), 0)
@@ -934,7 +935,7 @@ class TestTokenDiscord(FinalScenarioCase):
                 await self.stake("1", "500")
                 reopened.set()
 
-        self.assertIn("no longer open", reply.result()["content"])
+        self.assertIn("no longer open", reply.result())
         state = await ParticipantStake.get(str(match.id))
         self.assertEqual((state.state, state.amount), ("offer", 500))
         self.assertEqual([(await TokenWallet.get(user)).balance for user in ("1", "2")], [5000, 5000])
@@ -971,8 +972,7 @@ class TestTokenDiscord(FinalScenarioCase):
         offered = await self.stake("1", "500")
         self.assertIn("Stake offer sent.", offered["content"])
         post = self.stake_posts[700]
-        accepted = await self.stake_reply(post, post.components[0].components[0])
-        self.assertIn(f"Stakes fixed at 500 {TOKEN_EMOJI} each.", accepted["content"])
+        self.assertIsNone(await self.stake_reply(post, post.components[0].components[0]))
         self.assertEqual((await ParticipantStake.get(str(match.id))).state, "locked")
         self.assertEqual([(await TokenWallet.get(user)).balance for user in ("1", "2")], [4500, 4500])
 
@@ -991,7 +991,7 @@ class TestTokenDiscord(FinalScenarioCase):
         await stake_window_closed(match)
         late = await self.stake("2", "500")
         self.assertIn("Stakes close when the match starts.", late["content"])
-        self.assertIn("Stakes close when the match starts.", (await self.stake_reply(post, accept))["content"])
+        self.assertIn("Stakes close when the match starts.", await self.stake_reply(post, accept))
         await recover_stakes(self.discord)
         self.assertEqual(post.components, [])
         holds = await TokenLedgerEntry.find({"kind": "match_hold"}).count()

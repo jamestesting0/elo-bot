@@ -17,6 +17,7 @@ from elo_bot.features.matches.cleanup import delete_unreserved_match
 from elo_bot.features.tokens.challenge_items import insert_challenge, owned_challenge_code
 from elo_bot.features.tokens.items import activate, purchase
 from elo_bot.features.tokens.wallets import ensure_wallet
+from tests._contexts import private_reply, private_reply_context
 from tests.integration._final_fixture import FinalScenarioCase
 
 NOW = datetime(2026, 12, 6, 12, tzinfo=UTC)
@@ -212,8 +213,10 @@ class TestSeparateOccupancy(ChallengeCase):
 
 class TestOneChallengeAtATime(ChallengeCase):
     async def accept(self, match: Match, recipient: str) -> MagicMock:
-        ctx = MagicMock(author=MagicMock(id=int(recipient)), channel=None, custom_id=f"challenge_accept|{match.token}",
-                        defer=AsyncMock(), send=AsyncMock(), message=MagicMock(embeds=[ipy.Embed(title="Challenge")]))
+        ctx = private_reply_context(MagicMock(
+            spec=ipy.ComponentContext, author=MagicMock(id=int(recipient)), channel=None,
+            custom_id=f"challenge_accept|{match.token}", send=AsyncMock(),
+            message=MagicMock(embeds=[ipy.Embed(title="Challenge")])))
         cog = ChallengeCommands(MagicMock())
         with (patch("elo_bot.extensions.challenge.confirm_match", new=AsyncMock(return_value="42")),
               patch("elo_bot.extensions.challenge.edit_channel_message", new=AsyncMock())):
@@ -228,7 +231,7 @@ class TestOneChallengeAtATime(ChallengeCase):
         await self.accept(first, "3")
         refused = await self.accept(second, "3")
 
-        refused.send.assert_awaited_with(f"{ERROR_EMOJI} You are already in another challenge.", ephemeral=True)
+        self.assertEqual(private_reply(refused), f"{ERROR_EMOJI} You are already in another challenge.")
         self.assertTrue((await self.recipient(first)).confirmed)
         self.assertFalse((await self.recipient(second)).confirmed)
         self.assertEqual(await self.slots("2"), [])
@@ -240,6 +243,5 @@ class TestOneChallengeAtATime(ChallengeCase):
 
         refused = await self.accept(legacy, "5")
 
-        refused.send.assert_awaited_with(f"{ERROR_EMOJI} The challenger is already in another challenge.",
-                                         ephemeral=True)
+        self.assertEqual(private_reply(refused), f"{ERROR_EMOJI} The challenger is already in another challenge.")
         self.assertFalse((await self.recipient(legacy)).confirmed)

@@ -18,6 +18,7 @@ from elo_bot.features.matches.attack_bases import choose_bases, missing_bases_me
 from elo_bot.integrations.helper_api import (
     HelperJobCreateRejected, HelperJobCreateUnavailable, HelperJobCreated, HelperTrackingFailure,
 )
+from tests._contexts import PROMPT_CONFIRM, prompt_context
 from tests.integration._final_ui_fixture import FinalUICase
 
 SCOUT = "elo_bot.extensions.match.bases.store_scout_image"
@@ -94,13 +95,18 @@ class TestFinalScouting(FinalUICase):
         ctx.bot = self.bot
         ctx.message = MagicMock(id=555, embeds=[ipy.Embed(title="**Match Started**")])
         ctx.channel.fetch_message = AsyncMock(return_value=ctx.message)
+        # The war button asks first; the typed live command does not. Either way the outcome is what the user sees.
+        confirm = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock())
         if war:
             ctx.custom_id = f"match_abort|{self.source.token}|0"
+            prompt_context(ctx, MagicMock(wait_for_component=AsyncMock(return_value=MagicMock(ctx=confirm))))
             callback = self.cog.abort_match_button
             module = "elo_bot.features.hosting.war.war_start"
+            outcome = confirm.edit_origin
         else:
             callback = self.cog.match_abort
             module = "elo_bot.features.hosting.live.live_start"
+            outcome = ctx.send
         error = ipy.errors.HTTPException(MagicMock(status=502, reason="Bad Gateway")) if publication_fails else None
         # Both aborts edit through the shared mark_match_message_aborted.
         with patch("elo_bot.features.matches.messages.edit_channel_message", new=AsyncMock(side_effect=error)), \
@@ -109,10 +115,12 @@ class TestFinalScouting(FinalUICase):
             if publication_fails:
                 with self.assertRaises(ipy.errors.HTTPException):
                     await callback.callback.func(self.cog, ctx)
-                ctx.send.assert_not_awaited()
+                outcome.assert_not_awaited()
             else:
                 await callback.callback.func(self.cog, ctx)
-                self.assertEqual(ctx.send.await_args.args[0], f"{SUCCESS_EMOJI} The match has been aborted.")
+                reported = outcome.await_args
+                self.assertEqual(reported.kwargs["content"] if war else reported.args[0],
+                                 f"{SUCCESS_EMOJI} The match has been aborted.")
 
         saved = await Match.get(self.source.id)
         self.assertEqual(saved.scheduled_times, [at, at])

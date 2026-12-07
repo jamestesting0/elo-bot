@@ -200,7 +200,7 @@ class TestFinalCallbacks(FinalScenarioCase):
                               setup_revision=self.final.setup_revision, submitted_at=1, points=2, eligible=3).insert()
         ctx.values = ["Predictions"]
         await board.lb_type_select.callback.func(board, ctx)
-        message.components = ctx.edit.await_args.kwargs["components"]
+        message.components = ctx.edit_origin.await_args.kwargs["components"]
         self.assertEqual(message.embeds[0].fields[0].value, "All Seasons")
         self.assertEqual([option.value for option in message.components[1].components[0].options if option.default],
                          ["All Seasons"])
@@ -211,10 +211,10 @@ class TestFinalCallbacks(FinalScenarioCase):
         self.assertIn("66.67%", message.embeds[0].description)
         self.assertEqual(message.embeds[0].fields[0].value, "Season 7 Final")
         ctx.author.id = 8
-        before = ctx.edit.await_count
+        before = (ctx.edit.await_count, ctx.edit_origin.await_count)
         ctx.send.reset_mock()
         await board.lb_season_select.callback.func(board, ctx)
-        self.assertEqual(ctx.edit.await_count, before)
+        self.assertEqual((ctx.edit.await_count, ctx.edit_origin.await_count), before)
         ctx.send.assert_awaited_once()
         self.assertTrue(ctx.send.await_args.args[0].startswith(str(ERROR_EMOJI)))
         self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])

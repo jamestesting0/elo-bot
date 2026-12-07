@@ -179,7 +179,7 @@ class TestFinalReplay(FinalScenarioCase):
 
         async def confirm_after_cancellation(*args, **kwargs):
             await self.final.set({"state": "CANCELLING", "active": False})
-            return "seq_adopt"
+            return MagicMock(custom_id="seq_adopt")
 
         with (
             patch.object(service, "choose", new=AsyncMock(side_effect=confirm_after_cancellation)),

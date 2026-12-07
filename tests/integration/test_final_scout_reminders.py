@@ -1,5 +1,5 @@
 import time
-from copy import deepcopy
+from copy import copy
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -36,7 +36,8 @@ class TestFinalScoutReminders(FinalScenarioCase):
         self.thread.send = AsyncMock(side_effect=self.post)
         self.thread.fetch_messages = AsyncMock(side_effect=lambda **_: list(self.messages))
         self.thread.history.side_effect = self.history
-        self.bot = self.client_for_thread()
+        with patch.object(MatchCommands.match_base_scout, "extension", ipy.Extension(MagicMock())):
+            self.bot = self.client_for_thread()
         async def current_match(*_, **__):
             return await Match.get(self.source.id)
 
@@ -46,8 +47,8 @@ class TestFinalScoutReminders(FinalScenarioCase):
     def client_for_thread(self, command_id=123):
         bot = MagicMock(user=MagicMock(id=42), fetch_user=AsyncMock(side_effect=lambda user: MagicMock(id=user)))
         bot.fetch_channel = AsyncMock(side_effect=lambda channel_id, **_: {THREAD: self.thread}[int(channel_id)])
-        command = deepcopy(MatchCommands.match_base_scout)
-        command.cmd_id[ipy.GLOBAL_SCOPE] = command_id
+        command = copy(MatchCommands.match_base_scout)
+        command.cmd_id = {**command.cmd_id, ipy.GLOBAL_SCOPE: command_id}
         bot.interactions_by_scope = {ipy.GLOBAL_SCOPE: {command.resolved_name: command}}
         bot.mention_command.side_effect = lambda name: ipy.Client.mention_command(bot, name)
         return bot
@@ -207,7 +208,10 @@ class TestFinalScoutReminders(FinalScenarioCase):
         with self.assertLogs("elo_bot.features.finals.scouting", level="ERROR"):
             await self.sweep(OPENS)
         self.thread.send.side_effect = self.post
-        await self.sweep(OPENS + 30, self.client_for_thread(command_id=456))
+        restarted_bot = self.client_for_thread(command_id=456)
+        self.assertEqual(self.bot.mention_command("match base scout"), "</match base scout:123>")
+        self.assertEqual(restarted_bot.mention_command("match base scout"), "</match base scout:456>")
+        await self.sweep(OPENS + 30, restarted_bot)
         self.thread.send.assert_awaited_once()
         self.assertEqual(len(self.messages), 1)
 

@@ -33,7 +33,7 @@ async def elo_information(bot: ipy.Client) -> tuple[ipy.Embed, list[ipy.ActionRo
         f"**{label}** · <t:{int(moment.timestamp())}:D> · <t:{int(moment.timestamp())}:R>"
         for label, moment in (
             ("Elo Final", calendar.final_selection),
-            ("Season ends", calendar.season_ends),
+            ("Season End", calendar.season_ends),
         )
     )
     with open("assets/embeds/information.md", encoding="utf-8") as source:

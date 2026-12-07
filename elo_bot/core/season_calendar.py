@@ -5,7 +5,6 @@ SEASON_START_MONTHS = (2, 4, 6, 8, 10, 12)
 # Seasons turn over when the raid weekend ends: Monday 07:00 UTC.
 RAID_HOUR_UTC = 7
 SELECTION_BEFORE_END = timedelta(weeks=2)
-QUEUE_CLOSE_BEFORE_END = timedelta(days=3)
 # A season whose Final has not started two weeks after its selection date runs on to the next boundary.
 EXTENSION_GRACE = timedelta(weeks=2)
 # `/season reset` runs around a boundary, sometimes a day early; the season it opens ends at a later one.
@@ -15,7 +14,6 @@ RESET_TOLERANCE = timedelta(days=14)
 @dataclass(frozen=True, slots=True)
 class SeasonCalendar:
     final_selection: datetime
-    queue_closes: datetime
     season_ends: datetime
 
 
@@ -36,5 +34,4 @@ def season_calendar(now: datetime, last_reset: datetime | None, final_started: d
     started_by = final_started or now
     while started_by > ends - SELECTION_BEFORE_END + EXTENSION_GRACE:
         ends = next_boundary(ends)
-    return SeasonCalendar(final_selection=ends - SELECTION_BEFORE_END, queue_closes=ends - QUEUE_CLOSE_BEFORE_END,
-                          season_ends=ends)
+    return SeasonCalendar(final_selection=ends - SELECTION_BEFORE_END, season_ends=ends)

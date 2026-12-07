@@ -123,19 +123,19 @@ class TestMatchCommands(MatchCommandsCase):
                 self.assertEqual(data["participants"][0].districts, expected_presets)
                 mock_choice.assert_not_called()
 
-    async def test_ready_participant_is_recorded_at_match_creation(self):
+    async def test_ready_state_and_elo_are_recorded_at_match_creation(self):
         users = [MagicMock(id=111, send=AsyncMock()), MagicMock(id=222, send=AsyncMock())]
         bot = MagicMock(fetch_user=AsyncMock(side_effect=users))
         players = [
             MagicMock(user_id="111", elo=1200, capital_peak_enabled=True,
                       district_presets=["Barbarian Camp", "Balloon Lagoon", "Dragon Cliffs"]),
-            MagicMock(user_id="222", elo=1200, capital_peak_enabled=True,
+            MagicMock(user_id="222", elo=1250, capital_peak_enabled=True,
                       district_presets=[None, None, None]),
         ]
         match = MagicMock(token="TOKEN", base_submission=False, insert=AsyncMock())
         with patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'), return_value=match) as match_type, \
                 patch_sites(('elo_bot.features.matches.lifecycle.get_base_quality', 'elo_bot.features.matches.attack_bases.get_base_quality'), return_value=("Good", "Good")), \
-                patch_sites(('elo_bot.extensions.match.datetime', 'elo_bot.extensions.match.queue.datetime', 'elo_bot.extensions.match.lifecycle.datetime', 'elo_bot.extensions.match.bases.datetime', 'elo_bot.extensions.match.hosting.datetime', 'elo_bot.features.queue.state.datetime', 'elo_bot.features.queue.matching.datetime', 'elo_bot.features.matches.resources.datetime', 'elo_bot.features.matches.lifecycle.datetime', 'elo_bot.features.matches.attack_bases.datetime', 'elo_bot.features.results.recording.datetime')) as clock:
+                patch_sites(('elo_bot.extensions.match.queue.datetime', 'elo_bot.extensions.match.lifecycle.datetime', 'elo_bot.extensions.match.bases.datetime', 'elo_bot.extensions.match.hosting.datetime', 'elo_bot.features.queue.state.datetime', 'elo_bot.features.queue.matching.datetime', 'elo_bot.features.matches.resources.datetime', 'elo_bot.features.matches.lifecycle.datetime', 'elo_bot.features.matches.attack_bases.datetime', 'elo_bot.features.results.recording.datetime')) as clock:
             clock.now.return_value.timestamp.return_value = 1000.0
             await initiate_match(bot, *players)
 
@@ -145,6 +145,7 @@ class TestMatchCommands(MatchCommandsCase):
         self.assertTrue(created["confirmation_tracking"])
         self.assertEqual((ready.confirmed_at, ready.confirmation_method), (1000.0, "ready"))
         self.assertEqual((waiting.confirmed_at, waiting.confirmation_method), (None, None))
+        self.assertEqual((ready.matched_elo, waiting.matched_elo), (1200, 1250))
 
     async def test_initiate_match_randomizes_unavailable_conditional_presets_for_both_players(self):
         # Given: both players stored unavailable conditional presets in their canonical slots
@@ -431,7 +432,7 @@ class TestMatchCommands(MatchCommandsCase):
         match = MagicMock(insert=AsyncMock())
 
         with patch("elo_bot.extensions.challenge.Player") as mock_player, \
-                patch("elo_bot.extensions.challenge.Match") as mock_match, \
+                patch_sites(("elo_bot.extensions.challenge.Match", "elo_bot.features.matches.challenges.Match")) as mock_match, \
                 patch("elo_bot.extensions.challenge.datetime") as mock_datetime, \
                 patch.object(ServerState, "current", new=AsyncMock(return_value=MagicMock(queue_disabled=False))), \
                 patch.object(OverrideCode, "is_valid", new=AsyncMock(return_value=False)), \
@@ -504,7 +505,7 @@ class TestMatchCommands(MatchCommandsCase):
 
         mock_sync_slots.assert_awaited_once_with(bot=self.bot)
 
-    @patch_sites(('elo_bot.extensions.match.ServerState.current', 'elo_bot.extensions.match.queue.ServerState.current', 'elo_bot.extensions.match.dashboards.ServerState.current', 'elo_bot.features.queue.matching.ServerState.current', 'elo_bot.features.matches.tips.ServerState.current'), new_callable=AsyncMock)
+    @patch_sites(('elo_bot.extensions.match.queue.ServerState.current', 'elo_bot.extensions.match.dashboards.ServerState.current', 'elo_bot.features.queue.matching.ServerState.current', 'elo_bot.features.matches.tips.ServerState.current'), new_callable=AsyncMock)
     @patch_sites(('elo_bot.extensions.match.sync_base_store_slots', 'elo_bot.extensions.match.base_store.sync_base_store_slots', 'elo_bot.extensions.match.dashboards.sync_base_store_slots'), new_callable=AsyncMock)
     async def test_on_start_runs_inactive_thread_cleanup_only_on_main_bot(self, _mock_sync_slots, mock_state):
         mock_state.return_value = MagicMock(last_matching=None)

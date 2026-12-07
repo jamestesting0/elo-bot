@@ -3,64 +3,39 @@ import secrets
 from interactions import utils
 
 import interactions as ipy
-from elo_bot.discord.message_edits import edit_channel_message
+from elo_bot.discord.message_edits import MessageEditUnconfirmed, edit_channel_message
 from elo_bot.config.presentation import FOOTER_TEXT, ORDINAL_REPRESENTATIONS
-from elo_bot.discord.embeds import embed_color, footer_image
+from elo_bot.discord.embeds import embed_color, embed_edit_payload, footer_image
 from elo_bot.config.ids import COMMAND_CHANNEL, ELO_BLACKLIST_ROLE, GUILD_IDS, INFO_CHANNEL, LVL3_ROLES
 from elo_bot.config.emojis import CROSS_EMOJI, ERROR_EMOJI, IMPORTANT_EMOJI, SUCCESS_EMOJI, TICK_EMOJI
 from elo_bot.discord.decorators import reset_cooldown_on_error
-from elo_bot.features.matches.challenges import weekly_challenge_balance
+from elo_bot.features.matches.challenges import (
+    CHALLENGE_ACCEPT_LOCK,
+    accept_challenge,
+    available_challenges,
+    challenge_week,
+    get_last_challenge,
+    has_challenge_slot,
+    in_other_challenge,
+)
 from elo_bot.features.matches.cleanup import delete_unreserved_match
-from elo_bot.db import Participant, Match, Player, RecordedMatch, MatchPlayerStats, OverrideCode, ServerState
+from elo_bot.db import Participant, Match, Player, OverrideCode, ServerState
 import asyncio
+import logging
+from typing import Literal
 import re
 from datetime import datetime
 from elo_bot.discord.mentions import mention_user
 from elo_bot.features.queue.policy import QUEUE_OPERATION_LOCK
 from elo_bot.features.matches.lifecycle import confirm_match, get_district_options
+from elo_bot.features.matches.messages import SUBMIT_BASES_HINT
 from elo_bot.features.matches.occupancy import is_player_occupied
 from elo_bot.core.finals import FinalError
-from elo_bot.core.match_results import is_match_decided
-from elo_bot.features.tokens.challenge_items import accept_challenge, insert_challenge, owned_challenge_code
+from elo_bot.core.match_results import is_match_finished
+from elo_bot.features.tokens.challenge_items import insert_challenge, owned_challenge_code
 
 
-CHALLENGE_ACCEPT_LOCK = asyncio.Lock()
 CHALLENGE_OVERRIDE_HINT = "Buy Challenge Override in `/tokens shop`."
-
-
-def get_last_challenge(player_matches: list[RecordedMatch], player_id: str) -> MatchPlayerStats | None:
-    # sort matches by ID to ensure the correct order
-    sorted_matches = sorted(player_matches, key=lambda m: int(m.id))
-
-    count = 0
-    for match in reversed(sorted_matches):
-        if count >= 5:
-            return None
-
-        if match.is_challenge:
-            return match.players[player_id]
-
-        count += 1
-
-    return None
-
-
-async def available_challenges(player: Player, now: float) -> int:
-    """Deduct accepted challenges whose results are not yet in the player's history."""
-    balance = weekly_challenge_balance(player.matches, now)
-    recorded_ids = {match.id for match in player.matches}
-    accepted_matches = await Match.find({
-        "is_challenge": True,
-        "participants.user_id": player.user_id,
-        "participants": {"$not": {"$elemMatch": {"confirmed": {"$ne": True}}}},
-    }).to_list()
-    for match in accepted_matches:
-        record_id = match.recorded_match_id
-        if match.result_operation and match.result_operation.record:
-            record_id = match.result_operation.record.id
-        if record_id not in recorded_ids:
-            balance = max(0, balance - 1)
-    return balance
 
 
 class ChallengeCommands(ipy.Extension):
@@ -242,29 +217,26 @@ class ChallengeCommands(ipy.Extension):
 
             return
 
-        current_week = datetime.now().strftime("%U")
-        current_year = datetime.now().year
-
-        # ensure last_challenged has 2 elements
-        if len(player.last_challenged) < 2:
-            player.last_challenged = ["", ""]
-
-        if all(record == f"{current_year}.{current_week}" for record in player.last_challenged):
+        if not has_challenge_slot(player.last_challenged, challenge_week(datetime.now())):
             await ctx.send(f"{ERROR_EMOJI} You may only challenge twice per week.",
                            ephemeral=True)
             await self.challenge_send.cooldown.reset(ctx)
 
             return
 
-        player_occupied = await is_player_occupied(str(ctx.author.id))
-        if player_occupied:
-            await ctx.send(
-                f"{ERROR_EMOJI} {player_occupied.message}",
-                components=player_occupied.component,
-                ephemeral=True,
-            )
-            await self.challenge_send.cooldown.reset(ctx)
+        async def challenge_conflict() -> str | None:
+            # Each player takes part in one challenge at a time, counting pending invitations.
+            occupied = await is_player_occupied(str(ctx.author.id), challenge=True)
+            if occupied:
+                return occupied.message
+            if await is_player_occupied(str(opponent.id), challenge=True):
+                return f"{opponent.mention} already has a challenge in progress."
+            return None
 
+        conflict = await challenge_conflict()
+        if conflict:
+            await ctx.send(f"{ERROR_EMOJI} {conflict}", ephemeral=True)
+            await self.challenge_send.cooldown.reset(ctx)
             return
 
         if str(ctx.author.id) in opponent_player.blocked_users:
@@ -275,29 +247,28 @@ class ChallengeCommands(ipy.Extension):
 
             return
 
-        candidates = await Match.find({
+        same_pair = {
             "format": {"$ne": "elo_final_seven"},
-            "thread": {"$ne": None, "$exists": True},
             "participants": {
                 "$all": [
                     {"$elemMatch": {"user_id": str(ctx.author.id)}},
                     {"$elemMatch": {"user_id": str(opponent.id)}}
                 ]
             }
-        }).to_list()
+        }
+        async def same_pair_conflict() -> str | None:
+            # Two players never get a second unfinished match together; stored results decide, as in the queue.
+            for match in await Match.find(same_pair).to_list():
+                if is_match_finished(match):
+                    continue
+                if match.thread is None:
+                    return f"You already have a pending match against {opponent.mention}."
+                return f"You already have an ongoing match against {opponent.mention} in <#{match.thread}>."
+            return None
 
-        for match in candidates:
-            if is_match_decided(match):
-                continue
-            thread = await self.bot.fetch_channel(match.thread)
-            if not thread or thread.name.startswith("🔴"):
-                continue
-
-            await ctx.send(
-                f"{ERROR_EMOJI} You already have an on-going match against {opponent.mention} "
-                f"in <#{match.thread}>!.",
-                ephemeral=True
-            )
+        conflict = await same_pair_conflict()
+        if conflict:
+            await ctx.send(f"{ERROR_EMOJI} {conflict}", ephemeral=True)
             await self.challenge_send.cooldown.reset(ctx)
             return
 
@@ -331,14 +302,6 @@ class ChallengeCommands(ipy.Extension):
                 value=message
             )
 
-        if staff_override and not await OverrideCode.consume("challenge", override_code):
-            await ctx.send(
-                f"{ERROR_EMOJI} The override code has expired or was already used.",
-                ephemeral=True,
-            )
-            await self.challenge_send.cooldown.reset(ctx)
-            return
-
         # write the match data
         token = secrets.token_hex(8)
         challenger = Participant(
@@ -353,6 +316,19 @@ class ChallengeCommands(ipy.Extension):
         )
 
         async with QUEUE_OPERATION_LOCK:
+            # Another send or a ranked pairing may have committed since the checks above.
+            conflict = await challenge_conflict() or await same_pair_conflict()
+            if conflict:
+                await ctx.send(f"{ERROR_EMOJI} {conflict}", ephemeral=True)
+                await self.challenge_send.cooldown.reset(ctx)
+                return
+            if staff_override and not await OverrideCode.consume("challenge", override_code):
+                await ctx.send(
+                    f"{ERROR_EMOJI} The override code has expired or was already used.",
+                    ephemeral=True,
+                )
+                await self.challenge_send.cooldown.reset(ctx)
+                return
             matched_time = datetime.now().timestamp()
             challenger.confirmed_at = matched_time
             match = Match(
@@ -434,9 +410,8 @@ class ChallengeCommands(ipy.Extension):
 
         embed = ipy.Embed(
             title="**PENDING CHALLENGE!**",
-            description=f"A match thread opens when your opponent accepts. "
-                        f"You cannot use {self.bot.mention_command('match queue')} while this challenge is pending.\n"
-                        f"Cancel at any time, or it expires in 24 hours.",
+            description="A match thread opens when your opponent accepts.\n"
+                        "You can cancel until your opponent accepts. Unaccepted challenges expire after 24 hours.",
             fields=[ipy.EmbedField(name="**Opponent**", value=mention_user(opponent))],
             footer=ipy.EmbedFooter(text=FOOTER_TEXT, icon_url=footer_image()),
             color=embed_color()
@@ -449,7 +424,8 @@ class ChallengeCommands(ipy.Extension):
             custom_id=f"submit_bases|{token}",
         )
 
-        await ctx.author.send(embed=embed, components=ipy.ActionRow(cancel_button, submit_bases_button))
+        sender_controls = [cancel_button, submit_bases_button] if base_submission else [cancel_button]
+        await ctx.author.send(embed=embed, components=ipy.ActionRow(*sender_controls))
 
         await ctx.send(f"{SUCCESS_EMOJI} Your challenge is successfully sent!", ephemeral=True)
 
@@ -466,199 +442,114 @@ class ChallengeCommands(ipy.Extension):
 
         _, token = ctx.custom_id.split("|")
 
-        match = await Match.find_one(Match.token == token)
-        if match is None:
-            await ctx.send(
-                f"{ERROR_EMOJI} It seems that this match has been cancelled.",
-                ephemeral=True
-            )
-            return
-
-        participant = next((p for p in match.participants if p.user_id == str(ctx.author.id)), None)
-
-        if participant is None:
-            await ctx.send(f"{ERROR_EMOJI} This challenge is not awaiting your acceptance.", ephemeral=True)
-            return
-
-        # require all 3 districts to be chosen
-        for i, dist in enumerate(participant.districts):
-            if not dist:
-                await ctx.send(
-                    f"{ERROR_EMOJI} Please select a district for the "
-                    f"{i + 1}{'st' if i == 0 else 'nd' if i == 1 else 'rd'} select menu.",
-                    ephemeral=True
-                )
-                return
-
+        # Checked under the lock, where district choices and acceptance commit.
         async with CHALLENGE_ACCEPT_LOCK:
-            match = await Match.find_one(Match.token == token)
-            if match is None:
-                await ctx.send(f"{ERROR_EMOJI} It seems that this match has been cancelled.", ephemeral=True)
-                return
-            participant = next((p for p in match.participants if p.user_id == str(ctx.author.id)), None)
-            if participant is None or participant.confirmed:
-                await ctx.send(f"{ERROR_EMOJI} This challenge is not awaiting your acceptance.", ephemeral=True)
-                return
             now = datetime.now()
+            match = await Match.find_one(Match.token == token)
+            if await self._refuse_acceptance(ctx, match):
+                return
+            if now.timestamp() - match.matched_time >= 86400:
+                await ctx.send(f"{ERROR_EMOJI} This challenge has expired.", ephemeral=True)
+                return
+            sender_id = match.participants[0].user_id
             for entrant in match.participants:
                 player = await Player.find_one(Player.user_id == entrant.user_id, fetch_links=True)
-                if not player or (not match.challenge_activity_override and
-                                  not await available_challenges(player, now.timestamp())):
+                if player is None and entrant.user_id == sender_id:
+                    await ctx.send(f"{ERROR_EMOJI} The challenger is no longer registered.", ephemeral=True)
+                    return
+                if player is None:
+                    await ctx.send(f"{ERROR_EMOJI} You are not registered in the elo system, please register "
+                                   f"using the command `/player register`.", ephemeral=True)
+                    return
+                if not match.challenge_activity_override and not await available_challenges(player, now.timestamp()):
                     await ctx.send(
                         f"{ERROR_EMOJI} <@{entrant.user_id}> needs an unused normal ranked match from the past "
                         f"7 days to accept this challenge. Available challenges: `0`.",
                         ephemeral=True,
                     )
                     return
-                if entrant.user_id != str(ctx.author.id):
-                    week = f"{now.year}.{now.strftime('%U')}"
-                    if len(player.last_challenged) >= 2 and all(
-                        record == week for record in player.last_challenged
-                    ):
-                        await ctx.send(f"{ERROR_EMOJI} The challenger has already used both challenges this week.",
-                                       ephemeral=True)
-                        return
-
-            participant.confirmed = True
-            if match.confirmation_tracking:
-                participant.confirmed_at = datetime.now().timestamp()
-                participant.confirmation_method = "manual"
-            if match.token_challenge_use is not None:
-                try:
-                    await accept_challenge(match)
-                except FinalError as error:
-                    await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+                if entrant.user_id == sender_id and not has_challenge_slot(player.last_challenged, challenge_week(now)):
+                    await ctx.send(f"{ERROR_EMOJI} The challenger has already used both challenges this week.",
+                                   ephemeral=True)
                     return
-            else:
-                await match.save_changes()
+            for player_id, message in ((match.participants[1].user_id, "You are already in another challenge."),
+                                       (sender_id, "The challenger is already in another challenge.")):
+                if await in_other_challenge(player_id, match.id):
+                    await ctx.send(f"{ERROR_EMOJI} {message}", ephemeral=True)
+                    return
+            try:
+                await accept_challenge(match, now)
+            except FinalError as error:
+                await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+                return
 
-            # update challenger last_challenged
-            challenger_participant = next((p for p in match.participants if p.user_id != str(ctx.author.id)), None)
-            if challenger_participant:
-                challenger_player = await Player.find_one(Player.user_id == challenger_participant.user_id)
-                if challenger_player:
-                    if len(challenger_player.last_challenged) < 2:
-                        challenger_player.last_challenged = ["", ""]
+        # The acceptance is committed: a failed thread is retried by the confirmation sweep.
+        try:
+            thread_id = await confirm_match(self.bot, token)
+        except Exception:  # noqa: BROAD_EXCEPT_OK - the confirmation is committed and the sweep retries publication
+            logging.exception("Challenge %s accepted but its thread publication is incomplete", token)
+            thread_id = None
 
-                    for i in range(2):
-                        if challenger_player.last_challenged[i] != week:
-                            challenger_player.last_challenged[i] = week
-                            break
-                    await challenger_player.save_changes()
+        try:
+            await self._show_accepted_invitation(ctx.message, match)
+        except (ipy.errors.HTTPException, TimeoutError, OSError, MessageEditUnconfirmed):
+            logging.exception("Challenge %s accepted but its invitation could not be updated", token)
 
-        # replace the components with a Submit Bases button
-        submit_bases_button = ipy.Button(
-            style=ipy.ButtonStyle.GRAY,
-            label="Submit Bases",
-            emoji="📥",
-            custom_id=f"submit_bases|{token}",
-        )
-        await edit_channel_message(ctx.message, components=submit_bases_button)
-
-        # confirm the match and get thread ID
-        thread_id = await confirm_match(self.bot, token)
-
+        if thread_id is None:
+            await ctx.send(f"{IMPORTANT_EMOJI} The challenge is accepted. Its thread publication is incomplete "
+                           f"and will be retried.", ephemeral=True)
+            return
         await ctx.send(
             f"{SUCCESS_EMOJI} The match is now initiated, please determine the match "
             f"timing with your opponent in <#{thread_id}>",
             ephemeral=True
         )
 
+    @staticmethod
+    async def _show_accepted_invitation(message: ipy.Message, match: Match) -> None:
+        embed = message.embeds[0]
+        embed.title = "**Challenge Accepted**"
+        embed.description = SUBMIT_BASES_HINT if match.base_submission else None
+        submit_bases_button = ipy.Button(
+            style=ipy.ButtonStyle.GRAY,
+            label="Submit Bases",
+            emoji="📥",
+            custom_id=f"submit_bases|{match.token}",
+        )
+        await edit_channel_message(message, require_confirmation=True, embeds=[embed_edit_payload(embed)],
+                                   components=[submit_bases_button] if match.base_submission else [])
+
+    @staticmethod
+    async def _refuse_acceptance(ctx: ipy.ComponentContext, match: Match | None) -> bool:
+        if match is None:
+            await ctx.send(f"{ERROR_EMOJI} It seems that this match has been cancelled.", ephemeral=True)
+            return True
+        recipient = match.participants[1]
+        if recipient.user_id != str(ctx.author.id) or recipient.confirmed:
+            await ctx.send(f"{ERROR_EMOJI} This challenge is not awaiting your acceptance.", ephemeral=True)
+            return True
+        for i, dist in enumerate(recipient.districts):
+            if not dist:
+                await ctx.send(
+                    f"{ERROR_EMOJI} Please select a district for the "
+                    f"{i + 1}{'st' if i == 0 else 'nd' if i == 1 else 'rd'} select menu.",
+                    ephemeral=True
+                )
+                return True
+        return False
+
     @ipy.component_callback(re.compile(r"^challenge_reject\|\w+$"))
     async def challenge_reject_button(self, ctx: ipy.ComponentContext):
-        await ctx.defer(ephemeral=True)
-
-        if ctx.channel and str(ctx.channel.id) == COMMAND_CHANNEL and not ctx.message.contains_mention(ctx.author):
-            await ctx.send(
-                f"{ERROR_EMOJI} You cannot interact with another user's components.",
-                ephemeral=True,
-            )
-            return
-
-        _, token = ctx.custom_id.split("|")
-
-        match = await Match.find_one(Match.token == token)
-        if match is None:
-            await edit_channel_message(ctx.message, components=utils.misc_utils.disable_components(*ctx.message.components))
-            await ctx.send(f"{ERROR_EMOJI} It seems that this match is invalidated.", ephemeral=True)
-            return
-
-        # ask for confirmation
-        cancel_button = ipy.Button(
-            style=ipy.ButtonStyle.DANGER,
-            label="Cancel",
-            custom_id="cancel",
-            emoji=CROSS_EMOJI,
-        )
-        confirm_button = ipy.Button(
-            style=ipy.ButtonStyle.SUCCESS,
-            label="Confirm",
-            custom_id="confirm",
-            emoji=TICK_EMOJI,
-        )
-        button_actionrow = ipy.ActionRow(cancel_button, confirm_button)
-
-        msg = await ctx.send(
-            "Are you sure that you would like to **reject** the challenge?\n\n"
-            "*Note: you cannot undo this action.*",
-            components=button_actionrow,
-            ephemeral=True,
-        )
-
-        try:
-            res: ipy.ComponentContext = (
-                await self.bot.wait_for_component(
-                    components=button_actionrow, messages=int(msg.id), timeout=180
-                )
-            ).ctx
-        except asyncio.TimeoutError:
-            await ctx.delete(ctx.message)
-            return
-
-        # handle confirm / cancel
-        if res.custom_id == "confirm":
-            await res.defer(ephemeral=True)
-            async with CHALLENGE_ACCEPT_LOCK:
-                deleted = await delete_unreserved_match(match, pre_thread=True)
-            if not deleted:
-                await res.send(
-                    f"{ERROR_EMOJI} The challenge changed while rejection was being confirmed. It was not rejected.",
-                    ephemeral=True,
-                )
-                return
-
-            # notify both players
-            for participant in match.participants:
-                try:
-                    user = await self.bot.fetch_user(int(participant.user_id))
-                    if str(user.id) != str(ctx.author.id):
-                        await user.send(
-                            f"{IMPORTANT_EMOJI} Unfortunately, {ctx.author.mention} has decided to "
-                            f"**reject** your challenge."
-                        )
-                    else:
-                        await user.send(f"{IMPORTANT_EMOJI} You have **rejected** the challenge.")
-                except ipy.errors.Forbidden:
-                    pass
-
-            # disable the components on the original message
-            for actionrow in ctx.message.components:
-                for component in actionrow.components:
-                    component.disabled = True
-            await edit_channel_message(ctx.message, components=ctx.message.components)
-            await ctx.edit_origin(components=ipy.utils.misc_utils.disable_components(button_actionrow))
-
-            await res.send(f"{SUCCESS_EMOJI} The action is recorded.", ephemeral=True)
-
-        if res.custom_id == "cancel":
-            await ctx.edit_origin(components=ipy.utils.misc_utils.disable_components(button_actionrow))
-            await res.send(f"{SUCCESS_EMOJI} The action has been cancelled.", ephemeral=True)
+        await self._close_challenge(ctx, "reject")
 
     @ipy.component_callback(re.compile(r"^challenge_cancel\|\w+$"))
     async def challenge_cancel_button(self, ctx: ipy.ComponentContext):
-        await ctx.defer(ephemeral=True)
+        await self._close_challenge(ctx, "cancel")
 
+    async def _close_challenge(self, ctx: ipy.ComponentContext, action: Literal["reject", "cancel"]) -> None:
+        await ctx.defer(ephemeral=True)
         _, token = ctx.custom_id.split("|")
+        past, noun = ("rejected", "rejection") if action == "reject" else ("cancelled", "cancellation")
 
         match = await Match.find_one(Match.token == token)
         if match is None:
@@ -666,78 +557,74 @@ class ChallengeCommands(ipy.Extension):
             await ctx.send(f"{ERROR_EMOJI} It seems that this match is invalidated.", ephemeral=True)
             return
 
-        if all(p.confirmed for p in match.participants):
-            await edit_channel_message(ctx.message, components=utils.misc_utils.disable_components(*ctx.message.components))
-            await ctx.send(
-                f"{ERROR_EMOJI} The challenge is already accepted, is too late to cancel now.",
-                ephemeral=True
-            )
+        # The recipient rejects; the sender cancels.
+        actor = match.participants[1] if action == "reject" else match.participants[0]
+        if actor.user_id != str(ctx.author.id):
+            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
             return
 
-        cancel_button = ipy.Button(
-            style=ipy.ButtonStyle.DANGER, label="Cancel", custom_id="cancel", emoji=CROSS_EMOJI
-        )
-        confirm_button = ipy.Button(
-            style=ipy.ButtonStyle.SUCCESS, label="Confirm", custom_id="confirm", emoji=TICK_EMOJI
-        )
-        button_actionrow = ipy.ActionRow(cancel_button, confirm_button)
+        if all(p.confirmed for p in match.participants):
+            # The click may carry a stale card; the accepted card keeps its Submit Bases control.
+            await ctx.send(f"{ERROR_EMOJI} The challenge is already accepted, is too late to {action} now.",
+                           ephemeral=True)
+            return
 
+        cancel_button = ipy.Button(style=ipy.ButtonStyle.DANGER, label="Cancel", custom_id="cancel", emoji=CROSS_EMOJI)
+        confirm_button = ipy.Button(style=ipy.ButtonStyle.SUCCESS, label="Confirm", custom_id="confirm", emoji=TICK_EMOJI)
+        button_actionrow = ipy.ActionRow(cancel_button, confirm_button)
         msg = await ctx.send(
-            "Are you sure that you would like to **reject** the challenge?\n\n"
+            f"Are you sure that you would like to **{action}** the challenge?\n\n"
             "*Note: you cannot undo this action.*",
             components=button_actionrow,
             ephemeral=True,
         )
+
+        async def retire_prompt() -> None:
+            await ctx.edit(msg.id, components=utils.misc_utils.disable_components(button_actionrow))
 
         try:
             res: ipy.ComponentContext = (
                 await self.bot.wait_for_component(components=button_actionrow, messages=int(msg.id), timeout=180)
             ).ctx
         except asyncio.TimeoutError:
-            await ctx.delete(ctx.message)
+            # Only the prompt expires; the invitation keeps its controls.
+            await retire_prompt()
             return
 
-        if res.custom_id == "confirm":
-            await res.defer(ephemeral=True)
-            async with CHALLENGE_ACCEPT_LOCK:
-                deleted = await delete_unreserved_match(match, pre_thread=True)
-            if not deleted:
-                await res.send(
-                    f"{ERROR_EMOJI} The challenge changed while cancellation was being confirmed. It was not cancelled.",
-                    ephemeral=True,
-                )
-                return
-
-            p1_id = int(match.participants[0].user_id)
-            p2_id = int(match.participants[1].user_id)
-
-            player1 = await self.bot.fetch_user(p1_id)
-            player2 = await self.bot.fetch_user(p2_id)
-
-            for user in (player1, player2):
-                try:
-                    if str(user.id) != str(ctx.author.id):
-                        await user.send(
-                            f"{IMPORTANT_EMOJI} {ctx.author.mention} "
-                            f"has decided to **cancel** the challenge against you."
-                        )
-                    else:
-                        await user.send(f"{IMPORTANT_EMOJI} You have **cancelled** the challenge.")
-                except ipy.errors.Forbidden:
-                    pass
-
-            # disable components in both messages
-            for actionrow in ctx.message.components:
-                for component in actionrow.components:
-                    component.disabled = True
-            await edit_channel_message(ctx.message, components=ctx.message.components)
-            await ctx.edit_origin(components=ipy.utils.misc_utils.disable_components(button_actionrow))
-
-            await res.send(f"{SUCCESS_EMOJI} The action is recorded.", ephemeral=True)
-
         if res.custom_id == "cancel":
-            await ctx.edit_origin(components=ipy.utils.misc_utils.disable_components(button_actionrow))
+            await retire_prompt()
             await res.send(f"{SUCCESS_EMOJI} The action has been cancelled.", ephemeral=True)
+            return
+
+        await res.defer(ephemeral=True)
+        async with CHALLENGE_ACCEPT_LOCK:
+            deleted = await delete_unreserved_match(match, pre_thread=True, missing_ok=False)
+        if not deleted:
+            await retire_prompt()
+            await res.send(
+                f"{ERROR_EMOJI} The challenge changed while {noun} was being confirmed. It was not {past}.",
+                ephemeral=True,
+            )
+            return
+
+        for participant in match.participants:
+            try:
+                user = await self.bot.fetch_user(int(participant.user_id))
+                if str(user.id) != str(ctx.author.id):
+                    if action == "reject":
+                        await user.send(f"{IMPORTANT_EMOJI} Unfortunately, {ctx.author.mention} has decided to "
+                                        f"**reject** your challenge.")
+                    else:
+                        await user.send(f"{IMPORTANT_EMOJI} {ctx.author.mention} "
+                                        f"has decided to **cancel** the challenge against you.")
+                else:
+                    await user.send(f"{IMPORTANT_EMOJI} You have **{past}** the challenge.")
+            except ipy.errors.Forbidden:
+                pass
+
+        await edit_channel_message(ctx.message, components=utils.misc_utils.disable_components(*ctx.message.components))
+        await retire_prompt()
+        await res.send(f"{SUCCESS_EMOJI} The action is recorded.", ephemeral=True)
 
     @base.subcommand(sub_cmd_name="disable", sub_cmd_description="To disable the challenge module")
     @ipy.check(ipy.has_any_role(*LVL3_ROLES))
@@ -835,7 +722,7 @@ class ChallengeCommands(ipy.Extension):
             if int(now - match.matched_time) < 86400:  # 24h
                 continue
             async with CHALLENGE_ACCEPT_LOCK:
-                deleted = await delete_unreserved_match(match, pre_thread=True)
+                deleted = await delete_unreserved_match(match, pre_thread=True, missing_ok=False)
             if not deleted:
                 continue
 

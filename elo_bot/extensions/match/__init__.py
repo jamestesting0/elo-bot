@@ -6,9 +6,7 @@ import interactions as ipy
 from pymongo.errors import PyMongoError
 from elo_bot.config.ids import BOT_ID
 from elo_bot.config.settings import HELPER_API_BASE_URL, HELPER_API_KEY
-from elo_bot.db import ServerState
 import coc
-from datetime import datetime, timezone
 from elo_bot.features.base_store.match_adapters import sync_base_store_slots
 from elo_bot.extensions.match import groups
 from elo_bot.extensions.match.queue import QueueCommands
@@ -187,19 +185,4 @@ class MatchCommands(QueueCommands, MatchLifecycleCommands, MatchStakeCommands, M
         self.raid_weekend_start_notify.start()
         self.raid_weekend_auto_store.start()
 
-        try:
-            last_matching_timestamp = (await ServerState.current()).last_matching
-        except (PyMongoError, ipy.errors.HTTPException, RuntimeError):
-            logging.exception("Unable to read matchmaking state at startup")
-            self.create_matches.start()
-            return
-        if last_matching_timestamp:
-            last_matching = datetime.fromtimestamp(last_matching_timestamp, tz=timezone.utc)
-            now = datetime.now(timezone.utc)
-            # A future timestamp (clock skew) must not delay us more than one interval.
-            diff = max(0, (now - last_matching).total_seconds())
-            if diff < 10800:
-                await asyncio.sleep(10800 - diff)
-
-        await self.create_matches()
         self.create_matches.start()

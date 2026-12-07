@@ -5,6 +5,7 @@ import time
 from datetime import datetime
 
 import interactions as ipy
+from pymongo import ReturnDocument
 import validators
 from beanie import PydanticObjectId
 from beanie.odm.operators.find.comparison import In
@@ -76,6 +77,19 @@ class MatchBaseCommands:
             return False
         return True
 
+    @staticmethod
+    async def _reply_base_submission_requested(ctx: ipy.ComponentContext, both_confirmed: bool) -> None:
+        if both_confirmed:
+            # Both players confirmed; the districts are set when the thread opens.
+            await ctx.send(f"{IMPORTANT_EMOJI} The match thread is being opened. "
+                           f"We will let the helpers know that you wish to submit bases!", ephemeral=True)
+        else:
+            await ctx.send(
+                f"{ERROR_EMOJI} Must wait for your opponent to confirm districts first. "
+                f"However, we will let the helpers know that you wish to submit bases!",
+                ephemeral=True
+            )
+
     @ipy.component_callback(re.compile(r"^submit_bases\|\w+$"))
     async def submit_bases_button(self, ctx: ipy.ComponentContext):
         if ctx.channel and int(ctx.channel.id) == COMMAND_CHANNEL and not ctx.message.contains_mention(ctx.author):
@@ -105,10 +119,13 @@ class MatchBaseCommands:
             await ctx.send(f"{ERROR_EMOJI} Submit your bases with `/match base submit` in this thread.", ephemeral=True)
             return
 
-        if author_id == match.participants[0].user_id:
-            player_index, opp_index = 0, 1
-        else:
-            player_index, opp_index = 1, 0
+        # A public fallback message can mention other users, so match the caller against the stored players.
+        participant_ids = [participant.user_id for participant in match.participants[:2]]
+        if author_id not in participant_ids:
+            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
+            return
+        player_index = participant_ids.index(author_id)
+        opp_index = 1 - player_index
 
         # 10-minute cutoff:
         # - non-war: shared scheduled time (we store in times[0]/times[1])
@@ -135,15 +152,19 @@ class MatchBaseCommands:
         # require opponent to confirm districts first
         # (in this model, final_districts must be fully set)
         if not all(match.final_districts):
-            await ctx.send(
-                f"{ERROR_EMOJI} Must wait for your opponent to confirm districts first. "
-                f"However, we will let the helpers know that you wish to submit bases!",
-                ephemeral=True
-            )
-            # mark intent
-            match.participants[player_index].submit_bases = True
-            await match.save_changes()
-            return
+            # The request counts only while the thread is unopened: confirm_match reads it after binding.
+            requested = await match.get_pymongo_collection().find_one_and_update(
+                {"_id": match.id, "thread": None}, {"$set": {f"participants.{player_index}.submit_bases": True}},
+                return_document=ReturnDocument.AFTER)
+            if requested is not None:
+                # The stored match, not the earlier read, says whether an acceptance has committed meanwhile.
+                await self._reply_base_submission_requested(
+                    ctx, all(participant.get("confirmed") for participant in requested["participants"]))
+                return
+            match = await Match.find_one(Match.token == token)
+            if match is None:
+                await ctx.send(f"{ERROR_EMOJI} It seems that this match has been cancelled.", ephemeral=True)
+                return
 
         participant = match.participants[player_index]
         modal = ipy.Modal(title="Base Submission", custom_id=f"submit_bases_modal|{token}")

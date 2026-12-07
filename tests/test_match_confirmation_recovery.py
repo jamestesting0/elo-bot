@@ -81,7 +81,9 @@ class TestMatchConfirmationRecovery(unittest.IsolatedAsyncioTestCase):
 
         self.thread.history = history
         self.thread.send = AsyncMock(side_effect=self.send_message)
-        self.channel = MagicMock(create_private_thread=AsyncMock(return_value=self.thread))
+        self.active_threads: list = []
+        self.channel = MagicMock(id=MATCH_CHANNEL, create_private_thread=AsyncMock(return_value=self.thread))
+        self.channel.fetch_active_threads = AsyncMock(side_effect=lambda: SimpleNamespace(threads=list(self.active_threads)))
         self.bot = MagicMock()
         self.bot.user.id = 999
         self.bot.fetch_channel = AsyncMock(side_effect=lambda channel_id: (
@@ -289,6 +291,236 @@ class TestMatchConfirmationRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.messages[0].pinned)
         self.channel.create_private_thread.assert_not_awaited()
 
+    def setup_copy(self, marker: str, thread_id: int = 456) -> MagicMock:
+        """Another active thread under this match's setup name; deleting it removes it from the active list."""
+        copy = MagicMock(id=thread_id, type=ipy.ChannelType.GUILD_PRIVATE_THREAD, parent_id=MATCH_CHANNEL,
+                         owner_id=999, edit=AsyncMock(), send=AsyncMock(side_effect=self.send_message))
+        copy.name = marker
+        copy.delete = AsyncMock(side_effect=lambda: self.active_threads.remove(copy))
+        return copy
+
+    def new_thread_setup(self) -> tuple[str, list[str]]:
+        """A threadless match whose thread Discord creates under the match's setup name."""
+        self.persisted.thread = None
+        self.persisted.thread_message_id = None
+        self.persisted._save_state()
+        marker = f"🟡 Match setup · {self.persisted.id}"
+        self.thread.type = ipy.ChannelType.GUILD_PRIVATE_THREAD
+        self.thread.parent_id, self.thread.owner_id, self.thread.name = MATCH_CHANNEL, 999, marker
+        renames: list[str] = []
+
+        async def rename(*, name):
+            renames.append(name)
+            self.thread.name = name
+
+        self.thread.edit = AsyncMock(side_effect=rename)
+        return marker, renames
+
+    async def test_lost_create_reply_is_recovered_without_a_second_thread(self) -> None:
+        self.new_thread_setup()
+
+        async def create_then_lose_reply(**_kwargs):
+            self.active_threads.append(self.thread)
+            raise self.unavailable()
+
+        self.channel.create_private_thread.side_effect = create_then_lose_reply
+        with self.assertRaises(ipy.errors.DiscordError):
+            await match_lifecycle_module.confirm_match(self.bot, "TOKEN")
+        await match_lifecycle_module.confirm_match(self.bot, "TOKEN")
+
+        self.channel.create_private_thread.assert_awaited_once()
+        self.assertEqual(self.persisted.thread, "123")
+        self.assertEqual(len(self.messages), 1)
+
+    async def test_failed_thread_id_save_is_recovered_without_a_second_thread(self) -> None:
+        self.new_thread_setup()
+
+        async def create(**_kwargs):
+            self.active_threads.append(self.thread)
+            return self.thread
+
+        self.channel.create_private_thread.side_effect = create
+        with patch.object(Match, "set", new=AsyncMock(side_effect=PyMongoError("write failed"))), \
+                self.assertRaises(PyMongoError):
+            await match_lifecycle_module.confirm_match(self.bot, "TOKEN")
+        await match_lifecycle_module.confirm_match(self.bot, "TOKEN")
+
+        self.channel.create_private_thread.assert_awaited_once()
+        self.assertEqual(self.persisted.thread, "123")
+
+    async def test_new_thread_takes_its_setup_name_and_is_renamed_before_the_announcement(self) -> None:
+        marker, renames = self.new_thread_setup()
+        order: list[str] = []
+        self.thread.edit.side_effect = lambda *, name: (order.append("rename"), renames.append(name))
+        announce = self.thread.send.side_effect
+
+        async def send(*args, **kwargs):
+            order.append("announce")
+            return await announce(*args, **kwargs)
+
+        self.thread.send.side_effect = send
+        await match_lifecycle_module.confirm_match(self.bot, "TOKEN")
+
+        self.assertEqual(self.channel.create_private_thread.await_args.kwargs["name"], marker)
+        self.assertEqual(order, ["rename", "announce"])
+        self.assertTrue(renames[0].startswith("🟡 ") and "Match setup" not in renames[0])
+
+    async def test_failed_rename_is_retried_without_a_second_thread(self) -> None:
+        _, renames = self.new_thread_setup()
+        rename = self.thread.edit.side_effect
+        self.thread.edit.side_effect = [self.unavailable(), None]
+
+        with self.assertRaises(ipy.errors.DiscordError):
+            await match_lifecycle_module.confirm_match(self.bot, "TOKEN")
+        self.thread.edit.side_effect = rename
+        await match_lifecycle_module.confirm_match(self.bot, "TOKEN")
+
+        self.channel.create_private_thread.assert_awaited_once()
+        self.assertEqual(len(renames), 1)
+        self.assertEqual(len(self.messages), 1)
+
+    async def test_the_oldest_leftover_setup_thread_is_adopted(self) -> None:
+        marker, _ = self.new_thread_setup()
+        newer = self.setup_copy(marker)
+        self.active_threads.extend([newer, self.thread])
+
+        await match_lifecycle_module.confirm_match(self.bot, "TOKEN")
+
+        self.channel.create_private_thread.assert_not_awaited()
+        self.assertEqual(self.persisted.thread, "123")
+        newer.delete.assert_awaited_once()
+
+    async def test_a_create_call_that_made_two_threads_binds_the_first_and_deletes_the_copy(self) -> None:
+        # The SDK retries 500/502/504 inside one create call, so a call can create a thread and then another.
+        marker, _ = self.new_thread_setup()
+        copy = self.setup_copy(marker)
+
+        async def create_twice(**_kwargs):
+            self.active_threads.extend([self.thread, copy])
+            return copy
+
+        self.channel.create_private_thread.side_effect = create_twice
+        await match_lifecycle_module.confirm_match(self.bot, "TOKEN")
+
+        self.channel.create_private_thread.assert_awaited_once()
+        self.assertEqual(self.persisted.thread, "123")
+        copy.delete.assert_awaited_once()
+        self.assertEqual(len(self.messages), 1)
+
+    async def test_a_failed_copy_deletion_leaves_the_match_unpublished_until_it_succeeds(self) -> None:
+        marker, _ = self.new_thread_setup()
+        copy = self.setup_copy(marker)
+        remove = copy.delete.side_effect
+        self.active_threads.extend([self.thread, copy])
+        # A timeout, and interactions.py returning normally after exhausting its retries, both leave the copy.
+        for failure in (TimeoutError(), None):
+            with self.subTest(failure=type(failure).__name__):
+                copy.delete.side_effect = failure
+                with self.assertRaises(TimeoutError if failure else lifecycle_module.DuplicateSetupThreads):
+                    await match_lifecycle_module.confirm_match(self.bot, "TOKEN")
+                self.assertIsNone(self.persisted.thread)
+
+        def already_gone():
+            remove()
+            raise ipy.errors.NotFound(MagicMock(status=404, reason="Unknown Channel"))
+
+        copy.delete.side_effect = already_gone
+        await match_lifecycle_module.confirm_match(self.bot, "TOKEN")
+
+        self.assertEqual(self.persisted.thread, "123")
+        self.assertEqual(copy.delete.await_count, 3)
+        self.assertEqual(len(self.messages), 1)
+
+    async def test_a_chosen_thread_that_vanished_during_cleanup_is_not_bound(self) -> None:
+        marker, _ = self.new_thread_setup()
+        copy = self.setup_copy(marker)
+        remove_copy = copy.delete.side_effect
+        self.active_threads.extend([self.thread, copy])
+
+        def remove_both():
+            remove_copy()
+            self.active_threads.remove(self.thread)
+
+        copy.delete.side_effect = remove_both
+        with self.assertRaises(lifecycle_module.DuplicateSetupThreads):
+            await match_lifecycle_module.confirm_match(self.bot, "TOKEN")
+        self.assertIsNone(self.persisted.thread)
+
+        # The next attempt finds no setup thread and creates one.
+        self.channel.create_private_thread.side_effect = lambda **_kwargs: self.active_threads.append(self.thread) or self.thread
+        await match_lifecycle_module.confirm_match(self.bot, "TOKEN")
+        self.channel.create_private_thread.assert_awaited_once()
+        self.assertEqual(self.persisted.thread, "123")
+
+    async def test_a_base_request_saved_while_the_thread_was_created_reaches_the_announcement(self) -> None:
+        self.new_thread_setup()
+        self.persisted.base_submission = True
+        self.persisted._save_state()
+
+        async def create_while_a_request_is_saved(**_kwargs):
+            # The player's Submit Bases click lands while Discord creates the thread, before it is bound.
+            self.persisted.participants[1].submit_bases = True
+            self.active_threads.append(self.thread)
+            return self.thread
+
+        async def set_fields(document, updates, **_kwargs):
+            # MongoDB applies only these paths; Beanie then merges the stored document into the local one.
+            stored = self.persisted.model_dump(by_alias=True)
+            for path, value in updates.items():
+                *parents, last = path.split(".")
+                target = stored
+                for key in parents:
+                    target = target[int(key)] if isinstance(target, list) else target[key]
+                target[int(last) if isinstance(target, list) else last] = copy.deepcopy(value)
+            self.persisted = Match.model_validate(stored)
+            self.persisted._save_state()
+            for field in ("thread", "final_districts", "participants"):
+                setattr(document, field, copy.deepcopy(getattr(self.persisted, field)))
+            return document
+
+        # Presets change the participants' bases, so binding must not write the whole participants list back.
+        preset = SimpleNamespace(link="https://link.test/base", image_url="https://image.test/base",
+                                 expiration_date=4_000_000_000)
+        self.players.find_one = AsyncMock(return_value=SimpleNamespace(
+            base_presets={district: preset for participant in self.persisted.participants
+                          for district in participant.districts}))
+        self.channel.create_private_thread.side_effect = create_while_a_request_is_saved
+        with patch.object(Match, "set", new=set_fields):
+            await match_lifecycle_module.confirm_match(self.bot, "TOKEN")
+
+        self.assertTrue(self.persisted.participants[1].submit_bases)
+        notes = [field.value for field in self.messages[0].embeds[0].fields if field.name == "**Notes**"]
+        self.assertIn("wish to submit bases", "".join(notes))
+
+    async def test_missing_player_creates_no_thread(self) -> None:
+        self.persisted.base_submission = True
+        self.persisted.thread = None
+        self.persisted._save_state()
+        self.players.find_one = AsyncMock(return_value=None)
+
+        with self.assertRaises(lifecycle_module.MatchPlayerUnavailable):
+            await match_lifecycle_module.confirm_match(self.bot, "TOKEN")
+
+        self.channel.create_private_thread.assert_not_awaited()
+        self.assertIsNone(self.persisted.thread)
+
+    async def test_sweep_continues_after_a_match_with_a_missing_player(self) -> None:
+        first, second = [self.persisted.model_copy(update={"token": token, "thread": None})
+                         for token in ("FIRST", "SECOND")]
+        self.model.find.return_value.to_list = AsyncMock(return_value=[first, second])
+        cog = match_module.MatchCommands(self.bot)
+        with patch_sites(('elo_bot.extensions.match.lifecycle.confirm_match', 'elo_bot.features.matches.lifecycle.confirm_match'), new_callable=AsyncMock) as confirm:
+            # TypeError: interactions.py after exhausting its retries; ValueError: the match was removed meanwhile.
+            for failure in (lifecycle_module.MatchPlayerUnavailable("FIRST has no player"), TimeoutError(),
+                            TypeError("'NoneType' object is not subscriptable"),
+                            ValueError("No match found with token=FIRST")):
+                with self.subTest(failure=type(failure).__name__):
+                    confirm.reset_mock()
+                    confirm.side_effect = [failure, "123"]
+                    with self.assertLogs(level="ERROR"):
+                        await cog.auto_match_confirm.callback.func(cog)
+                    self.assertEqual([call.args[1] for call in confirm.await_args_list], ["FIRST", "SECOND"])
+
     async def test_failed_confirmation_save_does_not_stop_next_match(self) -> None:
         first = self.persisted.model_copy(deep=True)
         first.token, first.thread, first.matched_time = "FIRST", None, 1
@@ -296,14 +528,16 @@ class TestMatchConfirmationRecovery(unittest.IsolatedAsyncioTestCase):
         second = self.persisted.model_copy(deep=True)
         second.token, second.thread = "SECOND", "456"
         self.model.find.return_value.to_list = AsyncMock(return_value=[first, second])
-        self.model.find_one.side_effect = None
-        self.model.find_one.return_value = first.model_copy(deep=True)
+        self.model.find_one.side_effect = lambda *_args, **_kwargs: first.model_copy(deep=True)
         cog = match_module.MatchCommands(self.bot)
-        with patch.object(Match, "save_changes", new_callable=AsyncMock, side_effect=PyMongoError("write failed")):
-            with patch_sites(('elo_bot.extensions.match.lifecycle.confirm_match', 'elo_bot.features.matches.lifecycle.confirm_match'), new_callable=AsyncMock) as confirm:
+        # AttributeError: Beanie saving a match that `/data reset` removed after the sweep read it.
+        for failure in (PyMongoError("write failed"), AttributeError("removed mid-sweep")):
+            with self.subTest(failure=type(failure).__name__), \
+                    patch.object(Match, "save_changes", new_callable=AsyncMock, side_effect=failure), \
+                    patch_sites(('elo_bot.extensions.match.lifecycle.confirm_match', 'elo_bot.features.matches.lifecycle.confirm_match'), new_callable=AsyncMock) as confirm:
                 with self.assertLogs(level="ERROR"):
                     await cog.auto_match_confirm.callback.func(cog)
-        self.assertEqual([call.args[1] for call in confirm.await_args_list], ["SECOND"])
+                self.assertEqual([call.args[1] for call in confirm.await_args_list], ["SECOND"])
 
     async def test_manual_confirmation_persists_first_timestamp(self) -> None:
         self.persisted.confirmation_tracking = True
@@ -313,7 +547,7 @@ class TestMatchConfirmationRecovery(unittest.IsolatedAsyncioTestCase):
         cog = match_module.MatchCommands(self.bot)
         ctx = SimpleNamespace(send=AsyncMock())
         match = self.persisted.model_copy(deep=True)
-        with patch_sites(('elo_bot.extensions.match.datetime', 'elo_bot.extensions.match.queue.datetime', 'elo_bot.extensions.match.lifecycle.datetime', 'elo_bot.extensions.match.bases.datetime', 'elo_bot.extensions.match.hosting.datetime', 'elo_bot.features.queue.state.datetime', 'elo_bot.features.queue.matching.datetime', 'elo_bot.features.matches.resources.datetime', 'elo_bot.features.matches.lifecycle.datetime', 'elo_bot.features.matches.attack_bases.datetime', 'elo_bot.features.results.recording.datetime')) as clock:
+        with patch_sites(('elo_bot.extensions.match.queue.datetime', 'elo_bot.extensions.match.lifecycle.datetime', 'elo_bot.extensions.match.bases.datetime', 'elo_bot.extensions.match.hosting.datetime', 'elo_bot.features.queue.state.datetime', 'elo_bot.features.queue.matching.datetime', 'elo_bot.features.matches.resources.datetime', 'elo_bot.features.matches.lifecycle.datetime', 'elo_bot.features.matches.attack_bases.datetime', 'elo_bot.features.results.recording.datetime')) as clock:
             clock.now.return_value.timestamp.return_value = 1500.0
             await cog._confirm_match_participant(ctx, match, match.participants[0], match.participants[1], "TOKEN")
             clock.now.return_value.timestamp.return_value = 1600.0
@@ -346,7 +580,7 @@ class TestMatchConfirmationRecovery(unittest.IsolatedAsyncioTestCase):
             side_effect=lambda: [self.persisted.model_copy(deep=True)],
         )
         cog = match_module.MatchCommands(self.bot)
-        with patch_sites(('elo_bot.extensions.match.datetime', 'elo_bot.extensions.match.queue.datetime', 'elo_bot.extensions.match.lifecycle.datetime', 'elo_bot.extensions.match.bases.datetime', 'elo_bot.extensions.match.hosting.datetime', 'elo_bot.features.queue.state.datetime', 'elo_bot.features.queue.matching.datetime', 'elo_bot.features.matches.resources.datetime', 'elo_bot.features.matches.lifecycle.datetime', 'elo_bot.features.matches.attack_bases.datetime', 'elo_bot.features.results.recording.datetime')) as clock, \
+        with patch_sites(('elo_bot.extensions.match.queue.datetime', 'elo_bot.extensions.match.lifecycle.datetime', 'elo_bot.extensions.match.bases.datetime', 'elo_bot.extensions.match.hosting.datetime', 'elo_bot.features.queue.state.datetime', 'elo_bot.features.queue.matching.datetime', 'elo_bot.features.matches.resources.datetime', 'elo_bot.features.matches.lifecycle.datetime', 'elo_bot.features.matches.attack_bases.datetime', 'elo_bot.features.results.recording.datetime')) as clock, \
                 patch_sites(('elo_bot.extensions.match.lifecycle.confirm_match', 'elo_bot.features.matches.lifecycle.confirm_match'), new_callable=AsyncMock):
             clock.now.return_value.timestamp.return_value = 44199.0
             await cog.auto_match_confirm.callback.func(cog)
@@ -370,7 +604,7 @@ class TestMatchConfirmationRecovery(unittest.IsolatedAsyncioTestCase):
         self.persisted.participants[1].confirmation_method = "manual"
         self.persisted._save_state()
         cog = match_module.MatchCommands(self.bot)
-        with patch_sites(('elo_bot.extensions.match.datetime', 'elo_bot.extensions.match.queue.datetime', 'elo_bot.extensions.match.lifecycle.datetime', 'elo_bot.extensions.match.bases.datetime', 'elo_bot.extensions.match.hosting.datetime', 'elo_bot.features.queue.state.datetime', 'elo_bot.features.queue.matching.datetime', 'elo_bot.features.matches.resources.datetime', 'elo_bot.features.matches.lifecycle.datetime', 'elo_bot.features.matches.attack_bases.datetime', 'elo_bot.features.results.recording.datetime')) as clock:
+        with patch_sites(('elo_bot.extensions.match.queue.datetime', 'elo_bot.extensions.match.lifecycle.datetime', 'elo_bot.extensions.match.bases.datetime', 'elo_bot.extensions.match.hosting.datetime', 'elo_bot.features.queue.state.datetime', 'elo_bot.features.queue.matching.datetime', 'elo_bot.features.matches.resources.datetime', 'elo_bot.features.matches.lifecycle.datetime', 'elo_bot.features.matches.attack_bases.datetime', 'elo_bot.features.results.recording.datetime')) as clock:
             clock.now.return_value.timestamp.return_value = 44200.0
             await cog.auto_match_confirm.callback.func(cog)
 
@@ -383,7 +617,7 @@ class TestMatchConfirmationRecovery(unittest.IsolatedAsyncioTestCase):
             participant.confirmed = False
         self.model.find.return_value.to_list = AsyncMock(return_value=[self.persisted])
         cog = match_module.MatchCommands(self.bot)
-        with patch_sites(('elo_bot.extensions.match.datetime', 'elo_bot.extensions.match.queue.datetime', 'elo_bot.extensions.match.lifecycle.datetime', 'elo_bot.extensions.match.bases.datetime', 'elo_bot.extensions.match.hosting.datetime', 'elo_bot.features.queue.state.datetime', 'elo_bot.features.queue.matching.datetime', 'elo_bot.features.matches.resources.datetime', 'elo_bot.features.matches.lifecycle.datetime', 'elo_bot.features.matches.attack_bases.datetime', 'elo_bot.features.results.recording.datetime')) as clock, \
+        with patch_sites(('elo_bot.extensions.match.queue.datetime', 'elo_bot.extensions.match.lifecycle.datetime', 'elo_bot.extensions.match.bases.datetime', 'elo_bot.extensions.match.hosting.datetime', 'elo_bot.features.queue.state.datetime', 'elo_bot.features.queue.matching.datetime', 'elo_bot.features.matches.resources.datetime', 'elo_bot.features.matches.lifecycle.datetime', 'elo_bot.features.matches.attack_bases.datetime', 'elo_bot.features.results.recording.datetime')) as clock, \
                 patch('elo_bot.extensions.match.lifecycle.cancel_match', new_callable=AsyncMock) as cancel:
             clock.now.return_value.timestamp.return_value = 44199.0
             await cog.auto_match_cancel.callback.func(cog)

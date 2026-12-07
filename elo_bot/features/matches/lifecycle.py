@@ -1,5 +1,6 @@
 import asyncio
 import copy
+import logging
 import random
 import secrets
 from collections.abc import Awaitable, Callable
@@ -108,8 +109,10 @@ async def initiate_match(
 
     token = secrets.token_hex(8)
 
-    p1 = Participant(user_id=str(user1.id), districts=p1_districts, confirmed=all(p1_districts))
-    p2 = Participant(user_id=str(user2.id), districts=p2_districts, confirmed=all(p2_districts))
+    p1 = Participant(user_id=str(user1.id), districts=p1_districts, confirmed=all(p1_districts),
+                     matched_elo=player1.elo)
+    p2 = Participant(user_id=str(user2.id), districts=p2_districts, confirmed=all(p2_districts),
+                     matched_elo=player2.elo)
 
     for participant, selection in zip((p1, p2), queue_selections):
         if selection is None:
@@ -265,7 +268,10 @@ async def initiate_match(
 
     # Auto-confirm if both participants already confirmed
     if p1.confirmed and p2.confirmed:
-        await confirm_match(bot, match.token)
+        try:
+            await confirm_match(bot, match.token)
+        except Exception:  # noqa: BROAD_EXCEPT_OK - the match is committed and the sweep retries publication
+            logging.exception("Match %s is confirmed but its thread publication is incomplete", match.token)
 
 
 async def cancel_match(bot: ipy.Client, token):
@@ -274,7 +280,7 @@ async def cancel_match(bot: ipy.Client, token):
         if not match or any(participant.confirmed for participant in match.participants):
             return
         await remove_matched_queue_attempts(match)
-        if not await delete_unreserved_match(match, pre_thread=True):
+        if not await delete_unreserved_match(match, pre_thread=True, missing_ok=False):
             return
     player1 = await bot.fetch_user(match.participants[0].user_id)
     player2 = await bot.fetch_user(match.participants[1].user_id)
@@ -302,14 +308,26 @@ class MatchChannelUnavailable(RuntimeError):
     """A channel lookup returned no channel without confirming its deletion."""
 
 
+class MatchPlayerUnavailable(RuntimeError):
+    """A participant has no player record, so its base presets cannot be loaded."""
+
+
+class DuplicateSetupThreads(RuntimeError):
+    """After removing copies, the chosen setup thread is not the only one left, so the match stays unpublished."""
+
+
+
 def _final_thread_marker(match: Match) -> str:
     # The physical Match ID never repeats across Final attempts.
     return f"🟡 Final setup · {match.id}"
 
 
-async def _marked_final_threads(bot: ipy.Client, channel: ipy.GuildText,
-                                match: Match) -> list[ipy.GuildPrivateThread]:
-    marker = _final_thread_marker(match)
+def _match_thread_marker(match: Match) -> str:
+    # A setup name unique to this match lets a retry find a thread whose creation reply was lost.
+    return f"🟡 Match setup · {match.id}"
+
+
+async def _marked_threads(bot: ipy.Client, channel: ipy.GuildText, marker: str) -> list[ipy.GuildPrivateThread]:
     threads = (await channel.fetch_active_threads()).threads
     return [thread for thread in threads if thread.type == ipy.ChannelType.GUILD_PRIVATE_THREAD
             and thread.parent_id == channel.id and thread.owner_id == bot.user.id and thread.name == marker]
@@ -322,7 +340,7 @@ async def _create_or_recover_final_thread(bot: ipy.Client, channel: ipy.GuildTex
     collection = match.get_pymongo_collection()
 
     async def recover() -> ipy.GuildPrivateThread | None:
-        existing = await _marked_final_threads(bot, channel, match)
+        existing = await _marked_threads(bot, channel, _final_thread_marker(match))
         if len(existing) > 1:
             raise FinalError("More than one matching setup thread exists. A manager must resolve this pairing.")
         return existing[0] if existing else None
@@ -395,12 +413,38 @@ async def confirm_match(bot: ipy.Client, token: str) -> str:
 
         thread_name = ("🟡 " + final_title[0] if final_title else f"🟡 {player1} vs. {player2}").replace("@", "")[:100]
         if not match.thread:
+            # Load presets before creating the thread: a failure afterwards would leave a thread with no saved ID.
+            preset_players: list[Player] = []
+            if match.base_submission:
+                for participant in match.participants:
+                    player = await Player.find_one(Player.user_id == participant.user_id)
+                    if player is None:
+                        raise MatchPlayerUnavailable(f"Match {token} participant {participant.user_id} has no player")
+                    preset_players.append(player)
+
             if final_title:
                 thread = await _create_or_recover_final_thread(bot, channel, match)
             else:
-                thread = await channel.create_private_thread(
-                    name=thread_name, invitable=False, auto_archive_duration=ipy.AutoArchiveDuration.ONE_WEEK,
-                )
+                marker = _match_thread_marker(match)
+                marked = await _marked_threads(bot, channel, marker)
+                if not marked:
+                    created = await channel.create_private_thread(
+                        name=marker, invitable=False, auto_archive_duration=ipy.AutoArchiveDuration.ONE_WEEK,
+                    )
+                    # The SDK retries server errors inside that call, so one call can create more than one thread.
+                    marked = await _marked_threads(bot, channel, marker) or [created]
+                thread, *extras = sorted(marked, key=lambda candidate: int(candidate.id))
+                # The marker carries this threadless match's ID, so the copies are unbound. Any failure leaves the
+                # match unpublished; the next attempt finds the same threads and retries.
+                for extra in extras:
+                    try:
+                        await extra.delete()
+                    except ipy.errors.NotFound:
+                        pass
+                # interactions.py can return normally after exhausting its retries, so confirm that exactly the
+                # chosen thread is left; if it vanished too, the next attempt starts over.
+                if extras and {int(other.id) for other in await _marked_threads(bot, channel, marker)} != {int(thread.id)}:
+                    raise DuplicateSetupThreads(f"Match {token}'s setup threads are not settled")
 
             # randomly assign districts from participants
             seed = random.choice([
@@ -421,10 +465,7 @@ async def confirm_match(bot: ipy.Client, token: str) -> str:
 
             # only load preset bases when base submission is enabled
             if match.base_submission:
-                for participant in match.participants:
-
-                    player = await Player.find_one(Player.user_id == participant.user_id)
-
+                for participant, player in zip(match.participants, preset_players):
                     # for each assigned district, check if a valid preset base exists
                     new_bases = []
                     for district in match.final_districts:
@@ -461,8 +502,14 @@ async def confirm_match(bot: ipy.Client, token: str) -> str:
                         raise ThreadMessageBindingError(token)
                     match = current
             else:
-                await match.save_changes()
-        if final_title and thread.name == _final_thread_marker(match):
+                # Only the fields set above: writing the whole participants list would erase a base request saved
+                # while the thread was being created. Beanie merges the stored document back, request included.
+                await match.set({"thread": match.thread, "final_districts": match.final_districts, **{
+                    f"participants.{side}.bases": [base.model_dump() if base is not None else None
+                                                   for base in participant.bases]
+                    for side, participant in enumerate(match.participants) if match.base_submission
+                }})
+        if thread.name in (_final_thread_marker(match), _match_thread_marker(match)):
             # The durable ID is recorded, so any failure below resumes the same thread.
             await thread.edit(name=thread_name)
         await finish_district_items(match, consume=True)

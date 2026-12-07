@@ -57,6 +57,11 @@ async def record_match(guild: ipy.Guild, bot: ipy.Client, player1_id: str, playe
         if match.result_operation and match.result_operation.completed:
             await begin_result_operation(match, response)
             return await completed_result_changes(match)
+        # Either player may have played other matches since this one was made, so it is scored from the Elo both
+        # had then. Matches made before that was stored use the current Elo.
+        matched_elos = {participant.user_id: participant.matched_elo for participant in match.participants}
+        if matched_elos.get(player1_id) is not None and matched_elos.get(player2_id) is not None:
+            player1_elo, player2_elo = matched_elos[player1_id], matched_elos[player2_id]
 
     # calculate player1 elo
     new_p1_elo = calculate_elo(player1_elo, player2_elo, player1_stars, player1_destruction,

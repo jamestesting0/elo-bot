@@ -6,16 +6,30 @@ from types import SimpleNamespace
 from typing import Final
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from beanie import PydanticObjectId
 from beanie.odm.fields import ExpressionField
 from beanie.odm.settings.document import DocumentSettings
+from pymongo import ReturnDocument
 from pymongo.errors import OperationFailure
 import interactions as ipy
 
-from elo_bot.extensions.challenge import ChallengeCommands, available_challenges
-from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
-from elo_bot.features.matches.challenges import weekly_challenge_balance
+from elo_bot.core.finals import FinalError
+from elo_bot.extensions import match as match_module
+import elo_bot.features.matches.occupancy as occupancy_module
+from elo_bot.features.matches.occupancy import PlayerOccupied
+from elo_bot.extensions.challenge import ChallengeCommands
+from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, SUCCESS_EMOJI
+from elo_bot.features.matches.messages import SUBMIT_BASES_HINT
+from elo_bot.features.matches.challenges import (
+    available_challenges,
+    challenge_week,
+    charge_challenge_slot,
+    has_challenge_slot,
+    weekly_challenge_balance,
+)
 from elo_bot.features.seasons.stats import RecordedStatsRow, SeasonWindow, StatsAccumulator
 from elo_bot.db import Match, MatchPlayerStats, OverrideCode, Participant, Player, RecordedMatch, ServerState
+from tests._patch_sites import patch_sites
 from tests._result_retry_store import RESULTS, ResultRetryState
 
 
@@ -52,11 +66,32 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
         )))
         self.override = self.enterContext(patch.object(OverrideCode, "is_valid", new=AsyncMock(return_value=False)))
         self.enterContext(patch.object(OverrideCode, "consume", new=AsyncMock(return_value=True)))
-        self.enterContext(patch("elo_bot.extensions.challenge.is_player_occupied", new=AsyncMock(return_value=None)))
+        self.occupancy = self.enterContext(patch("elo_bot.extensions.challenge.is_player_occupied",
+                                                 new=AsyncMock(return_value=None)))
         self.enterContext(patch("elo_bot.extensions.challenge.datetime")).now.return_value = NOW
         self.enterContext(patch.object(Match, "find", return_value=MagicMock(to_list=AsyncMock(return_value=[]))))
         self.matches = self.enterContext(patch.object(Match, "find_one", new=AsyncMock(return_value=None)))
         self.persisted: list[Match] = []
+
+        async def accept_in_memory(match: Match, now: datetime) -> None:
+            # Stands in for the acceptance transaction; tests/integration/test_challenge_lifecycle.py runs it on MongoDB.
+            recipient = match.participants[1]
+            if recipient.confirmed:
+                raise FinalError("This challenge is no longer awaiting acceptance.")
+            sender = await Player.find_one({"user_id": match.participants[0].user_id})
+            week = challenge_week(now)
+            if not has_challenge_slot(sender.last_challenged, week):
+                raise FinalError("The challenger has already used both challenges this week.")
+            recipient.confirmed = True
+            if match.confirmation_tracking:
+                recipient.confirmed_at = now.timestamp()
+                recipient.confirmation_method = "manual"
+            await match.save_changes()
+            sender.last_challenged = charge_challenge_slot(sender.last_challenged, week)
+            await sender.save_changes()
+
+        self.accept = self.enterContext(patch("elo_bot.extensions.challenge.accept_challenge",
+                                              new=AsyncMock(side_effect=accept_in_memory)))
 
         async def insert(match: Match) -> Match:
             self.persisted.append(match.model_copy(deep=True))
@@ -84,6 +119,111 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
         self.opponent.send.assert_awaited_once()
         self.ctx.send.assert_awaited_once_with(f"{SUCCESS_EMOJI} Your challenge is successfully sent!", ephemeral=True)
 
+    async def test_an_unfinished_ranked_match_does_not_block_sending_a_challenge(self) -> None:
+        self.occupancy.side_effect = lambda user_id, challenge=False: (
+            None if challenge else PlayerOccupied("You have an unfinished match in <#555>."))
+
+        await self.send()
+
+        self.assert_sent()
+
+    async def test_a_recipient_with_another_pending_invitation_cannot_be_challenged(self) -> None:
+        self.occupancy.side_effect = lambda user_id, challenge=False: (
+            PlayerOccupied("busy") if challenge and user_id == "222" else None)
+
+        await self.send()
+
+        self.ctx.send.assert_awaited_once_with(f"{ERROR_EMOJI} <@222> already has a challenge in progress.",
+                                               ephemeral=True)
+        self.assertEqual(self.persisted, [])
+
+    async def test_two_senders_racing_for_one_recipient_create_one_challenge(self) -> None:
+        third = Player.model_construct(id="333", user_id="333", tag="#C", elo=1200, highest_elo=1200,
+                                       matches=[self.record(1)], last_challenged=["", ""])
+        third.matches[0].players["333"] = third.matches[0].players["111"]
+        people = {"111": self.sender, "222": self.recipient, "333": third}
+        self.players.side_effect = lambda query, **_kwargs: people[query["user_id"]]
+        self.override.return_value = True
+        consume = self.enterContext(patch.object(OverrideCode, "consume", new=AsyncMock(return_value=True)))
+        self.opponent.send.side_effect = None
+
+        async def challenge_occupancy(user_id, challenge=False):
+            return PlayerOccupied("busy") if challenge and any(
+                user_id in (p.user_id for p in match.participants) for match in self.persisted) else None
+
+        self.occupancy.side_effect = challenge_occupancy
+        # Both sends pass their first checks (the same-pair read is the last one) before either inserts.
+        first_checks, both_checked = [], Event()
+
+        async def same_pair_rows():
+            first_checks.append(None)
+            if len(first_checks) == 2:
+                both_checked.set()
+            if len(first_checks) <= 2:
+                await wait_for(both_checked.wait(), timeout=2)
+            return []
+
+        Match.find.side_effect = lambda query, *_args, **_kwargs: MagicMock(to_list=AsyncMock(
+            side_effect=same_pair_rows if "$all" in str(query.get("participants", "")) else AsyncMock(return_value=[])))
+        # The first insert is held until the second send waits on the queue lock.
+        second_waits = Event()
+
+        class ObservedLock(asyncio.Lock):
+            async def acquire(self):
+                if self.locked():
+                    second_waits.set()
+                return await super().acquire()
+
+        record = Match.insert
+
+        async def held_insert(match):
+            await wait_for(second_waits.wait(), timeout=2)
+            return await record(match)
+        other_ctx = MagicMock(defer=AsyncMock(), send=AsyncMock(),
+                              author=MagicMock(id=333, mention="<@333>", send=AsyncMock()))
+        other_ctx.author.has_role.return_value = False
+        callback = self.cog.challenge_send.callback
+        send = getattr(callback, "func", callback)
+        with patch("elo_bot.extensions.challenge.QUEUE_OPERATION_LOCK", new=ObservedLock()), \
+                patch.object(Match, "insert", new=held_insert):
+            await wait_for(gather(
+                send(self.cog, self.ctx, self.opponent, *DISTRICTS, override_code="STAFFCODE0000000"),
+                send(self.cog, other_ctx, self.opponent, *DISTRICTS, override_code="STAFFCODE0000000"),
+            ), timeout=2)
+
+        self.assertEqual(len(self.persisted), 1)
+        consume.assert_awaited_once()
+        refused = other_ctx if self.persisted[0].participants[0].user_id == "111" else self.ctx
+        refused.send.assert_awaited_once_with(f"{ERROR_EMOJI} <@222> already has a challenge in progress.",
+                                              ephemeral=True)
+
+    async def test_a_pending_ranked_match_with_the_opponent_blocks_a_challenge(self) -> None:
+        # The shared find mock also feeds the activity balance, so give both players spare normals.
+        self.sender.matches = self.recipient.matches = [self.record(index) for index in range(1, 4)]
+        pending = Match.model_construct(thread=None, participants=[Participant(user_id="111"),
+                                                                   Participant(user_id="222")])
+        Match.find.return_value = MagicMock(to_list=AsyncMock(return_value=[pending]))
+        self.cog.bot.fetch_channel = AsyncMock(return_value=None)
+
+        await self.send()
+
+        self.ctx.send.assert_awaited_once_with(f"{ERROR_EMOJI} You already have a pending match against <@222>.",
+                                               ephemeral=True)
+        self.assertEqual(self.persisted, [])
+
+    async def test_an_unfinished_match_whose_thread_is_unavailable_still_blocks_a_challenge(self) -> None:
+        self.sender.matches = self.recipient.matches = [self.record(index) for index in range(1, 4)]
+        # Discord answers 404 for the thread, but storage says the match is unfinished.
+        self.cog.bot.fetch_channel = AsyncMock(return_value=None)
+        ongoing = Match.model_construct(thread="555", participants=[Participant(user_id="111"),
+                                                                    Participant(user_id="222")])
+        Match.find.return_value = MagicMock(to_list=AsyncMock(return_value=[ongoing]))
+
+        await self.send()
+
+        self.assertIn("You already have an ongoing match against <@222>", self.ctx.send.await_args.args[0])
+        self.assertEqual(self.persisted, [])
+
     async def test_only_an_undecided_match_with_the_opponent_blocks_a_new_challenge(self) -> None:
         # The 🔴 rename can lag or fail, so a recorded match with a still-green thread no longer counts as ongoing.
         self.sender.matches = self.recipient.matches = [self.record(index) for index in range(1, 4)]
@@ -94,7 +234,7 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
                                                                     Participant(user_id="222")])
         Match.find.return_value = MagicMock(to_list=AsyncMock(return_value=[ongoing]))
         await self.send()
-        self.assertIn("You already have an on-going match against <@222>", self.ctx.send.await_args.args[0])
+        self.assertIn("You already have an ongoing match against <@222>", self.ctx.send.await_args.args[0])
         self.assertEqual(self.persisted, [])
 
         Match.find.return_value = MagicMock(to_list=AsyncMock(return_value=[
@@ -190,7 +330,7 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
         )
         accepted_at = NOW.timestamp() + 120
         self.enterContext(patch("elo_bot.extensions.challenge.datetime")).now.side_effect = [
-            NOW, datetime.fromtimestamp(accepted_at, tz=timezone.utc),
+            datetime.fromtimestamp(accepted_at, tz=timezone.utc),
         ]
         saved = []
 
@@ -412,6 +552,207 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
         )
         return match
 
+    async def test_acceptance_at_the_24_hour_deadline_is_refused(self) -> None:
+        match = self.pending_acceptance()
+        match.matched_time = NOW.timestamp() - 24 * 60 * 60
+
+        await self.cog.challenge_accept_button.callback.func(self.cog, self.ctx)
+
+        self.ctx.send.assert_awaited_once_with(f"{ERROR_EMOJI} This challenge has expired.", ephemeral=True)
+        self.accept.assert_not_awaited()
+
+    async def test_acceptance_names_a_deregistered_challenger(self) -> None:
+        self.pending_acceptance()
+        self.players.side_effect = lambda query, **_kwargs: None if query == {"user_id": "111"} else self.recipient
+
+        await self.cog.challenge_accept_button.callback.func(self.cog, self.ctx)
+
+        self.ctx.send.assert_awaited_once_with(f"{ERROR_EMOJI} The challenger is no longer registered.", ephemeral=True)
+        self.accept.assert_not_awaited()
+
+    async def test_district_choice_waiting_on_acceptance_cannot_change_accepted_districts(self) -> None:
+        match = self.pending_acceptance()
+        lock = asyncio.Lock()
+        ctx = MagicMock(author=self.opponent, channel=None, custom_id="district_select|TOKEN|0",
+                        values=["Skeleton Park"], defer=AsyncMock(), send=AsyncMock())
+        cog = match_module.MatchCommands(MagicMock())
+        callback = cog.district_select.callback
+        with patch_sites(("elo_bot.extensions.match.lifecycle.CHALLENGE_ACCEPT_LOCK",
+                          "elo_bot.extensions.challenge.CHALLENGE_ACCEPT_LOCK"), lock, create=True), \
+                patch.object(Match, "save_changes", new_callable=AsyncMock) as save:
+            async with lock:
+                select = asyncio.create_task(getattr(callback, "func", callback)(cog, ctx))
+                for _ in range(5):
+                    await asyncio.sleep(0)
+                ctx.send.assert_not_awaited()
+                # Acceptance commits while the district choice waits for the lock.
+                match.participants[1].confirmed = True
+            await wait_for(select, timeout=1)
+
+        ctx.send.assert_awaited_once_with(
+            f"{ERROR_EMOJI} The challenge is already accepted, so its districts are fixed.", ephemeral=True)
+        self.assertEqual(match.participants[1].districts, DISTRICTS)
+        save.assert_not_awaited()
+
+    def accepted_threadless(self) -> Match:
+        match = self.pending_acceptance()
+        match.participants[1].confirmed = True
+        match.base_submission = True
+        match.is_war = True
+        match.times = [None, None]
+        match.final_districts = [None, None, None]
+        return match
+
+    async def click_submit_bases(self, write: AsyncMock) -> None:
+        self.ctx.custom_id = "submit_bases|TOKEN"
+        self.ctx.send_modal = AsyncMock()
+        cog = match_module.MatchCommands(MagicMock())
+        # update_one serves the pre-fix check of code that wrote the request without reading it back.
+        collection = MagicMock(find_one_and_update=write,
+                               update_one=AsyncMock(return_value=SimpleNamespace(matched_count=1)))
+        with patch.object(Match, "get_pymongo_collection", return_value=collection), \
+                patch.object(Match, "save_changes", new_callable=AsyncMock):
+            await cog.submit_bases_button.callback.func(cog, self.ctx)
+
+    async def test_submit_bases_while_the_accepted_thread_opens_records_the_request(self) -> None:
+        match = self.accepted_threadless()
+        write = AsyncMock(return_value={"participants": [{"confirmed": True}, {"confirmed": True}]})
+
+        await self.click_submit_bases(write)
+
+        # The request only counts while no thread is bound; confirm_match keeps it when binding.
+        write.assert_awaited_once_with({"_id": match.id, "thread": None},
+                                       {"$set": {"participants.1.submit_bases": True}},
+                                       return_document=ReturnDocument.AFTER)
+        self.ctx.send.assert_awaited_once_with(
+            f"{IMPORTANT_EMOJI} The match thread is being opened. "
+            f"We will let the helpers know that you wish to submit bases!", ephemeral=True)
+
+    async def test_submit_bases_replies_from_the_stored_match_not_the_earlier_read(self) -> None:
+        match = self.pending_acceptance()
+        match.base_submission, match.is_war, match.times = True, True, [None, None]
+        match.final_districts = [None, None, None]
+
+        # Only the sender has Submit Bases before acceptance. The click read an unaccepted invitation, and
+        # acceptance committed before the request was written.
+        self.ctx.author = MagicMock(id=111)
+        stored = {"_id": match.id, "thread": None, "participants": [{"confirmed": True}, {"confirmed": True}]}
+        flags_at_reply = []
+
+        async def write(query, update, **_kwargs):
+            self.assertEqual(query, {"_id": match.id, "thread": None})
+            for path, value in update["$set"].items():
+                _, index, field = path.split(".")
+                stored["participants"][int(index)][field] = value
+            return stored
+
+        self.ctx.send.side_effect = lambda *_args, **_kwargs: flags_at_reply.append(
+            [participant.get("submit_bases") for participant in stored["participants"]])
+
+        await self.click_submit_bases(AsyncMock(side_effect=write))
+
+        self.ctx.send.assert_awaited_once_with(
+            f"{IMPORTANT_EMOJI} The match thread is being opened. "
+            f"We will let the helpers know that you wish to submit bases!", ephemeral=True)
+        self.assertEqual(flags_at_reply, [[True, None]])
+
+    async def test_submit_bases_promises_nothing_when_the_request_cannot_be_saved(self) -> None:
+        self.accepted_threadless()
+        with self.assertRaises(OperationFailure):
+            await self.click_submit_bases(AsyncMock(side_effect=OperationFailure("write failed")))
+
+        self.ctx.send.assert_not_awaited()
+
+    async def test_submit_bases_from_someone_outside_the_match_is_refused(self) -> None:
+        self.accepted_threadless()
+        self.ctx.author = MagicMock(id=333)
+        write = AsyncMock(return_value={"participants": [{"confirmed": True}, {"confirmed": True}]})
+
+        await self.click_submit_bases(write)
+
+        write.assert_not_awaited()
+        self.ctx.send.assert_awaited_once_with(f"{ERROR_EMOJI} You cannot interact with another user's components.",
+                                               ephemeral=True)
+
+    async def test_an_unconfirmed_invitation_edit_is_logged_and_the_thread_receipt_still_sent(self) -> None:
+        self.pending_acceptance()
+        self.ctx.message = MagicMock(_channel_id=1234, embeds=[ipy.Embed(title="**YOU HAVE BEEN CHALLENGED!**")],
+                                     edit=AsyncMock(return_value=None))
+        with (patch.object(Match, "save_changes", new_callable=AsyncMock),
+              patch.object(Player, "save_changes", new_callable=AsyncMock),
+              patch("elo_bot.extensions.challenge.confirm_match", new=AsyncMock(return_value="42")),
+              self.assertLogs(level="ERROR") as logs):
+            await self.cog.challenge_accept_button.callback.func(self.cog, self.ctx)
+
+        self.assertIn("invitation could not be updated", logs.output[0])
+        self.assertIn("<#42>", self.ctx.send.await_args.args[0])
+
+    async def test_submit_bases_after_the_thread_opened_uses_the_regular_submission(self) -> None:
+        match = self.accepted_threadless()
+        opened = match.model_copy(deep=True)
+        opened.thread, opened.final_districts = "42", list(DISTRICTS)
+        opened.participants[1].bases = [None, None, None]
+        self.matches.side_effect = [match, opened]
+
+        await self.click_submit_bases(AsyncMock(return_value=None))
+
+        self.ctx.send.assert_not_awaited()
+        self.ctx.send_modal.assert_awaited_once()
+
+    async def test_acceptance_waits_for_a_district_choice_being_saved(self) -> None:
+        match = self.pending_acceptance()
+        match.participants[1].districts = [*DISTRICTS[:2], None]
+        lock = asyncio.Lock()
+        # create=True (first target only) lets the pre-fix check patch code without a shared district lock.
+        with patch_sites(("elo_bot.extensions.match.lifecycle.CHALLENGE_ACCEPT_LOCK",
+                          "elo_bot.extensions.challenge.CHALLENGE_ACCEPT_LOCK"), lock, create=True), \
+                patch.object(Match, "save_changes", new_callable=AsyncMock), \
+                patch.object(Player, "save_changes", new_callable=AsyncMock), \
+                patch("elo_bot.extensions.challenge.confirm_match", new=AsyncMock(return_value="42")):
+            async with lock:
+                accept = asyncio.create_task(self.cog.challenge_accept_button.callback.func(self.cog, self.ctx))
+                for _ in range(5):
+                    await asyncio.sleep(0)
+                self.ctx.send.assert_not_awaited()
+                # The third district choice commits while acceptance waits for the lock.
+                match.participants[1].districts[2] = DISTRICTS[2]
+            await wait_for(accept, timeout=1)
+
+        self.accept.assert_awaited_once()
+        self.assertIn("<#42>", self.ctx.send.await_args.args[0])
+
+    async def test_a_ranked_pairing_made_while_the_send_waits_blocks_the_challenge(self) -> None:
+        self.sender.matches = self.recipient.matches = [self.record(index) for index in range(1, 4)]
+        paired = Match.model_construct(id=PydanticObjectId(), thread=None,
+                                       participants=[Participant(user_id="111"), Participant(user_id="222")])
+        pair_reads = []
+
+        def find(query, *_args, **_kwargs):
+            if "$all" in str(query.get("participants", "")):
+                pair_reads.append(query)
+                # The second read happens inside the queue lock, after a ranked pairing committed.
+                return MagicMock(to_list=AsyncMock(return_value=[] if len(pair_reads) == 1 else [paired]))
+            return MagicMock(to_list=AsyncMock(return_value=[]))
+
+        Match.find.side_effect = find
+        self.cog.bot.fetch_channel = AsyncMock(return_value=None)
+
+        await self.send()
+
+        self.ctx.send.assert_awaited_once_with(f"{ERROR_EMOJI} You already have a pending match against <@222>.",
+                                               ephemeral=True)
+        self.assertEqual(self.persisted, [])
+
+    async def test_accepted_challenge_waiting_for_its_thread_is_shown_as_accepted(self) -> None:
+        match = self.accepted_threadless()
+        with patch.object(occupancy_module, "Match",
+                          new=MagicMock(find=MagicMock(return_value=MagicMock(to_list=AsyncMock(return_value=[match]))))):
+            for player_id, opponent_id in (("111", "222"), ("222", "111")):
+                with self.subTest(player=player_id):
+                    occupied = await occupancy_module.is_player_occupied(player_id, challenge=True)
+                    self.assertEqual(occupied.message, f"Your challenge against <@{opponent_id}> is accepted. "
+                                                       f"Its match thread is being opened.")
+
     async def test_acceptance_rechecks_both_players_before_any_write(self) -> None:
         for sender in (True, False):
             with self.subTest(sender=sender):
@@ -467,20 +808,19 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
         first = self.pending_acceptance()
         second = first.model_copy(deep=True)
         second.token = "SECOND"
+        second_started = Event()
         second_ctx = MagicMock(author=self.opponent, channel=None, custom_id="challenge_accept|SECOND",
-                               defer=AsyncMock(), send=AsyncMock(), message=MagicMock(edit=AsyncMock()))
+                               defer=AsyncMock(side_effect=lambda **_kwargs: second_started.set()),
+                               send=AsyncMock(), message=MagicMock(edit=AsyncMock()))
         accepted = []
         saved_players = []
-        second_read = Event()
 
         async def find_match(query) -> Match:
-            if query == {"token": "SECOND"}:
-                second_read.set()
-                return second
-            return first
+            return second if query == {"token": "SECOND"} else first
 
         async def save_match(match: Match) -> Match:
-            await wait_for(second_read.wait(), timeout=1)
+            # The second acceptance has started and now waits for the lock this commit holds.
+            await wait_for(second_started.wait(), timeout=1)
             accepted.append(match.model_copy(deep=True))
             return match
 
@@ -506,33 +846,78 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
         confirm.assert_awaited_once()
 
     async def test_acceptance_failure_never_announces_success(self) -> None:
-        for publication_failure in (False, True):
-            with self.subTest(publication_failure=publication_failure):
-                # Given: either committing acceptance or publishing its controls fails.
-                match = self.pending_acceptance()
+        # Given: committing acceptance fails.
+        self.pending_acceptance()
+        save = AsyncMock(side_effect=OperationFailure("write failed"))
+        with (patch.object(Match, "save_changes", new=save),
+              patch.object(Player, "save_changes", new_callable=AsyncMock) as save_player,
+              patch("elo_bot.extensions.challenge.confirm_match", new_callable=AsyncMock) as confirm):
+            # When: the real acceptance callback reaches the failing boundary.
+            with self.assertRaises(OperationFailure):
+                await self.cog.challenge_accept_button.callback.func(self.cog, self.ctx)
+        # Then: nothing is published or charged.
+        self.ctx.send.assert_not_awaited()
+        confirm.assert_not_awaited()
+        save_player.assert_not_awaited()
+        self.ctx.message.edit.assert_not_awaited()
+
+    def accepted_invitation(self, *, base_submission: bool = True) -> MagicMock:
+        match = self.pending_acceptance()
+        match.base_submission = base_submission
+        self.ctx.message.embeds = [ipy.Embed(title="**YOU HAVE BEEN CHALLENGED!**",
+                                             description="The challenge expires in 24 hours.")]
+        return self.enterContext(patch("elo_bot.extensions.challenge.edit_channel_message", new_callable=AsyncMock))
+
+    async def test_thread_failure_after_acceptance_says_the_thread_will_be_retried(self) -> None:
+        # TypeError is what interactions.py raises after exhausting its retries of a server error.
+        for failure in (ipy.errors.HTTPException(MagicMock(status=503, reason="Unavailable")), TimeoutError(),
+                        TypeError("'NoneType' object is not subscriptable")):
+            with self.subTest(failure=type(failure).__name__):
+                self.accepted_invitation()
                 self.sender.last_challenged = ["", ""]
+                self.accept.reset_mock()
                 self.ctx.send.reset_mock()
-                self.ctx.message.edit.reset_mock(side_effect=True)
-                if publication_failure:
-                    self.ctx.message.edit.side_effect = RuntimeError("delivery failed")
-                save = AsyncMock(return_value=match)
-                if not publication_failure:
-                    save.side_effect = OperationFailure("write failed")
-                with (patch.object(Match, "save_changes", new=save),
-                      patch.object(Player, "save_changes", new_callable=AsyncMock) as save_player,
-                      patch("elo_bot.extensions.challenge.confirm_match", new_callable=AsyncMock) as confirm):
-                    # When: the real acceptance callback reaches the failing boundary.
-                    with self.assertRaises(RuntimeError if publication_failure else OperationFailure):
-                        await self.cog.challenge_accept_button.callback.func(self.cog, self.ctx)
-                # Then: no success is sent; committed acceptance survives a publication failure.
-                self.ctx.send.assert_not_awaited()
-                confirm.assert_not_awaited()
-                if publication_failure:
-                    self.assertTrue(match.participants[1].confirmed)
-                    save_player.assert_awaited_once()
-                else:
-                    save_player.assert_not_awaited()
-                    self.ctx.message.edit.assert_not_awaited()
+                with (patch.object(Match, "save_changes", new_callable=AsyncMock),
+                      patch.object(Player, "save_changes", new_callable=AsyncMock),
+                      patch("elo_bot.extensions.challenge.confirm_match", new=AsyncMock(side_effect=failure)),
+                      self.assertLogs(level="ERROR")):
+                    await self.cog.challenge_accept_button.callback.func(self.cog, self.ctx)
+
+                self.accept.assert_awaited_once()
+                self.ctx.send.assert_awaited_once_with(
+                    f"{IMPORTANT_EMOJI} The challenge is accepted. Its thread publication is incomplete "
+                    f"and will be retried.", ephemeral=True)
+
+    async def test_failed_invitation_update_after_a_created_thread_still_confirms(self) -> None:
+        for failure in (ipy.errors.HTTPException(MagicMock(status=503, reason="Unavailable")), TimeoutError()):
+            with self.subTest(failure=type(failure).__name__):
+                edit = self.accepted_invitation()
+                edit.side_effect = failure
+                with (patch.object(Match, "save_changes", new_callable=AsyncMock),
+                      patch.object(Player, "save_changes", new_callable=AsyncMock),
+                      patch("elo_bot.extensions.challenge.confirm_match", new=AsyncMock(return_value="42")),
+                      self.assertLogs(level="ERROR")):
+                    await self.cog.challenge_accept_button.callback.func(self.cog, self.ctx)
+
+                self.assertIn("<#42>", self.ctx.send.await_args.args[0])
+                self.assertTrue(self.ctx.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
+
+    async def test_accepted_invitation_shows_its_state_and_offers_bases_only_when_enabled(self) -> None:
+        for base_submission in (True, False):
+            with self.subTest(base_submission=base_submission):
+                edit = self.accepted_invitation(base_submission=base_submission)
+                with (patch.object(Match, "save_changes", new_callable=AsyncMock),
+                      patch.object(Player, "save_changes", new_callable=AsyncMock),
+                      patch("elo_bot.extensions.challenge.confirm_match", new=AsyncMock(return_value="42"))):
+                    await self.cog.challenge_accept_button.callback.func(self.cog, self.ctx)
+
+                payload = edit.await_args.kwargs
+                self.assertIn("embeds", payload)
+                embed = payload["embeds"][0]
+                self.assertEqual(embed["title"], "**Challenge Accepted**")
+                self.assertEqual(embed["description"], SUBMIT_BASES_HINT if base_submission else "")
+                self.assertEqual([component.label for component in payload["components"]],
+                                 ["Submit Bases"] if base_submission else [])
 
     async def test_duplicate_acceptance_does_not_consume_another_weekly_slot(self) -> None:
         # Given: the invitation has already been accepted.
@@ -575,24 +960,21 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
     async def test_concurrent_duplicate_acceptance_keeps_first_timestamp(self) -> None:
         match = self.pending_acceptance(override=True)
         match.confirmation_tracking = True
-        second_read = Event()
+        second_started = Event()
         saved = []
-        reads = 0
 
         async def find_match(_query):
-            nonlocal reads
-            reads += 1
-            if reads == 3:
-                second_read.set()
             return match
 
         async def save_match(value):
-            await wait_for(second_read.wait(), timeout=2)
+            # The duplicate acceptance has started and now waits for the lock this commit holds.
+            await wait_for(second_started.wait(), timeout=2)
             saved.append(value.model_copy(deep=True))
             return value
 
         second_ctx = MagicMock(author=self.opponent, channel=None, custom_id="challenge_accept|TOKEN",
-                               defer=AsyncMock(), send=AsyncMock(), message=MagicMock(edit=AsyncMock()))
+                               defer=AsyncMock(side_effect=lambda **_kwargs: second_started.set()),
+                               send=AsyncMock(), message=MagicMock(edit=AsyncMock()))
         with (patch.object(Match, "find_one", new=AsyncMock(side_effect=find_match)),
               patch.object(Match, "save_changes", new=save_match),
               patch.object(Player, "save_changes", new=AsyncMock(return_value=self.sender)),
@@ -618,11 +1000,13 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
                     entered = Event()
                     release = Event()
                     other_ready = Event()
-                    terminal = MagicMock(author=self.opponent, channel=None,
+                    # Reject belongs to the recipient and Cancel to the sender.
+                    actor = self.opponent if action == "reject" else MagicMock(id=111, mention="<@111>")
+                    terminal = MagicMock(author=actor, channel=None,
                                          custom_id=f"challenge_{action}|TOKEN",
                                          defer=AsyncMock(), send=AsyncMock(return_value=MagicMock(id=12)),
                                          message=MagicMock(edit=AsyncMock(), components=[]),
-                                         edit_origin=AsyncMock())
+                                         edit=AsyncMock(), edit_origin=AsyncMock())
                     response = MagicMock(custom_id="confirm", defer=AsyncMock(), send=AsyncMock())
                     self.cog.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=response))
                     self.cog.bot.fetch_user = AsyncMock(return_value=MagicMock(id=111, send=AsyncMock()))
@@ -636,7 +1020,7 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
                             await wait_for(release.wait(), timeout=2)
                         return value
 
-                    async def delete_match(_match, *, pre_thread):
+                    async def delete_match(_match, *, pre_thread, missing_ok=True):
                         if not accept_first:
                             entered.set()
                             await wait_for(release.wait(), timeout=2)
@@ -652,9 +1036,8 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
                     if accept_first:
                         self.cog.bot.wait_for_component.side_effect = wait_component
                     else:
-                        async def signal_find(query):
-                            other_ready.set()
-                            return await find_match(query)
+                        # Acceptance has started once it defers; it then waits for the lock the close holds.
+                        self.ctx.defer = AsyncMock(side_effect=lambda **_kwargs: other_ready.set())
                     with (patch.object(Match, "find_one", new=AsyncMock(side_effect=find_match)),
                           patch.object(Match, "save_changes", new=save_match),
                           patch.object(Player, "save_changes", new=AsyncMock(return_value=self.sender)),
@@ -674,11 +1057,10 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
                         else:
                             first = asyncio.create_task(terminal_callback(self.cog, terminal))
                             await wait_for(entered.wait(), timeout=2)
-                            with patch.object(Match, "find_one", new=AsyncMock(side_effect=signal_find)):
-                                second = asyncio.create_task(accept())
-                                await wait_for(other_ready.wait(), timeout=2)
-                                release.set()
-                                await wait_for(gather(first, second), timeout=2)
+                            second = asyncio.create_task(accept())
+                            await wait_for(other_ready.wait(), timeout=2)
+                            release.set()
+                            await wait_for(gather(first, second), timeout=2)
                     if accept_first:
                         self.assertIsNotNone(stored[0])
                         self.assertEqual(stored[0].participants[1].confirmed_at, NOW.timestamp())

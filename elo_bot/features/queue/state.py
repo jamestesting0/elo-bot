@@ -10,7 +10,7 @@ from elo_bot.db import Match, Player, Queue, RecordedMatch
 from elo_bot.db.player_models import QueueDistrictSelection
 from elo_bot.features.matches.occupancy import PlayerOccupied
 from elo_bot.features.matches.queued_districts import find_attempt_queue
-from elo_bot.features.queue.policy import AUTOQUEUE_FOREVER_EXPIRY, QUEUE_TIER1_AGED_AFTER_SECONDS, QUEUE_TIERS
+from elo_bot.features.queue.policy import AUTOQUEUE_FOREVER_EXPIRY, QUEUE_PROMOTIONS, QUEUE_TIERS
 
 
 class QueueOutcomeStatus(StrEnum):
@@ -180,45 +180,23 @@ async def get_closest_elo_difference(player: Player) -> Optional[int]:
     return min((abs(other.elo - player.elo) for other in others), default=None)
 
 
-async def promote_tier1_aged_players(tier0_queue: Queue, tier1_queue: Queue, now: float):
-    cutoff = now - QUEUE_TIER1_AGED_AFTER_SECONDS
-    tier0_changed = normalize_queue_timestamps(tier0_queue, now)
-    tier1_changed = normalize_queue_timestamps(tier1_queue, now)
-    aged_players = [
-        player
-        for player in list(getattr(tier1_queue, "players", []) or [])
-        if get_queue_entered_at(tier1_queue).get(str(player.user_id), now) <= cutoff
-    ]
-
-    for player in aged_players:
-        move_player_between_queues(tier1_queue, tier0_queue, player, now)
-        tier1_changed = True
-        tier0_changed = True
-
-    if tier0_changed:
-        await tier0_queue.save_changes()
-
-    if tier1_changed:
-        await tier1_queue.save_changes()
-
-
-async def move_queue_tier(source_tier: int, target_tier: int, now: float):
-    source_queue = await get_match_queue(source_tier)
-    target_queue = await get_match_queue(target_tier)
-
-    if normalize_queue_timestamps(source_queue, now):
-        await source_queue.save_changes()
-    if normalize_queue_timestamps(target_queue, now):
-        await target_queue.save_changes()
-
-    if not source_queue.players:
-        return
-
-    for player in list(source_queue.players):
-        move_player_between_queues(source_queue, target_queue, player, now)
-
-    await target_queue.save_changes()
-    await source_queue.save_changes()
+async def promote_due_players(queues: dict[int, Queue], now: float) -> None:
+    """Move each waiting player up one tier once they have spent that tier's promotion time in it."""
+    unsaved = {tier for tier, queue in queues.items() if normalize_queue_timestamps(queue, now)}
+    for source_tier, target_tier, seconds in QUEUE_PROMOTIONS:
+        source, target = queues[source_tier], queues[target_tier]
+        entered_at = get_queue_entered_at(source)
+        due = [player for player in list(source.players) if entered_at[str(player.user_id)] <= now - seconds]
+        if not due:
+            continue
+        for player in due:
+            move_player_between_queues(source, target, player, now)
+        # Destination first: an interrupted move leaves a duplicate that reconciliation resolves to the higher tier.
+        await target.save_changes()
+        await source.save_changes()
+        unsaved -= {source_tier, target_tier}
+    for tier in sorted(unsaved):
+        await queues[tier].save_changes()
 
 
 async def reconcile_queue_memberships(queues: list[Queue]) -> None:

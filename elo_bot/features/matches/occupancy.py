@@ -12,10 +12,17 @@ class PlayerOccupied:
     component: ipy.Button | None = None
 
 
-async def is_player_occupied(player_id: str) -> PlayerOccupied | None:
-    matches = await Match.find(
-        {"participants.user_id": str(player_id), "format": {"$ne": "elo_final_seven"}}
-    ).to_list()
+async def is_player_occupied(player_id: str, *, challenge: bool = False) -> PlayerOccupied | None:
+    """Ranked matches and challenges are counted apart: each kind only blocks another of the same kind.
+
+    Elo Final matches block neither. A pending challenge counts for both its sender and its recipient.
+    """
+    matches = await Match.find({
+        "participants.user_id": str(player_id),
+        "format": {"$ne": "elo_final_seven"},
+        # Rows written before `is_challenge` existed are ranked matches.
+        "is_challenge": True if challenge else {"$ne": True},
+    }).to_list()
 
     for match in matches:
         if match.is_autowin:
@@ -23,15 +30,16 @@ async def is_player_occupied(player_id: str) -> PlayerOccupied | None:
 
         participant = next((p for p in match.participants if p.user_id == str(player_id)))
         opponent = next(p for p in match.participants if p.user_id != str(player_id))
-        # unconfirmed challenge where this player created it
-        if not match.thread and match.is_challenge:
+        if challenge and not match.thread:
+            if all(p.confirmed for p in match.participants):
+                return PlayerOccupied(
+                    f"Your challenge against <@{opponent.user_id}> is accepted. Its match thread is being opened.")
             if match.participants[0].user_id == str(player_id):
                 return PlayerOccupied(f"You have an unconfirmed challenge request against <@{opponent.user_id}>.")
-            if match.participants[1].user_id == str(player_id):
-                return PlayerOccupied(f"<@{opponent.user_id}> has challenged to you, please accept or reject it.")
+            return PlayerOccupied(f"<@{opponent.user_id}> has challenged to you, please accept or reject it.")
 
         # unconfirmed normal match (district selection stage)
-        if not match.thread and not match.is_challenge:
+        if not match.thread:
             if participant.confirmed:
                 return PlayerOccupied(f"You have an upcoming match against <@{opponent.user_id}>.")
             else:
@@ -47,6 +55,16 @@ async def is_player_occupied(player_id: str) -> PlayerOccupied | None:
         # regular matches finish together; war matches finish per player
         finished_player = match.participants.index(participant) if match.is_war else None
         if not is_match_finished(match, player=finished_player):
-            return PlayerOccupied(f"You have an unfinished match in <#{match.thread}>.")
+            kind = "challenge" if challenge else "match"
+            return PlayerOccupied(f"You have an unfinished {kind} in <#{match.thread}>.")
 
     return None
+
+
+async def unfinished_opponents(player_id: str) -> set[str]:
+    """Players this player has an unfinished ranked match or challenge with; Elo Final matches are excluded."""
+    matches = await Match.find(
+        {"participants.user_id": str(player_id), "format": {"$ne": "elo_final_seven"}}
+    ).to_list()
+    return {participant.user_id for match in matches if not is_match_finished(match)
+            for participant in match.participants if participant.user_id != str(player_id)}

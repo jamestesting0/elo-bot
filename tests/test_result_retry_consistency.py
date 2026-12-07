@@ -191,6 +191,30 @@ class TestResultRetryConsistency(ResultRetryStateMixin, unittest.IsolatedAsyncio
         self.assertTrue(self.match["result_operation"]["completed"])
         self.state.invite.assert_awaited_once_with(self.state.bot, ("111", "222"), pending_only=True)
 
+    async def test_result_is_scored_from_the_elo_both_players_had_when_matched(self) -> None:
+        # Made at 1100 vs 1000; since then each played other matches and their Elo is now reversed.
+        self.match["participants"][0]["matched_elo"] = 1100
+        self.match["participants"][1]["matched_elo"] = 1000
+        self.state.players["111"]["elo"], self.state.players["222"]["elo"] = 1000, 1100
+
+        await self.invoke_record()
+
+        # Worked by hand from the formula (K=100, C=400, losses weighted 0.8): points shares of 120/207 and 87/207
+        # against expected 0.640 and 0.360 give +19 and -14. Scored from the current or swapped Elo: +45 and -40.
+        recorded = self.state.records["11"]
+        self.assertEqual((recorded.players["111"].elo_change, recorded.players["222"].elo_change), (19, -14))
+        self.assertEqual([player["elo"] for player in self.state.players.values()], [1019, 1086])
+
+    async def test_result_of_a_match_made_before_ratings_were_stored_uses_the_current_elo(self) -> None:
+        self.state.players["111"]["elo"], self.state.players["222"]["elo"] = 1200, 950
+
+        await self.invoke_record()
+
+        # A favoured winner gains less than the +33 of an even match.
+        change = self.state.records["11"].players["111"].elo_change
+        self.assertLess(change, 33)
+        self.assertEqual(self.state.players["111"]["elo"], 1200 + change)
+
     async def test_record_retry_after_second_player_failure_reuses_original_record_and_delta(self) -> None:
         # Given: Player 1 commits and Player 2's write fails.
         def fail_second_player(query, updates) -> None:

@@ -1,15 +1,18 @@
+import unittest
 from datetime import datetime
+from types import SimpleNamespace
 from unittest.mock import MagicMock, AsyncMock, patch, ANY
 import interactions as ipy
 import asyncio
 
 from elo_bot.features.queue.policy import (
-    QUEUE_TIER_AGED, QUEUE_TIER_MIXED, QUEUE_TIER_PRIORITY, QUEUE_TIER_NORMAL, QUEUE_TIER1_AGED_AFTER_SECONDS,
+    QUEUE_TIER_AGED, QUEUE_TIER_MIXED, QUEUE_TIER_PRIORITY, QUEUE_TIER_NORMAL,
 )
 from elo_bot.db import Player, Queue, ServerState
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from tests._patch_sites import patch_sites
 import elo_bot.extensions.match.queue as match_queue_module
+import elo_bot.extensions.queue as queue_extension
 from tests._match_commands_case import MatchCommandsCase
 
 
@@ -86,7 +89,7 @@ class TestMatchCommands(MatchCommandsCase):
         self.assertIn(mock_player_doc.user_id, mock_queue_doc.entered_at)
         mock_queue_doc.save_changes.assert_called()
         ctx.send.assert_called()
-        self.assertIn("You are now added to the match-making queue", ctx.send.call_args[0][0])
+        self.assertIn("You are in the match-making queue and will be notified", ctx.send.call_args[0][0])
 
     @patch_sites(('elo_bot.features.hosting.war.war_start.Player', 'elo_bot.extensions.match.queue.Player', 'elo_bot.extensions.match.lifecycle.Player', 'elo_bot.extensions.match.results.Player', 'elo_bot.extensions.match.hosting.Player', 'elo_bot.features.queue.state.Player', 'elo_bot.features.queue.matching.Player', 'elo_bot.features.matches.lifecycle.Player', 'elo_bot.features.matches.attack_bases.Player', 'elo_bot.features.results.recording.Player'))
     @patch_sites(('elo_bot.extensions.match.queue.Queue', 'elo_bot.features.queue.state.Queue', 'elo_bot.features.queue.matching.Queue'))
@@ -121,7 +124,7 @@ class TestMatchCommands(MatchCommandsCase):
         self.assertNotIn(player, tier3.players)
         tier2.save_changes.assert_called()
         ctx.send.assert_called()
-        self.assertIn("You are now added to the match-making queue", ctx.send.call_args[0][0])
+        self.assertIn("You are in the match-making queue and will be notified", ctx.send.call_args[0][0])
 
     @patch_sites(('elo_bot.features.hosting.war.war_start.Player', 'elo_bot.extensions.match.queue.Player', 'elo_bot.extensions.match.lifecycle.Player', 'elo_bot.extensions.match.results.Player', 'elo_bot.extensions.match.hosting.Player', 'elo_bot.features.queue.state.Player', 'elo_bot.features.queue.matching.Player', 'elo_bot.features.matches.lifecycle.Player', 'elo_bot.features.matches.attack_bases.Player', 'elo_bot.features.results.recording.Player'))
     @patch_sites(('elo_bot.extensions.match.queue.Queue', 'elo_bot.features.queue.state.Queue', 'elo_bot.features.queue.matching.Queue'))
@@ -155,7 +158,7 @@ class TestMatchCommands(MatchCommandsCase):
         self.assertNotIn(player, tier2.players)
         tier3.save_changes.assert_called()
         ctx.send.assert_called()
-        self.assertIn("You are now added to the match-making queue", ctx.send.call_args[0][0])
+        self.assertIn("You are in the match-making queue and will be notified", ctx.send.call_args[0][0])
 
     @patch('elo_bot.features.queue.matching.get_last_opponent')
     @patch_sites(('elo_bot.features.hosting.war.war_start.Player', 'elo_bot.extensions.match.queue.Player', 'elo_bot.extensions.match.lifecycle.Player', 'elo_bot.extensions.match.results.Player', 'elo_bot.extensions.match.hosting.Player', 'elo_bot.features.queue.state.Player', 'elo_bot.features.queue.matching.Player', 'elo_bot.features.matches.lifecycle.Player', 'elo_bot.features.matches.attack_bases.Player', 'elo_bot.features.results.recording.Player'))
@@ -192,7 +195,7 @@ class TestMatchCommands(MatchCommandsCase):
         self.assertNotIn(player, tier2.players)
         tier3.save_changes.assert_called()
         ctx.send.assert_called()
-        self.assertIn("You are now added to the match-making queue", ctx.send.call_args[0][0])
+        self.assertIn("You are in the match-making queue and will be notified", ctx.send.call_args[0][0])
 
     @patch('elo_bot.features.queue.matching.initiate_match')
     @patch_sites(('elo_bot.features.hosting.war.war_start.Player', 'elo_bot.extensions.match.queue.Player', 'elo_bot.extensions.match.lifecycle.Player', 'elo_bot.extensions.match.results.Player', 'elo_bot.extensions.match.hosting.Player', 'elo_bot.features.queue.state.Player', 'elo_bot.features.queue.matching.Player', 'elo_bot.features.matches.lifecycle.Player', 'elo_bot.features.matches.attack_bases.Player', 'elo_bot.features.results.recording.Player'))
@@ -269,7 +272,9 @@ class TestMatchCommands(MatchCommandsCase):
         await self.cog.match_queue.callback.func(self.cog, ctx)
 
         # Verify
-        ctx.send.assert_called_with(f"{ERROR_EMOJI} You are already in the match-making queue.", ephemeral=True)
+        # Without a district card (autoqueue entries), the reply says how to leave instead.
+        ctx.send.assert_called_with(
+            f"{ERROR_EMOJI} You are already in the match-making queue. Run `/match dequeue` to leave.", ephemeral=True)
 
     @patch_sites(('elo_bot.features.hosting.war.war_start.Player', 'elo_bot.extensions.match.queue.Player', 'elo_bot.extensions.match.lifecycle.Player', 'elo_bot.extensions.match.results.Player', 'elo_bot.extensions.match.hosting.Player', 'elo_bot.features.queue.state.Player', 'elo_bot.features.queue.matching.Player', 'elo_bot.features.matches.lifecycle.Player', 'elo_bot.features.matches.attack_bases.Player', 'elo_bot.features.results.recording.Player'))
     @patch_sites(('elo_bot.extensions.match.queue.Queue', 'elo_bot.features.queue.state.Queue', 'elo_bot.features.queue.matching.Queue'))
@@ -376,7 +381,7 @@ class TestMatchCommands(MatchCommandsCase):
             QUEUE_TIER_MIXED,
             [old_player, young_player],
             {
-                old_player.user_id: now - QUEUE_TIER1_AGED_AFTER_SECONDS - 1,
+                old_player.user_id: now - 24 * 3600 - 1,
                 young_player.user_id: now,
             },
         )
@@ -396,23 +401,26 @@ class TestMatchCommands(MatchCommandsCase):
         self.assertIn(old_player, tier0.players)
         self.assertNotIn(old_player, tier1.players)
         self.assertIn(old_player.user_id, tier0.entered_at)
-        mock_match_players.assert_any_await(ANY, QUEUE_TIER_AGED, 250, queue=tier0)
+        self.assertIs(mock_match_players.await_args.args[1][QUEUE_TIER_AGED], tier0)
         mock_update_fields.assert_awaited_once_with(last_matching=ANY)
 
     @patch.object(ServerState, "current", new=AsyncMock(return_value=MagicMock(queue_disabled=False)))
     @patch.object(ServerState, "update_fields", new_callable=AsyncMock)
     @patch('elo_bot.features.queue.matching.match_players')
     @patch_sites(('elo_bot.features.queue.state.get_match_queue', 'elo_bot.features.queue.matching.get_match_queue'))
-    async def test_create_matches_moves_each_queue_down_one_tier(
+    async def test_create_matches_moves_only_players_due_for_promotion(
             self, mock_get_match_queue, mock_match_players, mock_update_fields):
-        now = datetime.now().timestamp()
-        tier2_player = self.make_player("222", 1000)
-        tier3_player = self.make_player("333", 1000)
+        now = 2_000_000_000.0
+        due_priority, fresh_priority = self.make_player("221", 1000), self.make_player("222", 1000)
+        due_normal, fresh_normal = self.make_player("331", 1000), self.make_player("332", 1000)
+        step = 3 * 3600
 
         tier0 = self.make_queue(QUEUE_TIER_AGED)
         tier1 = self.make_queue(QUEUE_TIER_MIXED)
-        tier2 = self.make_queue(QUEUE_TIER_PRIORITY, [tier2_player], {tier2_player.user_id: now})
-        tier3 = self.make_queue(QUEUE_TIER_NORMAL, [tier3_player], {tier3_player.user_id: now})
+        tier2 = self.make_queue(QUEUE_TIER_PRIORITY, [due_priority, fresh_priority],
+                                {due_priority.user_id: now - step, fresh_priority.user_id: now - step + 1})
+        tier3 = self.make_queue(QUEUE_TIER_NORMAL, [due_normal, fresh_normal],
+                                {due_normal.user_id: now - step, fresh_normal.user_id: now - step + 1})
         queues = {
             QUEUE_TIER_AGED: tier0,
             QUEUE_TIER_MIXED: tier1,
@@ -422,9 +430,40 @@ class TestMatchCommands(MatchCommandsCase):
 
         mock_get_match_queue.side_effect = lambda tier: queues[tier]
         mock_match_players.return_value = None
-        await self.cog.create_matches.callback()
+        with patch("elo_bot.features.queue.matching.datetime") as clock:
+            clock.now.return_value.timestamp.return_value = now
+            await self.cog.create_matches.callback()
 
-        self.assertIn(tier2_player, tier1.players)
-        self.assertIn(tier3_player, tier2.players)
-        self.assertFalse(tier3.players)
+        # Each player moves one tier after exactly three hours in it, and the new tier's clock starts now.
+        self.assertEqual(tier1.players, [due_priority])
+        self.assertEqual(tier2.players, [fresh_priority, due_normal])
+        self.assertEqual(tier3.players, [fresh_normal])
+        self.assertEqual((tier1.entered_at[due_priority.user_id], tier2.entered_at[due_normal.user_id]), (now, now))
         mock_update_fields.assert_awaited_once_with(last_matching=ANY)
+
+
+class TestQueueView(unittest.IsolatedAsyncioTestCase):
+    async def test_busy_tier_stays_within_the_field_limit_and_names_every_tier(self):
+        players = [SimpleNamespace(user_id=str(100_000_000_000_000_000 + index), elo=1000 + index) for index in range(80)]
+        queues = [SimpleNamespace(players=[], entered_at={}) for _ in range(4)]
+        queues[QUEUE_TIER_NORMAL].players = players
+        queues[QUEUE_TIER_NORMAL].entered_at = {player.user_id: 1_900_000_000.5 for player in players}
+        guild = MagicMock(fetch_member=AsyncMock(side_effect=lambda user_id: None))
+        ctx = MagicMock(defer=AsyncMock(), send=AsyncMock())
+        cog = queue_extension.QueueCommands(MagicMock())
+
+        with patch.object(queue_extension, "Queue", MagicMock(find_one=AsyncMock(side_effect=queues))), \
+                patch.object(queue_extension, "member_guild", new=AsyncMock(return_value=guild)):
+            callback = queue_extension.QueueCommands.queue_view.callback
+            await getattr(callback, "func", callback)(cog, ctx)
+
+        fields = ctx.send.await_args.kwargs["embed"].fields
+        self.assertEqual([field.name for field in fields], [
+            "**Tier 0 · Aged · ±250 Elo**", "**Tier 1 · Mixed · ±200 Elo**",
+            "**Tier 2 · Priority · ±150 Elo**", "**Tier 3 · Normal · ±100 Elo**",
+        ])
+        self.assertEqual({field.value for field in fields[:3]}, {"This queue is empty..."})
+        lines = fields[3].value.split("\n")
+        self.assertLessEqual(len(fields[3].value), 1024)
+        self.assertEqual(lines[-1], f"*…and {80 - (len(lines) - 1)} more*")
+        self.assertTrue(all(line.endswith(" · <t:1900000000:R>") for line in lines[:-1]))

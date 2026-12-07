@@ -1,3 +1,4 @@
+import asyncio
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -6,7 +7,7 @@ from pymongo.results import UpdateResult
 
 from elo_bot.features.base_store import storage
 from elo_bot.features.hosting.war import war_start
-from elo_bot.config.emojis import LOADING_EMOJI, SUCCESS_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI, LOADING_EMOJI, SUCCESS_EMOJI
 from elo_bot.features.matches.cleanup import delete_unreserved_match
 from elo_bot.db import BaseStore
 
@@ -77,9 +78,102 @@ class TestMatchCleanupConsistency(MatchCleanupStateMixin, unittest.IsolatedAsync
         for callback in ("challenge_cancel", "challenge_reject"):
             with self.subTest(callback=callback):
                 self.persisted = self.match.model_dump(by_alias=True)
+                self.collection.delete_one.reset_mock()
+                self.ctx.edit.reset_mock()
                 await self.invoke_stale_challenge(callback)
+                # The close reached the delete, lost to the acceptance, and retired only its prompt.
+                self.collection.delete_one.assert_awaited_once()
                 self.assertIsNotNone(self.persisted)
                 self.bot.fetch_user.assert_not_awaited()
+                self.ctx.edit.assert_awaited_once()
+                self.assertIn("It was not", self.confirm.send.await_args.args[0])
+
+    async def test_close_after_another_path_removed_the_match_announces_nothing(self) -> None:
+        async def removed_meanwhile(_match):
+            self.persisted = None
+
+        cases = (
+            ("challenge reject", "challenge_reject_button", 222, None),
+            ("ranked cancel", "match_cancel_button", 111, "elo_bot.extensions.match.lifecycle.remove_matched_queue_attempts"),
+        )
+        for name, callback_name, author, race_site in cases:
+            with self.subTest(name):
+                self.setUp()
+                self.make_pre_thread()
+                self.ctx.author.id = author
+                self.ctx.custom_id = f"{callback_name.removesuffix('_button')}|TOKEN"
+                cog = self.challenge_cog if callback_name.startswith("challenge") else self.match_cog
+                if race_site is None:
+                    async def expire_during_prompt(**_kwargs):
+                        self.persisted = None
+                        return MagicMock(ctx=self.confirm)
+                    self.bot.wait_for_component.side_effect = expire_during_prompt
+                    await getattr(cog, callback_name).callback.func(cog, self.ctx)
+                else:
+                    # Deleted after the handler's fresh read and before its delete, as `/data reset` can.
+                    with patch(race_site, new=AsyncMock(side_effect=removed_meanwhile)):
+                        await getattr(cog, callback_name).callback.func(cog, self.ctx)
+                self.bot.fetch_user.assert_not_awaited()
+                self.player.save_changes.assert_not_awaited()
+                self.assertIn("It was not", self.confirm.send.await_args.args[0])
+
+    async def test_ranked_expiry_after_another_path_removed_the_match_sends_nothing(self) -> None:
+        self.make_pre_thread()
+
+        async def removed_meanwhile(_match):
+            self.persisted = None
+
+        with patch("elo_bot.features.matches.lifecycle.remove_matched_queue_attempts",
+                   new=AsyncMock(side_effect=removed_meanwhile)):
+            await match_lifecycle_module.cancel_match(self.bot, "TOKEN")
+        self.bot.fetch_user.assert_not_awaited()
+
+    async def test_a_stale_close_click_leaves_the_accepted_card_alone(self) -> None:
+        for callback_name, actor in (("challenge_reject", 222), ("challenge_cancel", 111)):
+            with self.subTest(callback_name):
+                self.make_pre_thread()
+                self.match.participants[0].confirmed = self.match.participants[1].confirmed = True
+                self.ctx.author.id = actor
+                self.ctx.custom_id = f"{callback_name}|TOKEN"
+                self.ctx.message.edit.reset_mock()
+                await getattr(self.challenge_cog, f"{callback_name}_button").callback.func(self.challenge_cog, self.ctx)
+                self.ctx.message.edit.assert_not_awaited()
+                self.assertIn("already accepted", self.ctx.send.await_args.args[0])
+
+    async def test_close_controls_belong_to_their_actor(self) -> None:
+        for callback_name, intruder in (("challenge_reject", 111), ("challenge_cancel", 222)):
+            with self.subTest(callback_name):
+                self.persisted = self.match.model_dump(by_alias=True)
+                self.make_pre_thread()
+                self.ctx.author.id = intruder
+                self.ctx.custom_id = f"{callback_name}|TOKEN"
+                self.bot.wait_for_component.reset_mock()
+                await getattr(self.challenge_cog, f"{callback_name}_button").callback.func(self.challenge_cog, self.ctx)
+                self.bot.wait_for_component.assert_not_awaited()
+                self.assertEqual(self.ctx.send.await_args.args[0],
+                                 f"{ERROR_EMOJI} You cannot interact with another user's components.")
+
+    async def test_prompt_timeout_retires_only_the_prompt(self) -> None:
+        cases = (
+            ("challenge_reject", self.challenge_cog, 222, "reject"),
+            ("challenge_cancel", self.challenge_cog, 111, "cancel"),
+            ("match_cancel", self.match_cog, 111, "cancel"),
+        )
+        for callback_name, cog, author, verb in cases:
+            with self.subTest(callback_name):
+                self.make_pre_thread()
+                self.ctx.author.id = author
+                self.ctx.custom_id = f"{callback_name}|TOKEN"
+                self.ctx.edit.reset_mock()
+                self.ctx.delete.reset_mock()
+                self.bot.wait_for_component.side_effect = asyncio.TimeoutError
+                await getattr(cog, f"{callback_name}_button").callback.func(cog, self.ctx)
+                self.assertIn(f"**{verb}** the", self.ctx.send.await_args.args[0])
+                self.ctx.delete.assert_not_awaited()
+                self.assertEqual(self.ctx.edit.await_args.args[0], 123)
+                rows = self.ctx.edit.await_args.kwargs["components"]
+                self.assertTrue(all(component.disabled for row in rows for component in row.components))
+                self.assertIsNotNone(self.persisted)
 
     async def test_automatic_challenge_expiry_preserves_accepted_match(self) -> None:
         # Given: the challenge is accepted at the expiry deletion boundary.

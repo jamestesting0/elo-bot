@@ -4962,6 +4962,18 @@
         "$ref": "#/$defs/MatchFormat",
         "default": "ordinary_three"
        },
+       "matched_elo": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Matched Elo"
+       },
        "opponent_bases_stored": {
         "anyOf": [
          {

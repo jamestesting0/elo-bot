@@ -29,9 +29,13 @@ def has_reserved_match_slots(match: Match) -> bool:
 
 
 async def delete_unreserved_match(
-        match: Match, *, pre_thread: bool = False, allow_pending_operations: bool = False,
+        match: Match, *, pre_thread: bool = False, allow_pending_operations: bool = False, missing_ok: bool = True,
 ) -> bool:
-    """Delete only the captured thread and confirmations when no stored bases remain."""
+    """Delete only the captured thread and confirmations when no stored bases remain.
+
+    A row that is already gone counts as deleted unless `missing_ok` is False. Callers that announce or penalize
+    a close pass False, so only the call that actually removed the row acts on it.
+    """
     if pre_thread and (match.thread is not None or all(participant.confirmed for participant in match.participants)):
         return False
     query: dict[str, JsonValue | PydanticObjectId] = {
@@ -64,7 +68,7 @@ async def delete_unreserved_match(
         async def delete_with_related_updates(session: AsyncClientSession) -> bool:
             row = await collection.find_one_and_delete(query, session=session)
             if row is None:
-                return await collection.find_one({"_id": match.id}, {"_id": 1}, session=session) is None
+                return missing_ok and await collection.find_one({"_id": match.id}, {"_id": 1}, session=session) is None
             captured = Match.model_validate(row)
             if final_result_id:
                 await FinalMatchResult.get_pymongo_collection().update_one(
@@ -81,4 +85,6 @@ async def delete_unreserved_match(
 
         return await transaction(delete_with_related_updates)
     result = await collection.delete_one(query)
-    return result.deleted_count == 1 or await collection.find_one({"_id": match.id}, {"_id": 1}) is None
+    if result.deleted_count == 1:
+        return True
+    return missing_ok and await collection.find_one({"_id": match.id}, {"_id": 1}) is None

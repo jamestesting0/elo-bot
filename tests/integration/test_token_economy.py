@@ -1,4 +1,5 @@
 import asyncio
+from datetime import UTC, datetime
 from unittest.mock import patch
 
 from beanie import PydanticObjectId
@@ -24,7 +25,8 @@ from elo_bot.features.results.operations import (
 from elo_bot.features.results.records import add_recorded_match
 from elo_bot.features.tokens.awards import freeze_prediction_awards, recover_awards
 from elo_bot.features.tokens.items import activate, purchase
-from elo_bot.features.tokens.challenge_items import accept_challenge, insert_challenge, owned_challenge_code
+from elo_bot.features.matches.challenges import accept_challenge
+from elo_bot.features.tokens.challenge_items import insert_challenge, owned_challenge_code
 from elo_bot.features.tokens.queue_items import finish_district_items, insert_queued_match, reserve_queue_items
 from elo_bot.features.tokens.stake_publication import stake_lines
 from elo_bot.features.tokens.stakes import reconcile_stake, set_stake, stake_window_closed
@@ -280,10 +282,10 @@ class TestTokenEconomy(FinalScenarioCase):
         await insert_challenge(match, owned)
         self.assertIsNone(await owned_challenge_code("1", use.target))
         match.participants[1].confirmed = True
-        await accept_challenge(match)
+        await accept_challenge(match, datetime.now(UTC))
         self.assertTrue((await Match.get(match.id)).participants[1].confirmed)
         with self.assertRaises(FinalError):
-            await accept_challenge(match)
+            await accept_challenge(match, datetime.now(UTC))
 
     async def test_ranked_result_protects_floor_and_rewards_win_and_loss(self):
         wallet = await ensure_wallet("1")

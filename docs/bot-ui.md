@@ -374,11 +374,12 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   **QF1 · Match Ended** with the final scoreboard and no score text. When no final board is shown there (a
   forfeit, or a failed render that falls back to a text result post), ending the match removes the live board.
   The public Final match announcement leaves out tips and Elo facts.
-  Only Seasons shows dates computed on click (Elo Final selection, queue close, season end, each as
+  Only Seasons shows dates computed on click (Elo Final selection and season end, each as
   `<t:…:D> · <t:…:R>`). The Elo Final page mentions the Final channel. The ongoing season ends on the first Monday of Feb,
-  Apr, Jun, Aug, Oct or Dec at 07:00 UTC after its `/season reset`; selection is two weeks earlier and the queue
-  closes 3 days earlier. If the ongoing season has no Final (a cancelled one does not count) two weeks after
-  its selection date, the season is extended and all dates move to the next boundary.
+  Apr, Jun, Aug, Oct or Dec at 07:00 UTC after its `/season reset`; selection is two weeks earlier. The queue stays
+  open through the season end; unfinished matches carry over, scored with the Elo both players had when matched.
+  If the ongoing season has no Final (a cancelled one does not count) two weeks after its selection date, the
+  season is extended and all dates move to the next boundary.
 - On the Clan Availability dashboard, Elo Managers select a clan to lock or free it: an available clan becomes
   **Locked**: no match can claim it and no bases are stored there. A locked or occupied clan becomes available;
   a clan held by a Helper replay is freed when the replay ends. A played Elo Final match does not free its host

@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import re
 from datetime import datetime
@@ -30,6 +31,9 @@ from elo_bot.features.queue.matching import queue_player, run_queue_matching_tri
 from elo_bot.features.queue.policy import QUEUE_OPERATION_LOCK, QUEUE_TIERS
 from elo_bot.features.queue.state import QueueOutcomeStatus, autoqueue_expiry, remove_player_from_queue
 from elo_bot.features.tokens.queue_items import release_queue_items
+
+
+_MATCHING_TICK = asyncio.Lock()
 
 
 class QueueCommands:
@@ -113,8 +117,14 @@ class QueueCommands:
             case QueueOutcomeStatus.UNREGISTERED:
                 await ctx.send(f"{ERROR_EMOJI} You are not registered in the elo system, "
                                f"please register using the command `/player register`.", ephemeral=True)
+            case QueueOutcomeStatus.ALREADY_QUEUED if outcome.selection is not None:
+                # Ephemeral cards cannot be fetched again, so re-send the existing entry's card.
+                await self._send_queue_district_picker(
+                    ctx, outcome.selection, f"{ERROR_EMOJI} You are already in the match-making queue.",
+                )
             case QueueOutcomeStatus.ALREADY_QUEUED:
-                await ctx.send(f"{ERROR_EMOJI} You are already in the match-making queue.", ephemeral=True)
+                await ctx.send(f"{ERROR_EMOJI} You are already in the match-making queue. "
+                               f"Run `/match dequeue` to leave.", ephemeral=True)
             case QueueOutcomeStatus.OCCUPIED:
                 if outcome.occupied:
                     await ctx.send(
@@ -133,9 +143,8 @@ class QueueCommands:
             case QueueOutcomeStatus.QUEUED:
                 await self._send_queue_district_picker(
                     ctx, outcome.selection,
-                    f"{SUCCESS_EMOJI} You are now added to the match-making queue. "
-                    f"You will be informed via DM about your match in around 3 hours. "
-                    f"If you would like to stop matching for an opponent, please run the command `/match dequeue`.",
+                    f"{SUCCESS_EMOJI} You are in the match-making queue and will be notified when an opponent "
+                    f"is found. Press **Cancel** or run `/match dequeue` to leave.",
                 )
             case unreachable:
                 assert_never(unreachable)
@@ -267,9 +276,12 @@ class QueueCommands:
         if cancel_token is not None:
             await self._cancel_match(ctx, cancel_token)
 
-    @ipy.Task.create(ipy.IntervalTrigger(hours=3))
+    @ipy.Task.create(ipy.IntervalTrigger(minutes=1))
     async def create_matches(self):
-        async with QUEUE_OPERATION_LOCK:
+        # interactions.py starts every tick as a new task; skip a tick while the previous one still runs.
+        if _MATCHING_TICK.locked():
+            return
+        async with _MATCHING_TICK, QUEUE_OPERATION_LOCK:
             if (await ServerState.current()).queue_disabled:
                 return
             await run_queue_matching_trigger(self.bot)

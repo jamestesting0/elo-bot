@@ -1,6 +1,7 @@
 **What is Elo?**
 - Your Elo rises when you win and falls when you lose.
 - Beating a higher-rated opponent earns more; closer scores move less Elo.
+- A match is scored with the Elo both players had when it was made.
 - Wins give +10 to +45 Elo.
 - Losses cost 5 to 40 Elo.
 - Draws move up to 10 Elo either way.

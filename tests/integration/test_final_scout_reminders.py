@@ -1,4 +1,5 @@
 import time
+from copy import deepcopy
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -6,6 +7,7 @@ import interactions as ipy
 from pymongo.errors import AutoReconnect
 
 from elo_bot.db import Match
+from elo_bot.extensions.match import MatchCommands
 from elo_bot.features.finals.lifecycle import confirm_bracket, final_for_view, request_cancellation
 from elo_bot.features.finals.matches import bind_thread, prepare_match, schedule_final_match
 from elo_bot.features.finals.replacement import replace_entrant
@@ -44,7 +46,10 @@ class TestFinalScoutReminders(FinalScenarioCase):
     def client_for_thread(self, command_id=123):
         bot = MagicMock(user=MagicMock(id=42), fetch_user=AsyncMock(side_effect=lambda user: MagicMock(id=user)))
         bot.fetch_channel = AsyncMock(side_effect=lambda channel_id, **_: {THREAD: self.thread}[int(channel_id)])
-        bot.mention_command.return_value = f"</match base scout:{command_id}>"
+        command = deepcopy(MatchCommands.match_base_scout)
+        command.cmd_id[ipy.GLOBAL_SCOPE] = command_id
+        bot.interactions_by_scope = {ipy.GLOBAL_SCOPE: {command.resolved_name: command}}
+        bot.mention_command.side_effect = lambda name: ipy.Client.mention_command(bot, name)
         return bot
 
     async def post(self, content, *, nonce, **_):

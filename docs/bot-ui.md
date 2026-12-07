@@ -221,6 +221,21 @@ same message, validates the range and rechecks ownership. Keep the selected seas
 Test the first, middle and last pages, an empty result set, an old arrow after records are removed, an invalid
 modal jump after the results shrink, and another user's click.
 
+## Visual scenarios
+
+Pull requests that change a screen show it rendered before and after, offline, in Discord's dark theme. The
+screens are the catalog in `tests/_visual_<feature>.py`: each module's `SCREENS` maps a key to a function that
+builds one screen with `tests._visual.screen(...)`.
+
+- Build the payload with the real builders (`stats_embed`, `prediction_view`, ...) or drive the handler with the
+  mocks its tests use and pass `call=ctx.send.await_args`. Never hand-write the JSON the bot would send.
+- Use fixture data only: synthetic names, IDs and images, since the renders are published on GitHub. Uploaded
+  files go in `files=` (or the captured `file=` argument); images from `ASSETS_URL` are read from this tree.
+- A screen must build the same payload every time (fixed clock, no randomness): `test_visual_catalog.py`
+  checks it, because a nondeterministic screen would show as changed on every pull request.
+- Keys are lowercase with underscores and unique across modules. Add a screen when a change alters something
+  users see that no screen covers yet.
+
 ## Visibility and delivery
 
 - Errors, confirmations, previews and personal tool output are ephemeral; slow commands start with

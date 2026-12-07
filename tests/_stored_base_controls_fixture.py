@@ -8,6 +8,7 @@ from elo_bot.features.hosting.war import helper_base_store_availability
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from elo_bot.db import BaseStore, Match, Participant
 import elo_bot.extensions.match as match_module
+from tests._contexts import private_reply, private_reply_context
 
 
 class StoredBaseControlsStateMixin:
@@ -42,9 +43,8 @@ class StoredBaseControlsStateMixin:
         self.ctx.message.components = []
         self.ctx.message.edit = AsyncMock()
         self.ctx.message.delete = AsyncMock()
-        self.ctx.send, self.ctx.defer = AsyncMock(), AsyncMock()
-        self.ctx.responded = self.ctx.deferred = False
-        self.ctx.defer.side_effect = lambda **_: setattr(self.ctx, "deferred", True)
+        self.ctx.send = AsyncMock()
+        private_reply_context(self.ctx)
         self.find = AsyncMock(return_value=self.match)
         find_patch = patch.object(Match, "find_one", new=self.find)
         find_patch.start()
@@ -61,8 +61,15 @@ class StoredBaseControlsStateMixin:
             availability_patch.start()
             self.addCleanup(availability_patch.stop)
 
-    def assert_failed_without_success(self) -> None:
-        self.assertIn(str(ERROR_EMOJI), self.ctx.send.await_args.args[0])
-        self.assertNotIn(str(SUCCESS_EMOJI), self.ctx.send.await_args.args[0])
+    def private_answer(self) -> str:
+        """The answer only the clicker sees: a follow-up after a silent acknowledgement, else the private reply."""
+        if self.ctx.client.http.post_followup.await_count:
+            return private_reply(self.ctx)
         self.assertTrue(self.ctx.send.await_args.kwargs["ephemeral"])
+        return self.ctx.send.await_args.args[0]
+
+    def assert_failed_without_success(self) -> None:
+        answer = self.private_answer()
+        self.assertIn(str(ERROR_EMOJI), answer)
+        self.assertNotIn(str(SUCCESS_EMOJI), answer)
         self.ctx.message.delete.assert_not_awaited()

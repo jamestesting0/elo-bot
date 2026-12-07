@@ -150,7 +150,7 @@ class TestLeaderboardTiers(unittest.IsolatedAsyncioTestCase):
         ctx.message.components = payload["components"]
         ctx.values = ["Good"]
         await self.cog.lb_tier_select.callback.func(self.cog, ctx)
-        ctx.message.components = ctx.edit.await_args.kwargs["components"]
+        ctx.message.components = ctx.edit_origin.await_args.kwargs["components"]
         self.assert_live_controls(ctx.message.components, "Good")
 
         await self.cog.lb_refresh.callback.func(self.cog, ctx)
@@ -181,7 +181,7 @@ class TestLeaderboardTiers(unittest.IsolatedAsyncioTestCase):
                 if action == "select":
                     ctx.values = ["Good"]
                     await self.cog.lb_tier_select.callback.func(self.cog, ctx)
-                    edited = ctx.edit.await_args.kwargs
+                    edited = ctx.edit_origin.await_args.kwargs
                 else:
                     await self.cog.lb_refresh.callback.func(self.cog, ctx)
                     edited = ctx.message.edit.await_args.kwargs
@@ -200,7 +200,7 @@ class TestLeaderboardTiers(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(refresh.get("label"))
         self.assertEqual(refresh["emoji"]["name"], "🔄")
 
-    async def test_tier_selection_completes_interaction_for_live_and_regular_boards(self):
+    async def test_tier_selection_updates_live_and_regular_boards_in_place(self):
         for live in (False, True):
             with self.subTest(live=live):
                 self.cog._player_cache = [make_player("player", [("Good", 3, 90)] * 5)]
@@ -211,13 +211,14 @@ class TestLeaderboardTiers(unittest.IsolatedAsyncioTestCase):
                 ctx.message.embeds = [payload["embed"]]
                 ctx.message.components = payload["components"]
                 ctx.send.reset_mock()
+                ctx.defer.reset_mock()
                 ctx.values = ["Average"]
 
                 await self.cog.lb_tier_select.callback.func(self.cog, ctx)
 
-                ctx.edit.assert_awaited_once()
-                ctx.send.assert_awaited_once()
-                self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
+                ctx.defer.assert_awaited_once_with(edit_origin=True)
+                ctx.edit_origin.assert_awaited_once()
+                ctx.send.assert_not_awaited()
 
     async def test_selectors_pagination_and_empty_quality_keep_state(self):
         self.cog._player_cache = [
@@ -250,10 +251,10 @@ class TestLeaderboardTiers(unittest.IsolatedAsyncioTestCase):
 
         ctx.values = ["Winrate"]
         await self.cog.lb_type_select.callback.func(self.cog, ctx)
-        ctx.message.components = ctx.edit.await_args.kwargs["components"]
+        ctx.message.components = ctx.edit_origin.await_args.kwargs["components"]
         ctx.values = ["Hitrate"]
         await self.cog.lb_type_select.callback.func(self.cog, ctx)
-        ctx.message.components = ctx.edit.await_args.kwargs["components"]
+        ctx.message.components = ctx.edit_origin.await_args.kwargs["components"]
         self.assertEqual([o.value for o in ctx.message.components[-2].components[0].options if o.default], ["Good"])
 
         ctx.values = ["Excellent"]

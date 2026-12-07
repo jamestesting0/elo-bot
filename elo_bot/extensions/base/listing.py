@@ -14,8 +14,9 @@ from elo_bot.db import BaseLayout
 from elo_bot.discord.checks import has_any, has_any_id
 from elo_bot.discord.embeds import embed_color
 from elo_bot.discord.members import member_guild
+from elo_bot.discord.interactions import reply_privately
 from elo_bot.discord.pagination import (
-    InvalidPageError, build_page_jump_modal, clamp_page, parse_page_number, send_deferred_page_error,
+    InvalidPageError, build_page_jump_modal, clamp_page, parse_page_number,
 )
 from elo_bot.extensions.base.groups import BASE_QUALITY_CHOICES
 from elo_bot.features.bases.layouts.list_view import BaseListPayload, BaseListState, base_defense_card, base_list_card
@@ -160,7 +161,7 @@ class BaseListCommands:
             index = valid_index
             base, total = await _one_listed_base(query, index, sort, total=total)
         if base is None:
-            await send_deferred_page_error(ctx, "This page no longer exists.")
+            await reply_privately(ctx, f"{ERROR_EMOJI} This page no longer exists.")
             return
 
         state = BaseListState(district, index, embed_type, base_quality, builder_id, sort, total)
@@ -176,13 +177,13 @@ class BaseListCommands:
         _, base_id, page, _ = ctx.custom_id.split("|")
         district, index, embed_type, base_quality, builder_id, sort = _parse_base_list_state(ctx.message.components)
         if embed_type != "Defense Log":
-            await send_deferred_page_error(ctx, "Open the Defense Log to browse defenses.")
+            await reply_privately(ctx, f"{ERROR_EMOJI} Open the Defense Log to browse defenses.")
             return
 
         query = _public_list_query(self.bot, district, base_quality, builder_id)
         base, total = await _one_listed_base(query, index, sort)
         if base is None or str(base.id) != base_id:
-            await send_deferred_page_error(ctx, "This base is no longer on this page.")
+            await reply_privately(ctx, f"{ERROR_EMOJI} This base is no longer on this page.")
             return
 
         state = BaseListState(district, index, embed_type, base_quality, builder_id, sort, total)
@@ -217,19 +218,19 @@ class BaseListCommands:
 
         total = await query.count()
         if total == 0:
-            await send_deferred_page_error(ctx, "There are no matching bases anymore.")
+            await reply_privately(ctx, f"{ERROR_EMOJI} There are no matching bases anymore.")
             return
 
         try:
             page = parse_page_number(response["page"], total)
         except InvalidPageError as error:
-            await send_deferred_page_error(ctx, str(error))
+            await reply_privately(ctx, f"{ERROR_EMOJI} {error}")
             return
 
         index = page - 1
         base, total = await _one_listed_base(query, index, sort, total=total)
         if base is None:
-            await send_deferred_page_error(ctx, "This page no longer exists.")
+            await reply_privately(ctx, f"{ERROR_EMOJI} This page no longer exists.")
             return
 
         state = BaseListState(district, index, embed_type, base_quality, builder_id, sort, total)
@@ -254,7 +255,7 @@ class BaseListCommands:
             if builder_id != "Any":
                 msg += f" built by <@{builder_id}>"
             msg += "."
-            await ctx.send(msg, ephemeral=True)
+            await reply_privately(ctx, msg)
             return
 
         state = BaseListState(district, 0, embed_type, base_quality, builder_id, sort, total)
@@ -273,7 +274,7 @@ class BaseListCommands:
         query = _public_list_query(self.bot, district, base_quality, builder_id)
         base, total = await _one_listed_base(query, index, sort)
         if base is None:
-            await ctx.send(f"{ERROR_EMOJI} This page no longer exists.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} This page no longer exists.")
             return
 
         state = BaseListState(district, index, embed_type, base_quality, builder_id, sort, total)
@@ -292,7 +293,7 @@ class BaseListCommands:
         query = _public_list_query(self.bot, district, base_quality, builder_id)
         base, total = await _one_listed_base(query, 0, sort)
         if base is None:
-            await ctx.send(f"{ERROR_EMOJI} There are no matching bases anymore.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} There are no matching bases anymore.")
             return
 
         state = BaseListState(district, 0, embed_type, base_quality, builder_id, sort, total)

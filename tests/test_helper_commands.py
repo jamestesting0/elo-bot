@@ -4,7 +4,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
 
-from elo_bot.extensions.helper import HelperCommands
+from tests._contexts import track_acknowledgement
+from elo_bot.extensions.helper import HelperCommands, HelperScore
 from elo_bot.config.presentation import LB_ENTRIES_PER_PAGE
 from elo_bot.config.ids import STAFF_ROLE
 from elo_bot.config.emojis import SUCCESS_EMOJI
@@ -16,11 +17,9 @@ class TestHelperPagination(unittest.IsolatedAsyncioTestCase):
         self.bot.ext = {}
         self.cog = HelperCommands(self.bot)
 
-    @patch("elo_bot.extensions.helper.Helper")
-    async def test_stale_points_arrow_lands_on_remaining_helpers(self, helpers):
-        helpers.find_all.return_value.to_list = AsyncMock(return_value=[
-            SimpleNamespace(user_id="42", points=5, history=[]),
-        ])
+    @patch("elo_bot.extensions.helper.ranked_helpers", new_callable=AsyncMock)
+    async def test_stale_points_arrow_lands_on_remaining_helpers(self, ranked_helpers):
+        ranked_helpers.return_value = [HelperScore(user_id="42", score=5)]
         ctx = MagicMock(spec=ipy.ComponentContext, edit_origin=AsyncMock(), send=AsyncMock())
         ctx.author.id = ctx.message.interaction.user.id = 123
         ctx.custom_id = f"helper_lb_right|{LB_ENTRIES_PER_PAGE}"
@@ -35,11 +34,10 @@ class TestHelperPagination(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["components"][-1].components[1].label, "1/1")
 
     @patch("elo_bot.extensions.helper.construct_helper_leaderboard_string", new_callable=AsyncMock)
-    @patch("elo_bot.extensions.helper.Helper")
-    async def test_initial_page_button_is_enabled(self, mock_helper, mock_construct_leaderboard):
+    @patch("elo_bot.extensions.helper.ranked_helpers", new_callable=AsyncMock)
+    async def test_initial_page_button_is_enabled(self, ranked_helpers, mock_construct_leaderboard):
         # Given: eleven helpers in the initial Points leaderboard
-        helpers = [SimpleNamespace(user_id=str(index), points=index, history=[]) for index in range(11)]
-        mock_helper.find_all.return_value.to_list = AsyncMock(return_value=helpers)
+        ranked_helpers.return_value = [HelperScore(user_id=str(index), score=index) for index in range(11)]
         mock_construct_leaderboard.return_value = "helpers"
         ctx = MagicMock(spec=ipy.SlashContext)
         ctx.guild = MagicMock()
@@ -58,11 +56,10 @@ class TestHelperPagination(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(page_button.disabled)
 
     @patch("elo_bot.extensions.helper.construct_helper_leaderboard_string", new_callable=AsyncMock)
-    @patch("elo_bot.extensions.helper.Helper")
-    async def test_right_navigation_keeps_enabled_page_button(self, mock_helper, mock_construct_leaderboard):
+    @patch("elo_bot.extensions.helper.ranked_helpers", new_callable=AsyncMock)
+    async def test_right_navigation_keeps_enabled_page_button(self, ranked_helpers, mock_construct_leaderboard):
         # Given: eleven helpers and an owner navigating to the second page
-        helpers = [SimpleNamespace(user_id=str(index), points=index, history=[]) for index in range(11)]
-        mock_helper.find_all.return_value.to_list = AsyncMock(return_value=helpers)
+        ranked_helpers.return_value = [HelperScore(user_id=str(index), score=index) for index in range(11)]
         mock_construct_leaderboard.return_value = "last helper"
         ctx = MagicMock(spec=ipy.ComponentContext)
         ctx.author.id = 123
@@ -100,11 +97,10 @@ class TestHelperPagination(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(modal.components[0].custom_id, "page")
 
     @patch("elo_bot.extensions.helper.construct_helper_leaderboard_string", new_callable=AsyncMock)
-    @patch("elo_bot.extensions.helper.Helper")
-    async def test_page_modal_jumps_to_last_page(self, mock_helper, mock_construct_leaderboard):
+    @patch("elo_bot.extensions.helper.ranked_helpers", new_callable=AsyncMock)
+    async def test_page_modal_jumps_to_last_page(self, ranked_helpers, mock_construct_leaderboard):
         # Given: eleven helpers freshly loaded when the modal is submitted
-        helpers = [SimpleNamespace(user_id=str(index), points=index, history=[]) for index in range(11)]
-        mock_helper.find_all.return_value.to_list = AsyncMock(return_value=helpers)
+        ranked_helpers.return_value = [HelperScore(user_id=str(index), score=index) for index in range(11)]
         mock_construct_leaderboard.return_value = "last helper"
         ctx = MagicMock(spec=ipy.ModalContext)
         ctx.author.id = 123
@@ -114,8 +110,8 @@ class TestHelperPagination(unittest.IsolatedAsyncioTestCase):
         ctx.message.components = [MagicMock()]
         ctx.message.edit = AsyncMock()
         ctx.edit = AsyncMock()
-        ctx.defer = AsyncMock()
         ctx.send = AsyncMock()
+        track_acknowledgement(ctx)
 
         # When: the owner submits page two
         await self.cog.helper_lb_page_modal.callback.func(self.cog, ctx, page="2")
@@ -128,15 +124,13 @@ class TestHelperPagination(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(pagination.components[2].disabled)
         ctx.edit.assert_awaited_once()
         ctx.message.edit.assert_not_awaited()
-        ctx.defer.assert_not_awaited()
+        ctx.defer.assert_awaited_once_with(edit_origin=True)
         ctx.send.assert_not_awaited()
 
-    @patch("elo_bot.extensions.helper.Helper")
-    async def test_page_modal_rejects_stale_total(self, mock_helper):
+    @patch("elo_bot.extensions.helper.ranked_helpers", new_callable=AsyncMock)
+    async def test_page_modal_rejects_stale_total(self, ranked_helpers):
         # Given: a page-two modal after only one helper page remains
-        mock_helper.find_all.return_value.to_list = AsyncMock(
-            return_value=[SimpleNamespace(user_id="1", points=1, history=[])]
-        )
+        ranked_helpers.return_value = [HelperScore(user_id="1", score=1)]
         ctx = MagicMock(spec=ipy.ModalContext)
         ctx.author.id = 123
         ctx.message.interaction.user.id = 123
@@ -144,24 +138,27 @@ class TestHelperPagination(unittest.IsolatedAsyncioTestCase):
         ctx.message.components = [MagicMock()]
         ctx.message.edit = AsyncMock()
         ctx.edit = AsyncMock()
-        ctx.defer = AsyncMock()
         ctx.send = AsyncMock()
+        ctx.client, ctx.token = MagicMock(), "token"
+        ctx.client.http.post_followup = AsyncMock()
+        track_acknowledgement(ctx)
 
         # When: the owner submits the stale page number
         await self.cog.helper_lb_page_modal.callback.func(self.cog, ctx, page="2")
 
-        # Then: fresh bounds reject it without editing the leaderboard message
-        self.assertIn("between 1 and 1", ctx.send.await_args.args[0])
+        # Then: fresh bounds reject it privately without editing the leaderboard message
+        reply = ctx.client.http.post_followup.await_args.args[0]
+        self.assertIn("between 1 and 1", reply["content"])
+        self.assertEqual(reply["flags"], ipy.MessageFlags.EPHEMERAL)
+        ctx.send.assert_not_awaited()
         ctx.edit.assert_not_awaited()
         ctx.message.edit.assert_not_awaited()
-        ctx.defer.assert_not_awaited()
 
-    @patch("elo_bot.extensions.helper.Helper")
-    async def test_owner_can_switch_the_ranking_and_page_through_the_selected_metric(self, mock_helper) -> None:
-        helpers = [SimpleNamespace(user_id=str(index), points=index,
-                                   history=[SimpleNamespace(player2="opponent")] * (LB_ENTRIES_PER_PAGE + 1 - index))
-                   for index in range(1, LB_ENTRIES_PER_PAGE + 2)]
-        mock_helper.find_all.return_value.to_list = AsyncMock(side_effect=lambda: list(helpers))
+    @patch("elo_bot.extensions.helper.ranked_helpers", new_callable=AsyncMock)
+    async def test_owner_can_switch_the_ranking_and_page_through_the_selected_metric(self, ranked_helpers) -> None:
+        hosted = [HelperScore(user_id=str(index), score=LB_ENTRIES_PER_PAGE + 1 - index)
+                  for index in range(1, LB_ENTRIES_PER_PAGE + 2)]
+        ranked_helpers.side_effect = lambda lb_type: hosted if lb_type == "Matches Host" else hosted[::-1]
         ctx = MagicMock(spec=ipy.ComponentContext)
         ctx.guild.fetch_member = AsyncMock(side_effect=lambda user: SimpleNamespace(id=user, display_name=f"Helper {user}"))
         ctx.message.interaction.user.id = 123

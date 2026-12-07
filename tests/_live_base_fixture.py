@@ -17,6 +17,7 @@ from elo_bot.config.game import HOST_CLAN_CHOICES
 from elo_bot.db import BaseLink, BaseStore, Match, Participant
 from tests import _helper_stored_bases_fixture as transport
 import elo_bot.features.matches.resources as resources_module
+from tests._contexts import track_acknowledgement
 
 
 CLAN = str(HOST_CLAN_CHOICES[0].value)
@@ -77,7 +78,7 @@ class LiveBaseFixture:
         self.ctx.bot = self.bot
         self.ctx.send = AsyncMock(side_effect=lambda *args, **kw: self.message())
         self.ctx.edit = AsyncMock(side_effect=self.edit)
-        self.ctx.defer = AsyncMock()
+        track_acknowledgement(self.ctx)
         case.enterContext(patch.object(live_service, "confirm_store_bases_availability", new=AsyncMock(return_value=True)))
         case.enterContext(patch.object(helper_base_store_availability, "check_remove_bases_availability",
                                       new=AsyncMock(return_value="ready")))

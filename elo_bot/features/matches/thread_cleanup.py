@@ -1,4 +1,5 @@
 """Resume cleanup only after Discord has confirmed deletion of the thread."""
+import asyncio
 import logging
 from dataclasses import dataclass
 from weakref import WeakValueDictionary
@@ -7,12 +8,15 @@ import anyio
 import interactions as ipy
 from pymongo.errors import PyMongoError
 
+from elo_bot.config.emojis import ERROR_EMOJI, LOADING_EMOJI
 from elo_bot.core.finals import is_final_match
 from elo_bot.db import Match
 from elo_bot.db.thread_cleanup_models import DeletedThreadCleanup
+from elo_bot.discord.interactions import confirm_prompt
 from elo_bot.features.base_store.preparation import BASE_STORE_RESERVATION_LOCK
 from elo_bot.features.base_store.storage import clear_match_base_stores
 from elo_bot.features.hosting.sequential.service import close_runs_for_thread
+from elo_bot.features.hosting.war.result_store import RESULT_FINALIZATION_LOCKS
 from elo_bot.features.matches.cleanup import (
     delete_unreserved_match, has_pending_match_operation, has_reserved_match_slots,
 )
@@ -25,6 +29,45 @@ _CLEANUP_LOCKS: WeakValueDictionary[str, anyio.Lock] = WeakValueDictionary()
 class DeletedThreadEffects:
     thread_id: str
     journal: DeletedThreadCleanup | None
+
+
+async def delete_thread_after_confirmation(bot: ipy.Client, ctx: ipy.InteractionContext) -> None:
+    """Delete the thread `ctx` was used in once the user confirms; blockers and the countdown edit the prompt."""
+    used = await confirm_prompt(
+        ctx, "Are you sure that you would like to **delete** the thread? If the match is not finished, deleting it "
+             "will invalidate the match.\n\n*Note: you cannot undo this action.*",
+    )
+    if used is None:
+        return
+    thread = ctx.channel
+    match = await Match.find_one(Match.thread == str(thread.id))
+    lock_key = match.token if match else f"thread:{thread.id}"
+    async with RESULT_FINALIZATION_LOCKS.setdefault(lock_key, anyio.Lock()):
+        match = await Match.find_one(Match.thread == str(thread.id))
+        if match and has_pending_match_operation(match):
+            await used.edit_origin(content=f"{ERROR_EMOJI} A result or auto-win submission is unfinished. "
+                                           "Complete it before deleting this thread.", components=[])
+            return
+        if match and has_reserved_match_slots(match):
+            await used.edit_origin(content=f"{ERROR_EMOJI} This match still has reserved bases. "
+                                           "Finish the match or use Undo before deleting this thread.", components=[])
+            return
+        await used.edit_origin(content=f"{LOADING_EMOJI} The thread will be deleted in 5 seconds.", components=[])
+        await asyncio.sleep(5)
+        async with BASE_STORE_RESERVATION_LOCK:
+            match = await Match.find_one(Match.thread == str(thread.id))
+            if match and (has_pending_match_operation(match) or has_reserved_match_slots(match)):
+                # The countdown already answered this click, so its prompt is edited as the original response.
+                await used.edit(
+                    "@original",
+                    content=f"{ERROR_EMOJI} This match now has reserved bases or an unfinished submission. "
+                            "Finish the match, or use Undo for its reservation, before deleting this thread.",
+                    components=[],
+                )
+                return
+            await thread.delete(reason=f"Deleted by: {ctx.author} ({ctx.author.id})")
+            effects = await prepare_deleted_thread_locked(bot, str(match.thread)) if match else None
+    await finish_deleted_thread(effects)
 
 
 async def reconcile_deleted_thread(bot: ipy.Client, thread_id: str) -> None:

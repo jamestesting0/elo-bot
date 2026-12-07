@@ -11,13 +11,13 @@ class TestReservedThreadCleanup(ReservedThreadStateMixin, unittest.IsolatedAsync
     async def test_staff_thread_delete_refuses_a_reserved_slot(self) -> None:
         await self.fixture.thread.thread_delete.callback.func(self.fixture.thread, self.ctx)
         self.channel.delete.assert_not_awaited()
-        self.assertIn("reserved bases", self.confirm.send.await_args.args[0])
+        self.assertIn("reserved bases", self.confirm.edit_origin.await_args.kwargs["content"])
         self.assert_held()
 
     async def test_delete_button_refuses_a_reserved_slot(self) -> None:
         await self.runtime.fixture.cog.delete_thread_button.callback.func(self.runtime.fixture.cog, self.ctx)
         self.channel.delete.assert_not_awaited()
-        self.assertIn("reserved bases", self.ctx.send.await_args.args[0])
+        self.assertIn("reserved bases", self.confirm.edit_origin.await_args.kwargs["content"])
         self.assert_held()
 
     async def test_expiry_task_retains_a_reserved_thread(self) -> None:

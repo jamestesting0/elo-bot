@@ -1,4 +1,3 @@
-import asyncio
 import copy
 import re
 
@@ -10,12 +9,8 @@ from elo_bot.db import Clan, HelperTask, Match, ServerState
 from elo_bot.discord.embeds import embed_edit_payload
 from elo_bot.discord.mentions import fetch_members, mention_user
 from elo_bot.features.base_store.match_adapters import sync_base_store_slots
-from elo_bot.features.base_store.slots import (
-    collect_base_store_slot_owners,
-    format_clan_availability_status,
-)
 from elo_bot.features.embeds.clan_availability import (
-    CLAN_SELECT_PLACEHOLDER, clan_availability_controls, clan_availability_entry, set_clan_availability_entries,
+    CLAN_SELECT_PLACEHOLDER, clan_availability_controls, clan_availability_entries, set_clan_availability_entries,
 )
 from elo_bot.features.finals.labels import match_player_links
 from elo_bot.features.matches.resources import free_clan, has_unresolved_thread_job
@@ -67,32 +62,16 @@ class MatchDashboardTasks:
 
             await sync_base_store_slots(bot=self.bot)
             matches = await Match.find().to_list()
-            slot_owners = collect_base_store_slot_owners(matches)
             clans = await Clan.find_all().to_list()
-            statuses = {clan.tag: format_clan_availability_status(clan, slot_owners) for clan in clans}
-
-            user_ids = list(dict.fromkeys(re.findall(r"<@!?(\d+)>", "\n".join(statuses.values()))))
-            members = await asyncio.gather(*(channel.guild.fetch_member(user_id) for user_id in user_ids))
-            names = {
-                user_id: mention_user(member, user_id, include_wishlist_tab=False)
-                for user_id, member in zip(user_ids, members)
-            }
-
-            entries = []
-            for clan in clans:
-                clan_tag = clan.tag
-                status = statuses[clan_tag]
+            for index, clan in enumerate(clans):
                 thread_id_match = re.search(r"<#(\d+)>", clan.availability_str)
                 if thread_id_match:
                     thread_id = thread_id_match.group(1)
                     thread = await self.bot.fetch_channel(thread_id)
-                    if not thread and not await has_unresolved_thread_job(thread_id, clan_tag):
-                        await free_clan(clan_tag, expected_thread=thread_id)
-                        clan = await Clan.find_one(Clan.tag == clan_tag)
-                        status = format_clan_availability_status(clan, slot_owners)
-
-                value = re.sub(r"<@!?(\d+)>", lambda mention: names.get(mention.group(1), mention.group(0)), status)
-                entries.append(clan_availability_entry(clan, value))
+                    if not thread and not await has_unresolved_thread_job(thread_id, clan.tag):
+                        await free_clan(clan.tag, expected_thread=thread_id)
+                        clans[index] = await Clan.find_one(Clan.tag == clan.tag)
+            entries = await clan_availability_entries(channel.guild, clans, matches)
 
             embed = copy.copy(current_embed)
             set_clan_availability_entries(embed, entries)

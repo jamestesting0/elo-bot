@@ -3,8 +3,6 @@ from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 
-from elo_bot.extensions import thread as thread_commands
-from elo_bot.extensions import match as match_commands
 from elo_bot.features.results.autowin import claim_autowin
 from elo_bot.config.ids import LVL2_ROLES, MATCH_CHANNEL
 from elo_bot.features.matches.cleanup import delete_unreserved_match
@@ -14,6 +12,7 @@ from elo_bot.db.result_models import MatchResultOperation
 from tests import _result_finalization_fixture as result_fixture
 
 
+from tests._contexts import PROMPT_CONFIRM, prompt_context
 from tests._match_cleanup_fixture import PendingMatchStateMixin
 
 class TestPendingMatchCleanup(PendingMatchStateMixin, unittest.IsolatedAsyncioTestCase):
@@ -50,15 +49,15 @@ class TestPendingMatchCleanup(PendingMatchStateMixin, unittest.IsolatedAsyncioTe
         channel.name = "🔴 Match Thread"
         ctx = MagicMock(defer=AsyncMock(), send=AsyncMock(return_value=MagicMock(id=123)), channel=channel,
             author=MagicMock(id=999))
-        confirm = MagicMock(custom_id="confirm", channel=channel, defer=AsyncMock(), send=AsyncMock())
+        prompt_context(ctx, self.runtime.fixture.state.bot)
+        confirm = MagicMock(custom_id=PROMPT_CONFIRM, channel=channel, defer=AsyncMock(), edit_origin=AsyncMock())
         self.runtime.fixture.state.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=confirm))
-        self.enterContext(patch.object(thread_commands.asyncio, "sleep", new=AsyncMock()))
         await self.thread.thread_delete.callback.func(self.thread, ctx)
         channel.delete.assert_not_awaited()
         self.assertTrue(self.runtime.alive)
         self.free.assert_not_awaited()
-        confirm.defer.assert_awaited_once_with(ephemeral=True)
-        self.assertIn("unfinished", confirm.send.await_args.args[0])
+        confirm.defer.assert_awaited_once_with(edit_origin=True)
+        self.assertIn("unfinished", confirm.edit_origin.await_args.kwargs["content"])
 
     async def test_delete_button_keeps_the_thread_for_a_pending_result_retry(self) -> None:
         await begin_result_operation(await Match.find_one({"token": "TOKEN"}), result_fixture.RESULTS)
@@ -66,12 +65,12 @@ class TestPendingMatchCleanup(PendingMatchStateMixin, unittest.IsolatedAsyncioTe
         ctx = MagicMock(custom_id="delete_thread|TOKEN", defer=AsyncMock(),
             send=AsyncMock(return_value=MagicMock(id=123)), channel=channel,
             author=MagicMock(id=999, roles=[MagicMock(id=LVL2_ROLES[0])]))
-        confirm = MagicMock(custom_id="confirm", channel=channel, edit_origin=AsyncMock())
+        prompt_context(ctx, self.runtime.fixture.state.bot)
+        confirm = MagicMock(custom_id=PROMPT_CONFIRM, channel=channel, defer=AsyncMock(), edit_origin=AsyncMock())
         self.runtime.fixture.state.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=confirm))
-        self.enterContext(patch.object(match_commands.asyncio, "sleep", new=AsyncMock()))
         await self.runtime.fixture.cog.delete_thread_button.callback.func(self.runtime.fixture.cog, ctx)
         channel.delete.assert_not_awaited()
-        self.assertIn("unfinished", ctx.send.await_args.args[0])
+        self.assertIn("unfinished", confirm.edit_origin.await_args.kwargs["content"])
 
     async def test_expiry_task_keeps_the_thread_for_a_pending_result_retry(self) -> None:
         await begin_result_operation(await Match.find_one({"token": "TOKEN"}), result_fixture.RESULTS)

@@ -448,7 +448,7 @@ class TestLifecycle(unittest.IsolatedAsyncioTestCase):
         client = MagicMock(create=AsyncMock(return_value=rejected), read=AsyncMock(return_value=existing))
         with (
             patch.object(service, "helper_client", return_value=client),
-            patch.object(service, "choose", new=AsyncMock(return_value="seq_adopt")),
+            patch.object(service, "choose", new=AsyncMock(return_value=MagicMock(custom_id="seq_adopt"))),
         ):
             await service.adopt_uncertain(MagicMock(), self.ctx, as_run(self.document))
         sent = client.create.await_args.args[1].model_dump(by_alias=True, exclude_none=True)
@@ -463,7 +463,7 @@ class TestLifecycle(unittest.IsolatedAsyncioTestCase):
 
         async def confirm_after_another_staff_member_closed_the_run(*args, **kwargs):
             self.document.update(state="TERMINAL", open=False, job_id=JOB_ID, job_status="succeeded")
-            return "seq_adopt"
+            return MagicMock(custom_id="seq_adopt")
 
         helper = MagicMock(create=AsyncMock(return_value=HelperJobCreated(id=JOB_ID)))
         with (
@@ -490,7 +490,7 @@ class TestLifecycle(unittest.IsolatedAsyncioTestCase):
             error=f"reserved_by_sequential_job:{JOB_ID}")), read=AsyncMock(return_value=existing))
         with (
             patch.object(service, "helper_client", return_value=client),
-            patch.object(service, "choose", new=AsyncMock(return_value="seq_adopt")),
+            patch.object(service, "choose", new=AsyncMock(return_value=MagicMock(custom_id="seq_adopt"))),
         ):
             await service.adopt_uncertain(MagicMock(), self.ctx, as_run(self.document))
         self.assertNotEqual(self.document["job_id"], JOB_ID)
@@ -507,7 +507,7 @@ class TestLifecycle(unittest.IsolatedAsyncioTestCase):
             error=f"reserved_by_sequential_job:{JOB_ID}")), read=AsyncMock(return_value=existing))
         with (
             patch.object(service, "helper_client", return_value=client),
-            patch.object(service, "choose", new=AsyncMock(return_value="seq_adopt")),
+            patch.object(service, "choose", new=AsyncMock(return_value=MagicMock(custom_id="seq_adopt"))),
         ):
             await service.adopt_uncertain(MagicMock(), self.ctx, as_run(self.document))
         self.assertNotEqual(self.document["job_id"], JOB_ID)
@@ -518,7 +518,7 @@ class TestLifecycle(unittest.IsolatedAsyncioTestCase):
         helper = MagicMock(create=AsyncMock(return_value=HelperJobCreateRejected(
             error=f"reserved_by_sequential_job:{JOB_ID}")), read=AsyncMock())
         with (
-            patch.object(service, "choose", new=AsyncMock(return_value="seq_adopt")),
+            patch.object(service, "choose", new=AsyncMock(return_value=MagicMock(custom_id="seq_adopt"))),
             patch.object(service, "validate_replay_retry", new_callable=AsyncMock),
             patch.object(service, "helper_client", return_value=helper),
         ):
@@ -543,6 +543,18 @@ class TestLifecycle(unittest.IsolatedAsyncioTestCase):
                           for button in prompt["components"].to_dict()["components"]],
                          [("Cancel", "seq_cancel_confirm"), ("Back", "seq_cancel_back")])
         back.edit_origin.assert_awaited_once_with(components=[])
+        client.cancel.assert_not_awaited()
+
+    async def test_expired_cancel_prompt_says_nothing_changed(self) -> None:
+        self.document.update(state="ACTIVE", job_id=JOB_ID, snapshot=None)
+        client = MagicMock(cancel=AsyncMock())
+        prompt = MagicMock(id=56)
+        ctx = MagicMock(author=MagicMock(id=7), send=AsyncMock(return_value=prompt), edit=AsyncMock())
+        bot = MagicMock(wait_for_component=AsyncMock(side_effect=TimeoutError))
+        with patch.object(service, "helper_client", return_value=client):
+            await service.cancel_run(bot, ctx, self.document["_id"])
+        ctx.edit.assert_awaited_once_with(
+            prompt, content=f"{service.ERROR_EMOJI} Confirmation expired. Nothing changed.", components=[])
         client.cancel.assert_not_awaited()
 
     async def test_continue_after_rollback_explains_how_to_start_again(self) -> None:
@@ -762,7 +774,7 @@ class TestLifecycle(unittest.IsolatedAsyncioTestCase):
 
         self.rollback.side_effect = rollback
         with (
-            patch.object(service, "choose", new=AsyncMock(return_value="seq_cancel_confirm")),
+            patch.object(service, "choose", new=AsyncMock(return_value=MagicMock(custom_id="seq_cancel_confirm", edit=AsyncMock()))),
             patch.object(service, "helper_client", return_value=client),
             patch.object(service.Match, "get", new=AsyncMock(return_value=match)),
             patch.object(service, "stale_reason", new=AsyncMock(return_value=None)),
@@ -837,8 +849,9 @@ class TestLifecycle(unittest.IsolatedAsyncioTestCase):
         cancelled = running.model_copy(update={"status": "cancelled", "finished_at": 3})
         helper = MagicMock(read=AsyncMock(side_effect=[running, running, cancelled]), cancel=AsyncMock())
         bot = MagicMock(cache=MagicMock(fetch_channel=AsyncMock(return_value=self.ctx.channel)))
+        cancel = MagicMock(custom_id="seq_cancel_confirm", edit=AsyncMock())
         with (
-            patch.object(service, "choose", new=AsyncMock(return_value="seq_cancel_confirm")),
+            patch.object(service, "choose", new=AsyncMock(return_value=cancel)),
             patch.object(service, "helper_client", return_value=helper),
             patch.object(service.Match, "get", new=AsyncMock(return_value=MagicMock())),
             patch.object(service, "stale_reason", new=AsyncMock(return_value=None)),
@@ -846,7 +859,9 @@ class TestLifecycle(unittest.IsolatedAsyncioTestCase):
             await service.cancel_run(bot, self.ctx, self.document["_id"])
             self.assertTrue(self.document["open"])
             self.assertEqual(self.document["cancel_requested_by"], "7")
-            self.assertIn("has not stopped", self.ctx.send.await_args.args[0])
+            # The outcome replaces the confirmation prompt's question.
+            self.assertEqual(cancel.edit.await_args.args[0], "@original")
+            self.assertIn("has not stopped", cancel.edit.await_args.kwargs["content"])
             self.rollback.assert_not_awaited()
             await service.sync_run(bot, self.document["_id"])
             await service.sync_run(bot, self.document["_id"])
@@ -1084,7 +1099,7 @@ class TestRunList(unittest.IsolatedAsyncioTestCase):
         self.assertIn("another user's components", stranger.send.await_args.args[0])
 
         owner = MagicMock(author=MagicMock(id=7), message=message, custom_id="helper_runs_jump|all|#CLAN",
-                          send=AsyncMock(), edit=AsyncMock())
+                          send=AsyncMock(), edit=AsyncMock(), defer=AsyncMock())
         runs = [as_run(run_document(final_node_id=f"N{index}")) for index in range(23)]
         cursor = MagicMock()
         cursor.sort.return_value.to_list = AsyncMock(return_value=runs)

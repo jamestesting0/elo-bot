@@ -545,7 +545,7 @@ class TestMatchConfirmationRecovery(unittest.IsolatedAsyncioTestCase):
         self.persisted.participants[1].confirmed = False
         self.persisted._save_state()
         cog = match_module.MatchCommands(self.bot)
-        ctx = SimpleNamespace(send=AsyncMock())
+        ctx = SimpleNamespace(send=AsyncMock(), responded=False, deferred=False)
         match = self.persisted.model_copy(deep=True)
         with patch_sites(('elo_bot.extensions.match.queue.datetime', 'elo_bot.extensions.match.lifecycle.datetime', 'elo_bot.extensions.match.bases.datetime', 'elo_bot.extensions.match.hosting.datetime', 'elo_bot.features.queue.state.datetime', 'elo_bot.features.queue.matching.datetime', 'elo_bot.features.matches.resources.datetime', 'elo_bot.features.matches.lifecycle.datetime', 'elo_bot.features.matches.attack_bases.datetime', 'elo_bot.features.results.recording.datetime')) as clock:
             clock.now.return_value.timestamp.return_value = 1500.0

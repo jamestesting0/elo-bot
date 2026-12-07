@@ -8,9 +8,10 @@ from pymongo.errors import PyMongoError
 
 import interactions as ipy
 from elo_bot.discord.message_edits import edit_channel_message
+from elo_bot.discord.interactions import reply_privately
 from elo_bot.config.presentation import FOOTER_TEXT, LB_ENTRIES_PER_PAGE, LB_TYPE_OPTIONS
 from elo_bot.discord.embeds import embed_color, footer_image
-from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, RANK_EMOJIS, RANK_REVERSED_EMOJIS, REFRESH_EMOJI, SUCCESS_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, RANK_EMOJIS, RANK_REVERSED_EMOJIS, REFRESH_EMOJI
 from elo_bot.config.ids import GUILD_IDS
 from elo_bot.core.performance import performance_rank
 from elo_bot.db import RecordedMatch, Player, Season
@@ -775,6 +776,7 @@ class LeaderboardCommands(ipy.Extension):
                            ephemeral=True)
 
             return
+        await ctx.defer(edit_origin=True)
 
         lb_type = ctx.message.embeds[0].title.replace("**", "").replace(" Leaderboard", "")
         tier = _view_tier(ctx.message)
@@ -798,7 +800,7 @@ class LeaderboardCommands(ipy.Extension):
         if paged and offset != starting_index:
             players_sorted, board_size = await _live_elo_page(lb_type, offset, total=board_size)
         if board_size > 0 and not players_sorted:
-            await ctx.send(f"{ERROR_EMOJI} This page no longer exists.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} This page no longer exists.")
             return
 
         if lb_type in {"Tokens", "Predictions", "Betting"} and players_sorted:
@@ -837,6 +839,7 @@ class LeaderboardCommands(ipy.Extension):
             await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
                            ephemeral=True)
             return
+        await ctx.defer(edit_origin=True)
 
         lb_type = message.embeds[0].title.replace("**", "").replace(" Leaderboard", "")
         tier = _view_tier(message)
@@ -852,32 +855,32 @@ class LeaderboardCommands(ipy.Extension):
         if _is_live_elo_board(lb_type, season):
             total = await Player.find_all().count()
             if total <= 0:
-                await ctx.send(_empty_board_feedback([]), ephemeral=True)
+                await reply_privately(ctx, _empty_board_feedback([]))
                 return
             total_pages = math.ceil(total / LB_ENTRIES_PER_PAGE)
             try:
                 page = parse_page_number(response["page"], total_pages)
             except InvalidPageError as error:
-                await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+                await reply_privately(ctx, f"{ERROR_EMOJI} {error}")
                 return
             starting_index = (page - 1) * LB_ENTRIES_PER_PAGE
             players_sorted, board_size = await _live_elo_page(lb_type, starting_index, total=total)
             paged = True
             if not players_sorted:
-                await ctx.send(f"{ERROR_EMOJI} This page no longer exists.", ephemeral=True)
+                await reply_privately(ctx, f"{ERROR_EMOJI} This page no longer exists.")
                 return
         else:
             players_sorted, board_size, paged = await self._board_rows(
                 lb_type, season, season_start, season_end, 0, seasons, tier
             )
             if not players_sorted:
-                await ctx.send(_empty_board_feedback(players_sorted), ephemeral=True)
+                await reply_privately(ctx, _empty_board_feedback(players_sorted))
                 return
             total_pages = math.ceil(board_size / LB_ENTRIES_PER_PAGE)
             try:
                 page = parse_page_number(response["page"], total_pages)
             except InvalidPageError as error:
-                await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+                await reply_privately(ctx, f"{ERROR_EMOJI} {error}")
                 return
             starting_index = (page - 1) * LB_ENTRIES_PER_PAGE
 
@@ -897,13 +900,12 @@ class LeaderboardCommands(ipy.Extension):
 
     @ipy.component_callback(re.compile(r"lb_type_select(?:\|.*)?"))
     async def lb_type_select(self, ctx: ipy.ComponentContext):
-        await ctx.defer(ephemeral=True)
-
         if str(ctx.message.interaction.user.id) != str(ctx.author.id):
             await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
                            ephemeral=True)
 
             return
+        await ctx.defer(edit_origin=True)
 
         lb_type = ctx.values[0]
         tier = _view_tier(ctx.message)
@@ -911,11 +913,6 @@ class LeaderboardCommands(ipy.Extension):
         season, scope, season_start, season_end, players_sorted, board_size, paged = await self._initial_board(
             lb_type, None, seasons, tier
         )
-        if (board_size <= 0 or not players_sorted) and not _is_hitrate(lb_type):
-            await ctx.send(_empty_board_feedback(players_sorted), ephemeral=True)
-
-            return
-
         leaderboard = await _board_text(
             ctx.guild, players_sorted, lb_type, season_start, season_end, paged=paged, tier=tier
         )
@@ -948,19 +945,16 @@ class LeaderboardCommands(ipy.Extension):
 
         components.append(build_offset_pager("lb", 0, board_size, LB_ENTRIES_PER_PAGE))
 
-        await ctx.edit(ctx.message, embeds=ctx.message.embeds, components=components)
-
-        await ctx.send(f"{SUCCESS_EMOJI} The leaderboard type is changed to `{lb_type}`.", ephemeral=True)
+        await ctx.edit_origin(embeds=ctx.message.embeds, components=components)
 
     @ipy.component_callback("lb_season_select")
     async def lb_season_select(self, ctx: ipy.ComponentContext):
-        await ctx.defer(ephemeral=True)
-
         if str(ctx.message.interaction.user.id) != str(ctx.author.id):
             await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
                            ephemeral=True)
 
             return
+        await ctx.defer(edit_origin=True)
 
         lb_type = ctx.message.embeds[0].title.replace("**", "").replace(" Leaderboard", "")
         tier = _view_tier(ctx.message)
@@ -975,10 +969,6 @@ class LeaderboardCommands(ipy.Extension):
             scope = players_sorted[0].scope
             if lb_type == "Predictions":
                 season = scope.removeprefix("Season ").removesuffix(" Final")
-        if (board_size <= 0 or not players_sorted) and not _is_hitrate(lb_type):
-            await ctx.send(_empty_board_feedback(players_sorted), ephemeral=True)
-
-            return
 
         leaderboard = await _board_text(
             ctx.guild, players_sorted, lb_type, season_start, season_end, paged=paged, tier=tier
@@ -993,16 +983,14 @@ class LeaderboardCommands(ipy.Extension):
 
         ctx.message.components[-1] = build_offset_pager("lb", 0, board_size, LB_ENTRIES_PER_PAGE)
 
-        await ctx.edit(ctx.message, embeds=ctx.message.embeds, components=ctx.message.components)
-
-        await ctx.send(f"{SUCCESS_EMOJI} The scope is changed to `{scope}`.", ephemeral=True)
+        await ctx.edit_origin(embeds=ctx.message.embeds, components=ctx.message.components)
 
     @ipy.component_callback("lb_tier_select")
     async def lb_tier_select(self, ctx: ipy.ComponentContext):
-        await ctx.defer(ephemeral=True)
         if str(ctx.message.interaction.user.id) != str(ctx.author.id):
             await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
             return
+        await ctx.defer(edit_origin=True)
 
         tier = ctx.values[0]
         lb_type = ctx.message.embeds[0].title.replace("**", "").replace(" Leaderboard", "")
@@ -1015,20 +1003,19 @@ class LeaderboardCommands(ipy.Extension):
             ctx.guild, players, lb_type, season_start, season_end, paged=paged, tier=tier
         )
         if _live_refresh_button(ctx.message) is not None:
-            await ctx.edit(ctx.message, embeds=ctx.message.embeds, components=_live_board_controls(lb_type, tier))
-            await ctx.send(f"{SUCCESS_EMOJI} The base quality is changed to `{tier}`.", ephemeral=True)
+            await ctx.edit_origin(embeds=ctx.message.embeds, components=_live_board_controls(lb_type, tier))
             return
         ctx.message.components[0].components[0].custom_id = (
             "lb_type_select" if tier == "Overall" else f"lb_type_select|{tier}"
         )
         ctx.message.components[-2] = _tier_menu(tier)
         ctx.message.components[-1] = build_offset_pager("lb", 0, size, LB_ENTRIES_PER_PAGE)
-        await ctx.edit(ctx.message, embeds=ctx.message.embeds, components=ctx.message.components)
-        await ctx.send(f"{SUCCESS_EMOJI} The base quality is changed to `{tier}`.", ephemeral=True)
+        await ctx.edit_origin(embeds=ctx.message.embeds, components=ctx.message.components)
 
     @ipy.component_callback(re.compile(r"lb_refresh(?:\|.*)?"))
     async def lb_refresh(self, ctx: ipy.ComponentContext):
-        await ctx.defer(ephemeral=True)
+        # The refreshed board is the answer; it is edited through the channel queue that live updates share.
+        await ctx.defer(edit_origin=True)
 
         selected_scope = ctx.message.embeds[0].fields[0].value
         lb_type = ctx.message.embeds[0].title.replace("**", "").replace(" Leaderboard", "")
@@ -1044,7 +1031,7 @@ class LeaderboardCommands(ipy.Extension):
                      and isinstance(ctx.message.components, list) and len(ctx.message.components) > 1)
         if has_pager:
             if str(ctx.message.interaction.user.id) != str(ctx.author.id):
-                await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
+                await reply_privately(ctx, f"{ERROR_EMOJI} You cannot interact with another user's components.")
                 return
             starting_index = int(ctx.message.components[-1].components[-1].custom_id.split("|")[1]) - LB_ENTRIES_PER_PAGE
         players_sorted, board_size, paged = await self._board_rows(
@@ -1053,7 +1040,7 @@ class LeaderboardCommands(ipy.Extension):
         if lb_type in {"Tokens", "Predictions", "Betting"} and players_sorted:
             scope = players_sorted[0].scope
         if not players_sorted and not _is_hitrate(lb_type) and not has_pager:
-            await ctx.send(_empty_board_feedback(players_sorted), ephemeral=True)
+            await reply_privately(ctx, _empty_board_feedback(players_sorted))
             return
 
         starting_index = clamp_page_offset(starting_index, board_size, LB_ENTRIES_PER_PAGE)
@@ -1082,10 +1069,6 @@ class LeaderboardCommands(ipy.Extension):
             await edit_channel_message(ctx.message, embeds=ctx.message.embeds, components=ctx.message.components)
         else:
             await edit_channel_message(ctx.message, embeds=ctx.message.embeds)
-        if isinstance(players_sorted, _StaleLeaderboardRows):
-            await ctx.send(f"{IMPORTANT_EMOJI} The leaderboard is showing cached results while it retries.", ephemeral=True)
-        else:
-            await ctx.send(f"{SUCCESS_EMOJI} The leaderboard is now up to date.", ephemeral=True)
 
     @ipy.listen(ipy.events.Startup)
     async def on_start(self):

@@ -7,6 +7,7 @@ import interactions as ipy
 
 from elo_bot.config.emojis import CROSS_EMOJI, ERROR_EMOJI
 from elo_bot.db import Match
+from elo_bot.discord.interactions import confirm_prompt
 
 
 class HelperQueueDecision(StrEnum):
@@ -21,7 +22,6 @@ class PendingBaseConfirmation:
 
 
 async def confirm_pending_opponent_bases(
-        bot: ipy.Client,
         ctx: ipy.SlashContext | ipy.ComponentContext,
         confirmation: PendingBaseConfirmation,
 ) -> bool:
@@ -52,32 +52,15 @@ async def confirm_pending_opponent_bases(
     if not thread_is_recent:
         return True
 
-    continue_button = ipy.Button(
-        style=ipy.ButtonStyle.GREY,
-        label="Continue",
-        custom_id="continue",
-        emoji="⏩",
-    )
-    message = await ctx.send(
+    used = await confirm_prompt(
+        ctx,
         f"Are you sure that you would like to start the match, while <@{opponent_id}> "
         "still need to submit bases. You should **not** start unless the player has specifically said something.",
-        components=continue_button,
-        ephemeral=True,
+        confirm_label="Continue",
     )
-    try:
-        component_ctx: ipy.ComponentContext = (
-            await bot.wait_for_component(
-                components=continue_button,
-                messages=int(message.id),
-                timeout=180,
-            )
-        ).ctx
-    except TimeoutError:
-        await ctx.delete(message)
+    if used is None:
         return False
-
-    continue_button.disabled = True
-    await component_ctx.edit_origin(components=continue_button)
+    await used.edit_origin(content=f"Continuing without <@{opponent_id}>'s bases.", components=[])
     return True
 
 

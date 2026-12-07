@@ -1,5 +1,4 @@
 import unittest
-from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Literal
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -106,7 +105,6 @@ class TestHelperStoreCancellation(unittest.IsolatedAsyncioTestCase):
     async def click_cancel(
             self,
             *,
-            check: Callable[[ipy.events.Component], bool],
             components: ipy.Button,
             messages: int,
     ) -> ipy.events.Component:
@@ -114,12 +112,8 @@ class TestHelperStoreCancellation(unittest.IsolatedAsyncioTestCase):
             await self.first_progress.wait()
         self.assertEqual(components.custom_id, f"helper_base_store_cancel|{JOB_ID}")
         self.assertEqual(messages, self.progress_message.id)
-        outsider = MagicMock(spec=ipy.events.Component)
-        outsider.ctx.author.id = "other"
         requester = MagicMock(spec=ipy.events.Component)
         requester.ctx = self.component_ctx
-        self.assertFalse(check(outsider))
-        self.assertTrue(check(requester))
         return requester
 
     async def record_progress(

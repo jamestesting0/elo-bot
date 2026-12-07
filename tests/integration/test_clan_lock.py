@@ -7,16 +7,30 @@ from elo_bot.db import Clan, Match
 from elo_bot.features.base_store.repository import sync_base_store_slots
 from elo_bot.extensions.embed import EmbedCommands
 from elo_bot.features.matches import resources
+from tests._contexts import PROMPT_CONFIRM, prompt_context
 from tests.integration._final_fixture import FinalScenarioCase
 
 
 class TestClanAvailabilitySelect(FinalScenarioCase):
-    async def select(self, tag: str) -> str:
+    async def select(self, tag: str) -> str | None:
+        """A manager's pick of `tag` on the dashboard, confirming any prompt.
+
+        Returns what the manager is told: the confirmed prompt's outcome or a private refusal. A plain lock or free
+        tells them nothing and only redraws the dashboard, kept in `self.dashboard`.
+        """
         cog = EmbedCommands(MagicMock())
-        ctx = MagicMock(spec=ipy.ComponentContext, values=[tag], send=AsyncMock())
+        self.dashboard = MagicMock(_channel_id=123, edit=AsyncMock(),
+                                   embeds=[ipy.Embed(title="**Clan Availability**", description="before")])
+        ctx = MagicMock(spec=ipy.ComponentContext, values=[tag], message=self.dashboard, edit_origin=AsyncMock(),
+                        send=AsyncMock())
         ctx.author.has_role.return_value = True
-        await cog.free_clan_select.callback.func(cog, ctx)
-        return ctx.send.await_args.args[0]
+        ctx.guild.fetch_member = AsyncMock(return_value=None)
+        confirm = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock())
+        client = MagicMock(wait_for_component=AsyncMock(return_value=MagicMock(ctx=confirm)))
+        await cog.free_clan_select.callback.func(cog, prompt_context(ctx, client))
+        if confirm.edit_origin.await_count:
+            return confirm.edit_origin.await_args.kwargs["content"]
+        return ctx.send.await_args.args[0] if ctx.send.await_count else None
 
     async def availability(self, tag: str) -> str:
         return (await Clan.find_one(Clan.tag == tag)).availability_str
@@ -24,14 +38,15 @@ class TestClanAvailabilitySelect(FinalScenarioCase):
     async def test_selecting_a_clan_locks_it_and_selecting_it_again_frees_it(self):
         await Clan(name="Alpha", tag="#ALPHA", availability_str="Available").insert()
 
-        self.assertEqual(await self.select("#ALPHA"),
-                         f"{SUCCESS_EMOJI} **Alpha** is locked. Select it again to free it.")
+        self.assertIsNone(await self.select("#ALPHA"))
         self.assertEqual(await self.availability("#ALPHA"), "Locked")
+        self.assertIn("Locked", self.dashboard.edit.await_args.kwargs["embed"]["description"])
         # Every hosting path claims only an Available clan.
         self.assertFalse(await resources.is_clan_available("#ALPHA"))
 
-        self.assertEqual(await self.select("#ALPHA"), f"{SUCCESS_EMOJI} **Alpha** is available.")
+        self.assertIsNone(await self.select("#ALPHA"))
         self.assertEqual(await self.availability("#ALPHA"), "Available")
+        self.assertNotIn("Locked", self.dashboard.edit.await_args.kwargs["embed"]["description"])
         self.assertFalse(resources.is_resource_clan_locked("#ALPHA"))
 
     async def test_selecting_an_occupied_clan_frees_it(self):
@@ -83,4 +98,5 @@ class TestClanAvailabilitySelect(FinalScenarioCase):
         self.assertEqual(await self.availability("#FOX"), "Locked")
         self.assertEqual(await self.availability("#GOLF"), "Available")
         # Selecting it on the dashboard frees it as usual.
-        self.assertEqual(await self.select("#FOX"), f"{SUCCESS_EMOJI} **Foxtrot** is available.")
+        self.assertIsNone(await self.select("#FOX"))
+        self.assertEqual(await self.availability("#FOX"), "Available")

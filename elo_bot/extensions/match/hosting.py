@@ -6,9 +6,11 @@ import re
 from dataclasses import replace
 from datetime import datetime
 from time import time
+from collections.abc import Awaitable, Callable
 from typing import assert_never
 
 import interactions as ipy
+from pymongo.errors import PyMongoError
 from interactions import utils
 
 import elo_bot.features.base_store.publication as base_store_publication
@@ -17,10 +19,12 @@ import elo_bot.features.hosting.live.live_start as live_start
 import elo_bot.features.hosting.sequential.service as sequential_service
 import elo_bot.features.hosting.war.helper_host as helper_host
 import elo_bot.features.hosting.war.war_start as war_start
-from elo_bot.discord.decorators import acknowledge_privately
+from elo_bot.discord.decorators import acknowledge_privately, acknowledge_silently, ignore_repeated_clicks
+from elo_bot.discord.interactions import confirm_prompt, reply_privately
 from elo_bot.discord.message_edits import edit_channel_message
 from elo_bot.config.emojis import (
     ERROR_EMOJI,
+    IMPORTANT_EMOJI,
     SUCCESS_EMOJI,
 )
 from elo_bot.config.game import (
@@ -72,12 +76,13 @@ from elo_bot.features.matches.controls import (
     check_match_control, reject_outdated_match_control, update_match_control, check_current_match,
 )
 from elo_bot.features.matches.lifecycle import send_warnings
-from elo_bot.features.matches.message_lock import coordinated_match_message
+from elo_bot.features.matches.message_lock import coordinated_match_message, match_message_lock
 from elo_bot.features.finals.publication import refresh_bracket
 from elo_bot.features.matches.announcements import (
     THREAD_FIELDS, announcement_embed, clan_value, host_value, match_embed, set_fields,
 )
 from elo_bot.features.matches.messages import (
+    MatchMessagePublicationError,
     MatchMessageState,
     publish_match_message,
 )
@@ -96,6 +101,22 @@ from elo_bot.features.matches.timing import awaiting_scheduled_start, hosting_st
 from elo_bot.features.matches.tips import choose_tip
 from elo_bot.core.match_results import is_match_finished
 from elo_bot.features.finals.hosting import check_final_start
+
+
+async def publish_saved_change(ctx: ipy.ComponentContext, saved: str, *args, **kwargs) -> bool:
+    """Publish a thread change whose database write already committed; if that fails, say what was saved.
+
+    The publication marks the message **Match Update Incomplete**; a generic error would wrongly suggest that
+    nothing changed.
+    """
+    try:
+        await publish_match_message(ctx, *args, **kwargs)
+    except (ipy.errors.HTTPException, MatchMessagePublicationError, PyMongoError):
+        logging.exception("A saved change to match message %s could not be published", ctx.message.id)
+        await reply_privately(ctx, f"{IMPORTANT_EMOJI} {saved} The match message could not be updated. "
+                                   f"Ask a staff member to check the match status.")
+        return False
+    return True
 
 
 class MatchHostingCommands:
@@ -260,7 +281,6 @@ class MatchHostingCommands:
                 return
 
         if not await confirm_pending_opponent_bases(
-                self.bot,
                 ctx,
                 PendingBaseConfirmation(match=match, player=player),
         ):
@@ -488,7 +508,7 @@ class MatchHostingCommands:
         )
 
     @ipy.component_callback(re.compile(r"^host_clan_select\|\w+\|\d+$"))
-    @acknowledge_privately
+    @acknowledge_silently
     @coordinated_match_message
     async def host_clan_select(self, ctx: ipy.ComponentContext):
         _, token, index = ctx.custom_id.split("|")
@@ -498,44 +518,37 @@ class MatchHostingCommands:
 
         if match is None:
             await edit_channel_message(ctx.message, components=utils.misc_utils.disable_components(*ctx.message.components))
-            await ctx.send(
-                f"{ERROR_EMOJI} Unable to fetch a valid match, the match has probably ended.",
-                ephemeral=True,
-            )
+            await reply_privately(ctx, f"{ERROR_EMOJI} Unable to fetch a valid match, the match has probably ended.")
             return
 
         if not await check_match_control(ctx, match, index):
             return
         expected = MatchMessageState.capture(match, index)
         if not match.is_war and not match.times[0]:
-            await ctx.send(f"{ERROR_EMOJI} A live match has not been initiated.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} A live match has not been initiated.")
             return
 
         if (is_match_finished(match, player=index if match.is_war else None)
                 or ctx.message.embeds[0].title == "**Match Ended**"):
-            await ctx.send(
-                f"{ERROR_EMOJI} You cannot set a clan for a match that has ended.",
-                ephemeral=True,
-            )
+            await reply_privately(ctx, f"{ERROR_EMOJI} You cannot set a clan for a match that has ended.")
             return
         if refusal := await open_run_refusal(match, index):
-            await ctx.send(f"{ERROR_EMOJI} {refusal}", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} {refusal}")
             return
 
         if awaiting_scheduled_start(match, index):
             if not any(ctx.author.has_role(role) for role in LVL2_ROLES):
-                await ctx.send(f"{ERROR_EMOJI} You do not have permission to interact with this component!",
-                               ephemeral=True)
+                await reply_privately(ctx, f"{ERROR_EMOJI} You do not have permission to interact with this component!")
                 return
             if match.hosts[index] and str(ctx.author.id) != match.hosts[index]:
-                await ctx.send(f"{ERROR_EMOJI} You are not the host of this match.", ephemeral=True)
+                await reply_privately(ctx, f"{ERROR_EMOJI} You are not the host of this match.")
                 return
             clan = await self.coc_client.get_clan(ctx.values[0])
             if any(
                     (store := held_store(match.participants[side])) is not None and store.clan_tag != clan.tag
                     for side in ((index,) if match.is_war else (0, 1))
             ):
-                await ctx.send(f"{ERROR_EMOJI} Select the clan that holds the stored bases.", ephemeral=True)
+                await reply_privately(ctx, f"{ERROR_EMOJI} Select the clan that holds the stored bases.")
                 return
             chosen = list(match.scheduled_host_clans)
             chosen[index] = clan.tag
@@ -545,16 +558,15 @@ class MatchHostingCommands:
             match.scheduled_host_clans = chosen
             embed = scheduled_thread_embed(match, index, ctx.message)
             set_fields(embed, THREAD_FIELDS, {"**Host Clan**": clan_value(clan)})
-            await publish_match_message(
-                ctx, match, expected, embed=embed, existing_message=ctx.message,
+            await publish_saved_change(
+                ctx, f"**{clan.name}** is the host clan.", match, expected, embed=embed, existing_message=ctx.message,
                 components=start_components(match, index, show_clan_select=True, scheduled=True),
                 replace_thread_controls=True,
             )
-            await ctx.send(f"{SUCCESS_EMOJI} **{clan.name}** is selected as the host clan.", ephemeral=True)
             return
 
         if (not match.is_war or match.hosts[index]) and str(ctx.author.id) != match.hosts[index]:
-            await ctx.send(f"{ERROR_EMOJI} You are not the host of this match.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} You are not the host of this match.")
             return
 
         # fetch clan and update only the changed field
@@ -563,7 +575,7 @@ class MatchHostingCommands:
                 store.clan_tag != clan.tag for participant in match.participants
                 if (store := held_store(participant)) is not None
         ):
-            await ctx.send(f"{ERROR_EMOJI} Select the clan that holds the stored bases.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} Select the clan that holds the stored bases.")
             return
         reservation = await try_reserve_resource_clan(clan.tag)
         if not reservation or not await claim_resource_clan(
@@ -574,25 +586,25 @@ class MatchHostingCommands:
                 allow_current_owner=True,
                 expected_control=expected,
         ):
-            await ctx.send(
-                f"{ERROR_EMOJI} **{clan.name}** is currently occupied.\n\n"
-                f"{await available_resource_clans_text()}",
-                ephemeral=True,
-            )
+            await reply_privately(ctx, f"{ERROR_EMOJI} **{clan.name}** is currently occupied.\n\n"
+                                       f"{await available_resource_clans_text()}")
             return
 
         embed = copy.deepcopy(ctx.message.embeds[0])
         set_fields(embed, THREAD_FIELDS, {"**Host Clan**": clan_value(clan)})
-        await publish_match_message(
-            ctx, match, MatchMessageState.capture(match, index), embed=embed, existing_message=ctx.message,
-        )
-        if not match.is_war and not await live_start.publish_live_host_details(ctx, match, embed):
+        # The select keeps showing the chosen clan, as the scheduled path's re-rendered select does.
+        components = ctx.message.components
+        for select in (component for row in components for component in row.components
+                       if str(getattr(component, "custom_id", "")).startswith("host_clan_select|")):
+            for option in select.options:
+                option.default = option.value == clan.tag
+        if not await publish_saved_change(
+                ctx, f"**{clan.name}** is the host clan.", match, MatchMessageState.capture(match, index),
+                embed=embed, existing_message=ctx.message, components=components, replace_thread_controls=True,
+        ):
             return
-
-        await ctx.send(
-            f"{SUCCESS_EMOJI} You have set [{clan.name}]({clan.share_link}) as the host clan!",
-            ephemeral=True,
-        )
+        if not match.is_war:
+            await live_start.publish_live_host_details(ctx, match, embed)
 
     @war_group.subcommand(sub_cmd_name="schedule", sub_cmd_description="Schedule a match for a specific player")
     @ipy.check(ipy.has_any_role(*LVL2_ROLES))
@@ -706,49 +718,62 @@ class MatchHostingCommands:
 
     @ipy.component_callback(re.compile(r"^match_abort\|\w+\|\w+$"))
     @acknowledge_privately
-    @coordinated_match_message
     async def abort_match_button(self, ctx: ipy.ComponentContext):
         _, token, index = ctx.custom_id.split("|")
-        index = int(index)
+        # Asked before the match message lock: a waiting prompt must not hold up the thread's other controls.
+        used = await confirm_prompt(
+            ctx, "Are you sure that you would like to **abort** the match?\n\n*Note: you cannot undo this action.*",
+            confirm_label="Abort",
+        )
+        if used is None:
+            return
 
-        # load match by token from Mongo
+        async def report(outcome: str) -> None:
+            await used.edit_origin(content=outcome, components=[])
+
+        async with match_message_lock(ctx.channel.id):
+            await self._abort_match_button(ctx, token, int(index), report)
+
+    async def _abort_match_button(
+            self, ctx: ipy.ComponentContext, token: str, index: int, report: Callable[[str], Awaitable[None]],
+    ) -> None:
         match = await Match.find_one(Match.token == token)
         if match is None:
             await edit_channel_message(ctx.message, components=utils.misc_utils.disable_components(*ctx.message.components))
-            await ctx.send(f"{ERROR_EMOJI} Unable to fetch a valid match, the match has probably ended.")
+            await report(f"{ERROR_EMOJI} Unable to fetch a valid match, the match has probably ended.")
             return
 
         if not match.is_war:
             if await check_match_control(ctx, match, index):
-                await self._abort_live_match(ctx, match)
+                await self._abort_live_match(ctx, match, report)
+            else:
+                await report(f"{ERROR_EMOJI} Nothing was aborted.")
             return
 
         if (is_match_finished(match, player=index)
                 or ctx.message.embeds[0].title == "**Match Ended**"):
-            await ctx.send(f"{ERROR_EMOJI} You cannot abort a match that has ended.")
+            await report(f"{ERROR_EMOJI} You cannot abort a match that has ended.")
             return
         if refusal := await open_run_refusal(match, index):
-            await ctx.send(f"{ERROR_EMOJI} {refusal}", ephemeral=True)
+            await report(f"{ERROR_EMOJI} {refusal}")
             return
 
         # authorization check against a host list
         if match.hosts and match.hosts[index] and str(ctx.author.id) != match.hosts[index]:
-            await ctx.send(f"{ERROR_EMOJI} You are not the host of this match.", ephemeral=True)
+            await report(f"{ERROR_EMOJI} You are not the host of this match.")
             return
 
         abort = war_start.WarAbort(match=match, player=index, message=ctx.message, pause_scouting=True)
         aborted = await war_start.abort_war_start(ctx, abort)
         if not aborted:
-            await ctx.send(
-                f"{ERROR_EMOJI} The match changed before it could be aborted safely. Please contact an operator.",
-                ephemeral=True,
-            )
+            await report(f"{ERROR_EMOJI} The match changed before it could be aborted safely. Please contact an operator.")
             return
 
-        await ctx.send(f"{SUCCESS_EMOJI} The match has been aborted.", ephemeral=True)
+        await report(f"{SUCCESS_EMOJI} The match has been aborted.")
 
     @ipy.component_callback(re.compile(r"^match_host\|\w+\|\w+$"))
-    @acknowledge_privately
+    @ignore_repeated_clicks
+    @acknowledge_silently
     @coordinated_match_message
     async def host_match_button(self, ctx: ipy.ComponentContext):
         _, token, index = ctx.custom_id.split("|")
@@ -758,7 +783,7 @@ class MatchHostingCommands:
         match = await Match.find_one(Match.token == token)
         if match is None:
             await edit_channel_message(ctx.message, components=utils.misc_utils.disable_components(*ctx.message.components))
-            await ctx.send(f"{ERROR_EMOJI} Unable to fetch a valid match, the match has probably ended.")
+            await reply_privately(ctx, f"{ERROR_EMOJI} Unable to fetch a valid match, the match has probably ended.")
             return
 
         if not await check_match_control(ctx, match, index):
@@ -767,24 +792,24 @@ class MatchHostingCommands:
         # role/permission check (unchanged)
         user_roles = {int(role.id) for role in ctx.author.roles}
         if not user_roles.intersection({STAFF_ROLE, SEN_ROLE, MODERATOR_ROLE, ADMIN_ROLE}):
-            await ctx.send(f"{ERROR_EMOJI} You do not have permission to host this match.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} You do not have permission to host this match.")
             return
 
         # disallow hosting own match
         participants = (match.participants[index],) if match.is_war else match.participants
         if str(ctx.author.id) in {participant.user_id for participant in participants}:
-            await ctx.send(f"{ERROR_EMOJI} You cannot host your own matches.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} You cannot host your own matches.")
             return
 
         if not match.is_war and not match.times[0]:
-            await ctx.send(f"{ERROR_EMOJI} A live match has not been initiated.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} A live match has not been initiated.")
             return
         if (is_match_finished(match, player=index if match.is_war else None)
                 or ctx.message.embeds[0].title == "**Match Ended**"):
-            await ctx.send(f"{ERROR_EMOJI} You cannot host a match that has ended.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} You cannot host a match that has ended.")
             return
         if refusal := await open_run_refusal(match, index):
-            await ctx.send(f"{ERROR_EMOJI} {refusal}", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} {refusal}")
             return
 
         host_id = str(ctx.author.id)
@@ -802,15 +827,15 @@ class MatchHostingCommands:
         embed = (scheduled_thread_embed(match, index, ctx.message) if scheduled
                  else copy.deepcopy(ctx.message.embeds[0]))
         set_fields(embed, THREAD_FIELDS, {"**Host**": host_value(ctx.author, ctx.author.id)})
-        await publish_match_message(
-            ctx, match, MatchMessageState.capture(match, index), embed=embed, existing_message=ctx.message,
-            components=start_components(match, index, show_clan_select=True, scheduled=True) if scheduled else None,
-            replace_thread_controls=scheduled,
-        )
+        if not await publish_saved_change(
+                ctx, "You are the host of this match.", match, MatchMessageState.capture(match, index), embed=embed,
+                existing_message=ctx.message,
+                components=start_components(match, index, show_clan_select=True, scheduled=True) if scheduled else None,
+                replace_thread_controls=scheduled,
+        ):
+            return
         if not match.is_war and not await live_start.publish_live_host_details(ctx, match, embed):
             return
-
-        await ctx.send(f"{SUCCESS_EMOJI} You have set yourself as the host of this match!", ephemeral=True)
 
         if not scheduled and (not match.is_war or all(match.hosts)):
             schedule_channel_name_edit(ctx.channel, "🟢")
@@ -830,28 +855,34 @@ class MatchHostingCommands:
 
         if not await check_current_match(ctx, match):
             return
-        await self._abort_live_match(ctx, match)
 
-    async def _abort_live_match(self, ctx: ipy.SlashContext | ipy.ComponentContext, match: Match) -> None:
+        async def report(outcome: str) -> None:
+            await ctx.send(outcome, ephemeral=True)
+
+        await self._abort_live_match(ctx, match, report)
+
+    async def _abort_live_match(
+            self, ctx: ipy.SlashContext | ipy.ComponentContext, match: Match, report: Callable[[str], Awaitable[None]],
+    ) -> None:
         if is_match_finished(match):
-            await ctx.send(f"{ERROR_EMOJI} The match has already finished.", ephemeral=True)
+            await report(f"{ERROR_EMOJI} The match has already finished.")
             return
 
         if refusal := await open_run_refusal(match):
-            await ctx.send(f"{ERROR_EMOJI} {refusal}", ephemeral=True)
+            await report(f"{ERROR_EMOJI} {refusal}")
             return
 
         if match.is_war or not match.times[0]:
-            await ctx.send(f"{ERROR_EMOJI} A live match has not been initiated.", ephemeral=True)
+            await report(f"{ERROR_EMOJI} A live match has not been initiated.")
             return
 
         # only the assigned host(s) can abort (mirrors "you are not the host")
         if match.hosts and any(match.hosts):
             if str(ctx.author.id) not in {h for h in match.hosts if h}:
-                await ctx.send(f"{ERROR_EMOJI} You are not the host of this match.", ephemeral=True)
+                await report(f"{ERROR_EMOJI} You are not the host of this match.")
                 return
         elif isinstance(ctx, ipy.ComponentContext) and not any(ctx.author.has_role(role) for role in LVL2_ROLES):
-            await ctx.send(f"{ERROR_EMOJI} You are not the host of this match.", ephemeral=True)
+            await report(f"{ERROR_EMOJI} You are not the host of this match.")
             return
 
         # disallow abort if any result already stored for either player
@@ -859,10 +890,7 @@ class MatchHostingCommands:
         p1 = match.participants[1].result
         has_results = any(p0) or any(p1)
         if has_results:
-            await ctx.send(
-                f"{ERROR_EMOJI} You cannot abort a match that already has a stored result.",
-                ephemeral=True
-            )
+            await report(f"{ERROR_EMOJI} You cannot abort a match that already has a stored result.")
             return
 
         old_msg = None
@@ -875,12 +903,9 @@ class MatchHostingCommands:
             live_start.LiveAbort(match=match, message=old_msg, pause_scouting=True),
         )
         if not aborted:
-            await ctx.send(
-                f"{ERROR_EMOJI} The match changed before it could be aborted safely. Please contact an operator.",
-                ephemeral=True,
-            )
+            await report(f"{ERROR_EMOJI} The match changed before it could be aborted safely. Please contact an operator.")
             return
-        await ctx.send(f"{SUCCESS_EMOJI} The match has been aborted.", ephemeral=True)
+        await report(f"{SUCCESS_EMOJI} The match has been aborted.")
 
     @base.subcommand(sub_cmd_name="start", sub_cmd_description="Start a live match instantly")
     @ipy.check(ipy.has_any_role(*LVL2_ROLES))

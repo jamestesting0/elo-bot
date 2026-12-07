@@ -95,6 +95,13 @@ def get_matches_against(player_matches: list[RecordedMatch],
     return matches
 
 
+
+def _with_chosen_season(ctx: ipy.ComponentContext) -> list[ipy.ActionRow]:
+    """The view's components with the picked season marked, so the select shows what the embed shows."""
+    for option in ctx.message.components[0].components[0].options:
+        option.default = option.value == ctx.values[0]
+    return ctx.message.components
+
 class PlayerCommands(ipy.Extension):
     def __init__(self, bot):
         self.bot: ipy.Client = bot
@@ -376,49 +383,43 @@ class PlayerCommands(ipy.Extension):
             custom_id="elo_select"
         )
 
-        await ctx.send(f"{SUCCESS_EMOJI} You are now registered in the elo system. Run "
-                       f"{self.bot.mention_command('match queue')} to start your first match. \n\n"
-                       f"*You may select a starting Elo based on your skill. Higher Elo "
-                       f"means harder bases!*",
-                       components=elo_select, ephemeral=True)
+        await ctx.send(self._registration_text(), components=elo_select, ephemeral=True)
+
+    def _registration_text(self) -> str:
+        return (f"{SUCCESS_EMOJI} You are now registered in the elo system. Run "
+                f"{self.bot.mention_command('match queue')} to start your first match. \n\n"
+                f"*You may select a starting Elo based on your skill. Higher Elo "
+                f"means harder bases!*")
 
     @ipy.component_callback("elo_select")
     async def elo_select(self, ctx: ipy.ComponentContext):
-        await ctx.defer(ephemeral=True)
+        await ctx.defer(edit_origin=True)
 
         p_doc = await Player.find_one(Player.user_id == str(ctx.author.id))
 
         queues = await Queue.find_all(fetch_links=True).to_list()
-        for q in queues:
-            if p_doc in q.players:
-                await ctx.send(f"{ERROR_EMOJI} You cannot change your starting Elo after queuing.",
-                               ephemeral=True)
-
-                return
-
-        in_match = await Match.find(
-            {"participants.user_id": str(ctx.author.id)}
-        ).exists()
-
-        if in_match:
-            await ctx.send(
-                f"{ERROR_EMOJI} You cannot change your starting Elo after being in a match.",
-                ephemeral=True
-            )
-            return
-
-        if p_doc.matches:
-            await ctx.send(f"{ERROR_EMOJI} You cannot change your starting Elo after playing a match.",
-                           ephemeral=True)
-
+        if any(p_doc in q.players for q in queues):
+            locked = "You cannot change your starting Elo after queuing."
+        elif await Match.find({"participants.user_id": str(ctx.author.id)}).exists():
+            locked = "You cannot change your starting Elo after being in a match."
+        elif p_doc.matches:
+            locked = "You cannot change your starting Elo after playing a match."
+        else:
+            locked = None
+        if locked:
+            # The choice can no longer change, so the select is replaced by the reason.
+            await ctx.edit_origin(content=f"{self._registration_text()}\n\n{ERROR_EMOJI} {locked}", components=[])
             return
 
         p_doc.elo = int(ctx.values[0])
         p_doc.highest_elo = int(ctx.values[0])
         await p_doc.save_changes()
 
-        await ctx.send(f"{SUCCESS_EMOJI} Your starting Elo is now set to `{ctx.values[0]}`.",
-                       ephemeral=True)
+        menu = ctx.message.components[0].components[0]
+        for option in menu.options:
+            option.default = option.value == ctx.values[0]
+        await ctx.edit_origin(content=f"{self._registration_text()}\n\nStarting Elo: `{ctx.values[0]}`",
+                              components=ctx.message.components)
 
     @base.subcommand(sub_cmd_name="profile", sub_cmd_description="To check the profile of a player")
     @ipy.slash_option(
@@ -573,6 +574,7 @@ class PlayerCommands(ipy.Extension):
                            ephemeral=True)
 
             return
+        await ctx.defer(edit_origin=True)
 
         _, player_id = ctx.custom_id.split("|")
         p_doc = await Player.find_one(Player.user_id == player_id, fetch_links=True)
@@ -599,7 +601,7 @@ class PlayerCommands(ipy.Extension):
                   f"**Destruction:** {avg_destruction:.2f}% - {opp_avg_destruction:.2f}%"
         )
 
-        await ctx.edit_origin(embeds=ctx.message.embeds)
+        await ctx.edit_origin(embeds=ctx.message.embeds, components=_with_chosen_season(ctx))
 
     matches_group = base.group(name="matches", description="")
 
@@ -665,6 +667,7 @@ class PlayerCommands(ipy.Extension):
         if int(ctx.author.id) != int(ctx.message.interaction.user):
             await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
             return
+        await ctx.defer(edit_origin=True)
 
         _, user_id, current_index = ctx.custom_id.split("|")
         p_doc = await Player.find_one(Player.user_id == user_id, fetch_links=True)
@@ -852,6 +855,7 @@ class PlayerCommands(ipy.Extension):
                            ephemeral=True)
 
             return
+        await ctx.defer(edit_origin=True)
 
         _, player_id = ctx.custom_id.split("|")
         p_doc = await Player.find_one(Player.user_id == player_id, fetch_links=True)
@@ -889,10 +893,10 @@ class PlayerCommands(ipy.Extension):
         for key, value in hitrates.items():
             hitrates_str += f"{DISTRICT_EMOJI} **{key}**\n{value}\n\n"
 
-        ctx.message.embeds[0].description = hitrates_str
+        ctx.message.embeds[0].description = hitrates_str or "No hits in this season."
         ctx.message.embeds[0].fields[0].value = scope
 
-        await ctx.edit_origin(embeds=ctx.message.embeds)
+        await ctx.edit_origin(embeds=ctx.message.embeds, components=_with_chosen_season(ctx))
 
     @ipy.modal_callback("elo_registration_modal")
     async def elo_registration_modal(self, ctx: ipy.ModalContext):

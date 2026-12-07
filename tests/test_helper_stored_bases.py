@@ -150,7 +150,6 @@ class TestStoredBaseJobRunner(StoredBaseJobStateMixin, unittest.IsolatedAsyncioT
                 *,
                 components: ipy.Button,
                 messages: int,
-                check: Callable[[ipy.events.Component], bool],
         ) -> None:
             with anyio.fail_after(5):
                 await anyio.sleep_forever()
@@ -178,13 +177,12 @@ class TestStoredBaseJobRunner(StoredBaseJobStateMixin, unittest.IsolatedAsyncioT
         component_ctx.edit_origin = AsyncMock()
         component_ctx.send = AsyncMock()
 
-        async def wait_for_component(**kwargs):
-            check = kwargs["check"]
-            outsider = SimpleNamespace(ctx=SimpleNamespace(author=SimpleNamespace(id="other")))
-            requester = SimpleNamespace(ctx=component_ctx)
-            self.assertFalse(check(outsider))
-            self.assertTrue(check(requester))
-            return requester
+        # Another user presses Cancel first: they are told it is not theirs, and only the requester cancels.
+        outsider_ctx = MagicMock(spec=ipy.ComponentContext, author=MagicMock(id="other"), send=AsyncMock())
+        clicks = iter([outsider_ctx, component_ctx])
+
+        async def wait_for_component(**_kwargs):
+            return SimpleNamespace(ctx=next(clicks))
 
         cancellation_reported = anyio.Event()
 
@@ -222,6 +220,9 @@ class TestStoredBaseJobRunner(StoredBaseJobStateMixin, unittest.IsolatedAsyncioT
         self.assertEqual(outcome.status, "cancelled")
         self.assertEqual(outcome.id, JOB_ID)
         self.assertEqual(self.cancelled_job_ids, [JOB_ID])
+        self.assertIn("another user's components", outsider_ctx.send.await_args.args[0])
+        self.assertTrue(outsider_ctx.send.await_args.kwargs["ephemeral"])
+        outsider_ctx.edit_origin.assert_not_awaited()
         cancel_button = ctx.send.await_args.kwargs["components"]
         self.assertTrue(cancel_button.disabled)
         component_ctx.edit_origin.assert_awaited_once_with(components=cancel_button)

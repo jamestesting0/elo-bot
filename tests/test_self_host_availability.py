@@ -13,6 +13,7 @@ from elo_bot.config.game import BASE_STORE_SLOTS
 from elo_bot.config.ids import BOT_ID
 import elo_bot.features.matches.resources as resources_module
 import elo_bot.extensions.match.base_store as match_base_store_module
+from tests._contexts import PROMPT_CONFIRM, prompt_context
 
 
 REQUESTER_ID = "123456789012345678"
@@ -343,6 +344,8 @@ class TestSelfHostAvailability(unittest.IsolatedAsyncioTestCase):
         fields = [MagicMock() for _ in range(5)]
         fields[4].value = "- **[Opponent](<https://discordapp.com/users/200?tab=wishlist>)** wish to submit bases."
         ctx.channel.fetch_pinned_messages.return_value = [MagicMock(embeds=[MagicMock(fields=fields)])]
+        prompt_context(ctx, self.bot)
+        ctx.edit = AsyncMock()
         self.bot.wait_for_component = AsyncMock(side_effect=TimeoutError)
 
         with patch("elo_bot.extensions.self_service.Match") as match_model, \
@@ -356,7 +359,10 @@ class TestSelfHostAvailability(unittest.IsolatedAsyncioTestCase):
             await self.cog.self_host_war.callback.func(self.cog, ctx)
 
         self.bot.wait_for_component.assert_awaited_once()
-        ctx.delete.assert_awaited_once_with(ctx.send.return_value)
+        # The prompt says it expired instead of disappearing without a reason.
+        self.assertIs(ctx.edit.await_args.args[0], ctx.send.return_value)
+        self.assertIn("Confirmation expired", ctx.edit.await_args.kwargs["content"])
+        ctx.delete.assert_not_awaited()
         automatic_host.assert_not_awaited()
 
     async def test_confirmed_pending_opponent_bases_continue_to_helper_hosting(self) -> None:
@@ -365,7 +371,8 @@ class TestSelfHostAvailability(unittest.IsolatedAsyncioTestCase):
         fields = [MagicMock() for _ in range(5)]
         fields[4].value = "- <@200> wish to submit bases."
         ctx.channel.fetch_pinned_messages.return_value = [MagicMock(embeds=[MagicMock(fields=fields)])]
-        component_ctx = MagicMock(spec=ipy.ComponentContext)
+        prompt_context(ctx, self.bot)
+        component_ctx = MagicMock(spec=ipy.ComponentContext, custom_id=PROMPT_CONFIRM)
         component_ctx.edit_origin = AsyncMock()
         self.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=component_ctx))
 
@@ -379,7 +386,7 @@ class TestSelfHostAvailability(unittest.IsolatedAsyncioTestCase):
 
             await self.cog.self_host_war.callback.func(self.cog, ctx)
 
-        component_ctx.edit_origin.assert_awaited_once()
+        self.assertEqual(component_ctx.edit_origin.await_args.kwargs["components"], [])
         automatic_host.assert_awaited_once()
 
     async def test_no_available_database_clan_denies_before_hosting(self) -> None:

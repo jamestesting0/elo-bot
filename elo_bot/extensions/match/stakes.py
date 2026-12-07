@@ -8,9 +8,13 @@ from elo_bot.config.ids import ELO_BLACKLIST_ROLE
 from elo_bot.core.finals import FinalError
 from elo_bot.db import Match
 from elo_bot.db.token_models import ParticipantStake
+from elo_bot.discord.decorators import ignore_repeated_clicks
+from elo_bot.discord.interactions import reply_privately
 from elo_bot.extensions.match.groups import base
 from elo_bot.features.tokens.stake_publication import STAKE_REPLY_PATTERN, publish_stake
 from elo_bot.features.tokens.stakes import StakeReply, parse_stake, set_stake, validate_stake_reply
+
+STAKE_PENDING = f"{IMPORTANT_EMOJI} Stake saved. The thread update is pending."
 
 
 class MatchStakeCommands:
@@ -32,8 +36,10 @@ class MatchStakeCommands:
         await self._stake_receipt(ctx, match, stake)
 
     @ipy.component_callback(STAKE_REPLY_PATTERN)
+    @ignore_repeated_clicks
     async def match_stake_reply(self, ctx: ipy.ComponentContext) -> None:
-        await ctx.defer(ephemeral=True)
+        # The offer shows the outcome (*Stake matched.* or closed); a private reply is only for refusals.
+        await ctx.defer(edit_origin=True)
         _, action, match_id, revision = ctx.custom_id.split("|")
         try:
             match = await self._stake_match(ctx)
@@ -46,9 +52,10 @@ class MatchStakeCommands:
             if stake is None:
                 raise FinalError("This stake offer is no longer open.")
         except FinalError as error:
-            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} {error}")
             return
-        await self._stake_receipt(ctx, match, stake, passed=action == "pass")
+        if not await self._publish_stake(match):
+            await reply_privately(ctx, STAKE_PENDING)
 
     async def _stake_match(self, ctx: ipy.SlashContext | ipy.ComponentContext) -> Match:
         if ctx.author.has_role(ELO_BLACKLIST_ROLE):
@@ -58,17 +65,16 @@ class MatchStakeCommands:
             raise FinalError("Use `/match stake` in your match thread.")
         return match
 
-    async def _stake_receipt(self, ctx: ipy.SlashContext | ipy.ComponentContext, match: Match,
-                             stake: ParticipantStake, *, passed: bool = False) -> None:
+    async def _publish_stake(self, match: Match) -> bool:
         try:
-            published = await publish_stake(self.bot, match)
+            return await publish_stake(self.bot, match)
         except (ipy.errors.HTTPException, PyMongoError):
             logging.exception("Stake announcement for match %s is pending", match.id)
-            published = False
-        if not published:
-            content = f"{IMPORTANT_EMOJI} Stake saved. The thread update is pending."
-        elif passed:
-            content = f"{SUCCESS_EMOJI} You passed on the stake."
+            return False
+
+    async def _stake_receipt(self, ctx: ipy.SlashContext, match: Match, stake: ParticipantStake) -> None:
+        if not await self._publish_stake(match):
+            content = STAKE_PENDING
         elif stake.state == "locked":
             user_id = str(ctx.author.id)
             yours = stake.committed_amount(user_id)

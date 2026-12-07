@@ -11,6 +11,7 @@ from elo_bot.db import Match, OverrideCode, Participant, ServerState
 from elo_bot.config.ids import BOT_ID
 from tests._patch_sites import patch_sites
 from tests._match_commands_case import MatchCommandsCase
+from tests._contexts import private_reply, private_reply_context, track_acknowledgement
 
 
 class TestMatchCommands(MatchCommandsCase):
@@ -682,8 +683,8 @@ class TestMatchCommands(MatchCommandsCase):
         ctx = MagicMock(spec=ipy.ModalContext)
         ctx.custom_id = "confirm_occupied_match_modal|abc123"
         ctx.author.id = 111
-        ctx.defer = AsyncMock()
         ctx.send = AsyncMock()
+        track_acknowledgement(ctx)
 
         await self.cog.confirm_occupied_match_modal.callback(
             ctx,
@@ -700,6 +701,12 @@ class TestMatchCommands(MatchCommandsCase):
             participant.districts,
         )
         match.save_changes.assert_awaited_once()
+        # The reminder that offered Confirm Match now states the outcome and loses the button.
+        ctx.defer.assert_awaited_once_with(edit_origin=True)
+        self.assertIs(ctx.edit.await_args.args[0], ctx.message)
+        self.assertIn("waiting for your opponent", ctx.edit.await_args.kwargs["content"])
+        self.assertEqual(ctx.edit.await_args.kwargs["components"], [])
+        ctx.send.assert_not_awaited()
 
     @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))
     async def test_original_dm_cannot_confirm_after_inline_modal_confirmation(self, mock_match):
@@ -719,13 +726,14 @@ class TestMatchCommands(MatchCommandsCase):
         ctx.channel = None
         ctx.defer = AsyncMock()
         ctx.send = AsyncMock()
-        ctx.message.edit = AsyncMock()
+        ctx.edit_origin = AsyncMock()
+        private_reply_context(ctx)
 
         await self.cog.match_confirm_button.callback(ctx)
 
         match.save_changes.assert_not_awaited()
-        ctx.message.edit.assert_not_awaited()
-        self.assertIn("already confirmed", ctx.send.call_args.args[0])
+        ctx.edit_origin.assert_not_awaited()
+        self.assertIn("already confirmed", private_reply(ctx))
 
     def test_is_match_finished_detects_completed_indicators(self):
         match = MagicMock(spec=Match)

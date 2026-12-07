@@ -75,6 +75,8 @@ class TestStoredBaseControls(StoredBaseControlsStateMixin, unittest.IsolatedAsyn
             with self.subTest(action=action):
                 self.ctx.custom_id = custom_id
                 self.ctx.send.reset_mock()
+                self.ctx.client.http.post_followup.reset_mock()
+                self.ctx.responded = self.ctx.deferred = self.ctx.editing_origin = False
                 callback = getattr(self.cog, f"{action}_button")
                 with (
                     patch.object(war_start, "start_war", new_callable=AsyncMock) as start,
@@ -188,7 +190,12 @@ class TestStoredBaseControls(StoredBaseControlsStateMixin, unittest.IsolatedAsyn
         clear.assert_awaited_once_with(
             self.match, 0, reset_stored_flag=True, bot=self.bot, reason="undone",
         )
-        self.assertIn(str(SUCCESS_EMOJI), self.ctx.send.await_args.args[0])
+        # The retired message is the confirmation and keeps the reminder; no private receipt repeats it.
+        retired = self.ctx.message.edit.await_args.kwargs["embeds"][0]
+        self.assertEqual(retired["title"], "**Base Storage Undone**")
+        self.assertIn("removed from the clans", retired["description"])
+        self.ctx.send.assert_not_awaited()
+        self.ctx.client.http.post_followup.assert_not_awaited()
 
     async def test_legacy_manual_undo_binding_loss_cannot_clear_or_claim_success(self) -> None:
         # Given: the legacy reservation changes before its message can be bound.

@@ -5,6 +5,7 @@ import interactions as ipy
 from pydantic import JsonValue
 from beanie import PydanticObjectId
 
+from elo_bot.discord.interactions import reply_privately
 from elo_bot.discord.message_edits import edit_channel_message
 from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.features.matches.messages import MatchMessageState
@@ -15,7 +16,7 @@ from elo_bot.features.finals.matches import require_ongoing_match
 
 async def reject_outdated_match_control(ctx: ipy.ComponentContext | ipy.ModalContext) -> None:
     # Answer first: retiring the public message waits on the channel edit queue.
-    await ctx.send(f"{ERROR_EMOJI} The match setup changed. Use the latest match message.", ephemeral=True)
+    await reply_privately(ctx, f"{ERROR_EMOJI} The match setup changed. Use the latest match message.")
     if ctx.message is not None:
         embeds = deepcopy(ctx.message.embeds) or [ipy.Embed()]
         embeds[0].title = "**Outdated Match Message**"
@@ -42,7 +43,7 @@ async def check_current_match(ctx: ipy.InteractionContext, match: Match) -> bool
         try:
             await require_ongoing_match(match)
         except FinalError as error:
-            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} {error}")
             return False
     return True
 

@@ -241,7 +241,7 @@ class AuditlogCommands(ipy.Extension):
         try:
             page = parse_page_number(response["page"], total_pages)
         except InvalidPageError as error:
-            await ctx.send(str(error), ephemeral=True)
+            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
             return
 
         position = page - 1

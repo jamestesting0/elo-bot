@@ -5,12 +5,14 @@ from typing import List, assert_never
 
 import coc
 from beanie.exceptions import DocumentNotFound
+from pydantic import BaseModel, Field
 from pymongo.errors import PyMongoError
 
 import interactions as ipy
 from elo_bot.config.emojis import CLAN_EMOJI, ERROR_EMOJI, RANK_EMOJIS, SUCCESS_EMOJI, TOWNHALL_EMOJIS
 from elo_bot.config.presentation import FOOTER_TEXT, LB_ENTRIES_PER_PAGE
 from elo_bot.discord.embeds import embed_color, footer_image, profile_author
+from elo_bot.discord.interactions import reply_privately
 from elo_bot.config.ids import GUILD_IDS, LVL1_ROLES, LVL2_ROLES, STAFF_ROLE
 from elo_bot.config.game import HOST_CLAN_CHOICES
 from elo_bot.core.finals import FinalError
@@ -26,11 +28,42 @@ HELPER_POINTS_TITLE = "**Helper Points Leaderboard**"
 HELPER_HOSTED_TITLE = "**Helper Matches Hosted Leaderboard**"
 
 
+class HelperAccounts(BaseModel):
+    user_id: str
+    accounts: list[str] = Field(default_factory=list)
+
+
+class HelperScore(BaseModel):
+    user_id: str
+    score: float
+
+
+# A hosted war side counts half a match; a live match hosts both players and counts one.
+HOSTED_MATCHES = {"$sum": {"$map": {
+    "input": {"$ifNull": ["$history", []]}, "as": "entry",
+    "in": {"$cond": [{"$eq": [{"$ifNull": ["$$entry.player2", None]}, None]}, 0.5, 1]},
+}}}
+
+
+async def helper_accounts() -> list[HelperAccounts]:
+    # Projected: full documents carry every helper's hosting history, thousands of entries that take seconds to load.
+    return await Helper.find_all(projection_model=HelperAccounts).to_list()
+
+
+async def ranked_helpers(lb_type: str) -> list[HelperScore]:
+    """Every helper with its leaderboard score, best first; Mongo computes the scores so no history is sent."""
+    score = {"$ifNull": ["$points", 0]} if lb_type == "Points" else HOSTED_MATCHES
+    return await Helper.aggregate([
+        {"$project": {"user_id": 1, "score": score}},
+        # _id keeps equal scores in insertion order, as the stable sort over all documents did.
+        {"$sort": {"score": -1, "_id": 1}},
+    ], projection_model=HelperScore).to_list()
+
+
 async def generate_account_helper_pairs() -> dict:
     """Generate a mapping of account tags to helper user IDs."""
     account_helper_pair = {}
-    helpers: List[Helper] = await Helper.find_all().to_list()
-    for helper in helpers:
+    for helper in await helper_accounts():
         for acc in helper.accounts:
             account_helper_pair[acc] = helper.user_id
     return account_helper_pair
@@ -61,7 +94,7 @@ async def extract_player_tags(client: coc.Client, str_input: str, context: ipy.S
     return valid_tags
 
 
-async def construct_helper_leaderboard_string(guild: ipy.Guild, helpers_sorted: List[Helper], lb_type: str,
+async def construct_helper_leaderboard_string(guild: ipy.Guild, helpers_sorted: List[HelperScore],
                                               starting_index: int = 0) -> str:
     description = ""
     page = helpers_sorted[starting_index:][:LB_ENTRIES_PER_PAGE]
@@ -75,33 +108,21 @@ async def construct_helper_leaderboard_string(guild: ipy.Guild, helpers_sorted: 
             emoji = RANK_EMOJIS[rank_index]
 
         user_mention = mention_user(member, helper.user_id, mention_type="Helper")
-
-        if lb_type == "Points":
-            points = helper.points
-        else:
-            points = sum(0.5 if h.player2 is None else 1 for h in helper.history)
-
-        description += f"{emoji} {user_mention} `{points:.1f}`\n"
+        description += f"{emoji} {user_mention} `{helper.score:.1f}`\n"
 
     return description
 
 
 async def _helper_leaderboard_view(guild: ipy.Guild, lb_type: str,
                                    page: int | str = 1) -> tuple[ipy.Embed, list[ipy.ActionRow]]:
-    helpers = await Helper.find_all().to_list()
+    helpers = await ranked_helpers(lb_type)
     if not helpers and isinstance(page, str):
         raise FinalError("There are no helpers.")
-    if lb_type == "Points":
-        helpers.sort(key=lambda helper: helper.points, reverse=True)
-        title = HELPER_POINTS_TITLE
-    else:
-        helpers.sort(key=lambda helper: sum(0.5 if entry.player2 is None else 1 for entry in helper.history),
-                     reverse=True)
-        title = HELPER_HOSTED_TITLE
+    title = HELPER_POINTS_TITLE if lb_type == "Points" else HELPER_HOSTED_TITLE
     total_pages = math.ceil(len(helpers) / LB_ENTRIES_PER_PAGE)
     current_page = clamp_page(page, total_pages) if isinstance(page, int) else parse_page_number(page, total_pages)
     offset = (current_page - 1) * LB_ENTRIES_PER_PAGE
-    description = await construct_helper_leaderboard_string(guild, helpers, lb_type, offset)
+    description = await construct_helper_leaderboard_string(guild, helpers, offset)
     embed = ipy.Embed(title=title, description=description or "There are no helpers.", color=embed_color(),
                       footer=ipy.EmbedFooter(text=FOOTER_TEXT, icon_url=footer_image()))
     select = ipy.StringSelectMenu(
@@ -176,10 +197,11 @@ class HelperCommands(ipy.Extension):
 
     async def _edit_helper_leaderboard(self, ctx: ipy.ComponentContext | ipy.ModalContext,
                                        lb_type: str, page: int | str = 1) -> None:
+        await ctx.defer(edit_origin=True)
         try:
             embed, components = await _helper_leaderboard_view(ctx.guild, lb_type, page)
         except (FinalError, InvalidPageError) as error:
-            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} {error}")
             return
         if isinstance(ctx, ipy.ModalContext):
             await ctx.edit(ctx.message, embed=embed, components=components)
@@ -379,7 +401,7 @@ class HelperCommands(ipy.Extension):
     async def helper_clan(self, ctx: ipy.SlashContext, clan: str, hidden: bool = False):
         await ctx.defer(ephemeral=hidden)
 
-        helpers: List[Helper] = await Helper.find_all().to_list()
+        helpers = await helper_accounts()
         clan = await self.coc_client.get_clan(clan)
         helpers_str = ""
         for helper_doc in helpers:

@@ -17289,6 +17289,9 @@
     "_application_id": null,
     "auto_defer": "Missing",
     "callback": {
+     "closure": [
+      "p_base_delete"
+     ],
      "name": "p_base_delete"
     },
     "checks": [],
@@ -17307,9 +17310,44 @@
     "flags": 32,
     "integration_types": [],
     "max_concurrency": "Missing",
-    "name": "ComponentCallback::[re.compile('^p_base_delete\\\\|[^|]+\\\\|\\\\d+(?:\\\\|[0-9a-f]{24})?$')]",
+    "name": "ComponentCallback::[re.compile('^p_base_delete\\\\|[^|]+(?:\\\\|(?:Performance|Defense Log))?\\\\|\\\\d+(?:\\\\|[0-9a-f]{24})?$')]",
     "nsfw": false,
-    "pattern": "^p_base_delete\\|[^|]+\\|\\d+(?:\\|[0-9a-f]{24})?$",
+    "pattern": "^p_base_delete\\|[^|]+(?:\\|(?:Performance|Defense Log))?\\|\\d+(?:\\|[0-9a-f]{24})?$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "closure": [
+      "p_base_delete_confirm"
+     ],
+     "name": "p_base_delete_confirm"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "BaseCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^p_base_delete_confirm\\\\|[^|]+(?:\\\\|(?:Performance|Defense Log))?\\\\|\\\\d+\\\\|[0-9a-f]{24}$')]",
+    "nsfw": false,
+    "pattern": "^p_base_delete_confirm\\|[^|]+(?:\\|(?:Performance|Defense Log))?\\|\\d+\\|[0-9a-f]{24}$",
     "post_run_callback": null,
     "pre_run_callback": null,
     "scopes": [
@@ -17339,9 +17377,9 @@
     "flags": 32,
     "integration_types": [],
     "max_concurrency": "Missing",
-    "name": "ComponentCallback::[re.compile('^p_base_(left|right)\\\\|.*\\\\|\\\\d+$')]",
+    "name": "ComponentCallback::[re.compile('^p_base_(left|right|page)\\\\|[^|]+(?:\\\\|(?:Performance|Defense Log))?\\\\|-?\\\\d+$')]",
     "nsfw": false,
-    "pattern": "^p_base_(left|right)\\|.*\\|\\d+$",
+    "pattern": "^p_base_(left|right|page)\\|[^|]+(?:\\|(?:Performance|Defense Log))?\\|-?\\d+$",
     "post_run_callback": null,
     "pre_run_callback": null,
     "scopes": [
@@ -17353,6 +17391,9 @@
     "_application_id": null,
     "auto_defer": "Missing",
     "callback": {
+     "closure": [
+      "p_base_preset"
+     ],
      "name": "p_base_preset"
     },
     "checks": [],
@@ -17371,9 +17412,9 @@
     "flags": 32,
     "integration_types": [],
     "max_concurrency": "Missing",
-    "name": "ComponentCallback::[re.compile('^p_base_preset\\\\|[^|]+\\\\|\\\\d+(?:\\\\|[0-9a-f]{24}(?:\\\\|(?:add|remove))?)?$')]",
+    "name": "ComponentCallback::[re.compile('^p_base_preset\\\\|[^|]+(?:\\\\|(?:Performance|Defense Log))?\\\\|\\\\d+(?:\\\\|[0-9a-f]{24}(?:\\\\|(?:add|remove))?)?$')]",
     "nsfw": false,
-    "pattern": "^p_base_preset\\|[^|]+\\|\\d+(?:\\|[0-9a-f]{24}(?:\\|(?:add|remove))?)?$",
+    "pattern": "^p_base_preset\\|[^|]+(?:\\|(?:Performance|Defense Log))?\\|\\d+(?:\\|[0-9a-f]{24}(?:\\|(?:add|remove))?)?$",
     "post_run_callback": null,
     "pre_run_callback": null,
     "scopes": [
@@ -17481,6 +17522,9 @@
     "_application_id": null,
     "auto_defer": "Missing",
     "callback": {
+     "closure": [
+      "challenge_accept_button"
+     ],
      "name": "challenge_accept_button"
     },
     "checks": [],
@@ -19702,6 +19746,9 @@
     "_application_id": null,
     "auto_defer": "Missing",
     "callback": {
+     "closure": [
+      "match_stake_reply"
+     ],
      "name": "match_stake_reply"
     },
     "checks": [],
@@ -19830,6 +19877,9 @@
     "_application_id": null,
     "auto_defer": "Missing",
     "callback": {
+     "closure": [
+      "reveal_opponent_button"
+     ],
      "name": "reveal_opponent_button"
     },
     "checks": [],
@@ -19961,6 +20011,9 @@
     "_application_id": null,
     "auto_defer": "Missing",
     "callback": {
+     "closure": [
+      "undo_base_storage_button"
+     ],
      "name": "undo_base_storage_button"
     },
     "checks": [],

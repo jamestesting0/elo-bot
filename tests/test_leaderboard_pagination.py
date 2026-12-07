@@ -7,6 +7,7 @@ import interactions as ipy
 
 from elo_bot.extensions.leaderboard import LeaderboardCommands
 from elo_bot.config.presentation import LB_ENTRIES_PER_PAGE
+from tests._contexts import track_acknowledgement
 
 
 class TestLeaderboardPagination(unittest.IsolatedAsyncioTestCase):
@@ -108,7 +109,7 @@ class TestLeaderboardPagination(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(ctx.message.components[2].components[2].disabled)
         ctx.edit.assert_awaited_once()
         ctx.message.edit.assert_not_awaited()
-        ctx.defer.assert_not_awaited()
+        ctx.defer.assert_awaited_once_with(edit_origin=True)
         ctx.send.assert_not_awaited()
 
     @patch("elo_bot.extensions.leaderboard.Player")
@@ -171,18 +172,22 @@ class TestLeaderboardPagination(unittest.IsolatedAsyncioTestCase):
         ctx.message.components = [MagicMock(), MagicMock(), MagicMock()]
         ctx.message.edit = AsyncMock()
         ctx.edit = AsyncMock()
-        ctx.defer = AsyncMock()
         ctx.send = AsyncMock()
+        ctx.client, ctx.token = MagicMock(), "token"
+        ctx.client.http.post_followup = AsyncMock()
+        track_acknowledgement(ctx)
 
         # When: the owner submits the stale page number
         await self.cog.lb_page_modal.callback.func(self.cog, ctx, page="2")
 
-        # Then: the fresh one-page bound is reported without editing
+        # Then: the fresh one-page bound is reported privately without editing
         page_query.sort.assert_not_called()
-        self.assertIn("between 1 and 1", ctx.send.await_args.args[0])
+        reply = ctx.client.http.post_followup.await_args.args[0]
+        self.assertIn("between 1 and 1", reply["content"])
+        self.assertEqual(reply["flags"], ipy.MessageFlags.EPHEMERAL)
+        ctx.send.assert_not_awaited()
         ctx.edit.assert_not_awaited()
         ctx.message.edit.assert_not_awaited()
-        ctx.defer.assert_not_awaited()
 
     @patch("elo_bot.extensions.leaderboard.sort_players", new_callable=AsyncMock)
     @patch("elo_bot.extensions.leaderboard.Season")

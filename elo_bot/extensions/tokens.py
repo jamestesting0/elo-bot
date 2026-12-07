@@ -10,6 +10,7 @@ from elo_bot.config.presentation import FOOTER_TEXT
 from elo_bot.discord.embeds import embed_color, footer_image, profile_author
 from elo_bot.config.ids import ELO_BLACKLIST_ROLE, GUILD_IDS, LVL1_ROLES
 from elo_bot.config.emojis import ERROR_EMOJI, LOADING_EMOJI, SUCCESS_EMOJI, TOKEN_EMOJI
+from elo_bot.discord.interactions import reply_privately
 from elo_bot.discord.pagination import (
     InvalidPageError, build_page_button, build_page_jump_modal, clamp_page, parse_page_number,
 )
@@ -184,9 +185,7 @@ class TokenCommands(ipy.Extension):
             embed.author = profile_author(ctx.author)
             await ctx.edit_origin(content=content, embed=embed, components=controls)
         except FinalError as error:
-            await ctx.client.http.post_followup(
-                {"content": f"{ERROR_EMOJI} {error}", "flags": int(ipy.MessageFlags.EPHEMERAL)},
-                ctx.client.app.id, ctx.token)
+            await reply_privately(ctx, f"{ERROR_EMOJI} {error}")
 
     @ipy.component_callback(ITEM_CONTROL)
     async def token_item_control(self, ctx: ipy.ComponentContext) -> None:
@@ -260,9 +259,7 @@ class TokenCommands(ipy.Extension):
                 else:
                     use = await items.activate(wallet, item, key, district=district)
                     if item is TokenItem.CHALLENGE:
-                        await ctx.client.http.post_followup(
-                            {"content": challenge_code_receipt([use]), "flags": int(ipy.MessageFlags.EPHEMERAL)},
-                            ctx.client.app.id, ctx.token)
+                        await reply_privately(ctx, challenge_code_receipt([use]))
                         content = f"{SUCCESS_EMOJI} Used {ITEMS[item].name}."
                     else:
                         content = f"{SUCCESS_EMOJI} {ITEMS[item].name} {'ready' if use.state == 'armed' else use.state}."
@@ -272,10 +269,7 @@ class TokenCommands(ipy.Extension):
             else:
                 await ctx.edit_origin(content=content, embed=embed, components=controls)
         except FinalError as error:
-            await ctx.client.http.post_followup(
-                {"content": f"{ERROR_EMOJI} {error}", "flags": int(ipy.MessageFlags.EPHEMERAL)},
-                ctx.client.app.id, ctx.token,
-            )
+            await reply_privately(ctx, f"{ERROR_EMOJI} {error}")
 
     @tokens.subcommand(sub_cmd_name="balance", sub_cmd_description="Show Available Tokens, stakes, and debt")
     @ipy.slash_option(name="user", description="Player whose token balance to show", opt_type=ipy.OptionType.USER)

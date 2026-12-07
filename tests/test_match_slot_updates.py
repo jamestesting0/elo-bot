@@ -45,7 +45,7 @@ class TestMatchSlotUpdates(unittest.IsolatedAsyncioTestCase):
             ctx.values = [district]
             ctx.author.id = 111
             ctx.channel.id = 222
-            ctx.send, ctx.defer = AsyncMock(), AsyncMock()
+            ctx.send, ctx.defer, ctx.edit_origin = AsyncMock(), AsyncMock(), AsyncMock()
             contexts.append(ctx)
         cog = MatchCommands(MagicMock())
 
@@ -85,7 +85,7 @@ class TestMatchSlotUpdates(unittest.IsolatedAsyncioTestCase):
         # Then: both acknowledged selections remain persisted.
         self.assertEqual(persisted["participants"][0]["districts"], ["Barbarian Camp", "Balloon Lagoon", None])
         for ctx in contexts:
-            ctx.send.assert_awaited_once()
+            ctx.edit_origin.assert_awaited_once()
 
     async def test_base_slot_update_keeps_the_complete_base_link_atomic(self) -> None:
         # Given: replacing one base changes its link, image and expiration together.

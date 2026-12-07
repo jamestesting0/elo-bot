@@ -18,7 +18,7 @@ class TestComponentErrorHandler(unittest.IsolatedAsyncioTestCase):
                 (CHANNEL_USER_CONCURRENCY_BUCKET, "channel and user"),
             ):
                 with self.subTest(module=module.__name__, bucket=bucket):
-                    ctx = MagicMock(spec=ipy.ComponentContext)
+                    ctx = MagicMock(spec=ipy.ComponentContext, responded=False, deferred=False)
                     ctx.send = AsyncMock()
                     error = ipy.errors.MaxConcurrencyReached(MagicMock(), ipy.MaxConcurrency(1, bucket))
                     event = ipy.events.ComponentError(ctx=ctx, error=error)
@@ -26,10 +26,10 @@ class TestComponentErrorHandler(unittest.IsolatedAsyncioTestCase):
                     with patch.object(module, "report_error", new_callable=AsyncMock) as report_error:
                         await module.on_component_error.callback(event)
 
-                    ctx.send.assert_awaited_once_with(
-                        f"{ERROR_EMOJI} This command can only be used 1 time(s) at once per {label}.",
-                        ephemeral=True,
-                    )
+                    ctx.send.assert_awaited_once()
+                    self.assertEqual(ctx.send.await_args.args[0],
+                                     f"{ERROR_EMOJI} This command can only be used 1 time(s) at once per {label}.")
+                    self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
                     report_error.assert_not_awaited()
 
     async def test_unexpected_error_still_reports_bug(self) -> None:

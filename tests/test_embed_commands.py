@@ -21,7 +21,9 @@ from elo_bot.db import BaseStore, ServerState
 from elo_bot.discord import runtime
 from elo_bot.extensions.embed import EmbedCommands
 from elo_bot.features.embeds.elo_kings import PeakRating
+from elo_bot.features.embeds.clan_availability import clan_availability_controls
 from elo_bot.features.embeds.readme import README_SECTIONS
+from tests._contexts import PROMPT_CANCEL, PROMPT_CONFIRM, prompt_context
 
 
 class TestEmbedCommands(unittest.IsolatedAsyncioTestCase):
@@ -304,10 +306,12 @@ class TestEmbedCommands(unittest.IsolatedAsyncioTestCase):
         # Given a manager targeting locked clan A while clan B is still available.
         bot = MagicMock()
         cog = EmbedCommands(bot)
-        ctx = MagicMock(spec=ipy.ComponentContext)
+        ctx = MagicMock(spec=ipy.ComponentContext, edit_origin=AsyncMock(), send=AsyncMock())
         ctx.author.has_role.return_value = True
         ctx.values = ["#A"]
-        ctx.send = AsyncMock()
+        prompt_context(ctx, bot)
+        confirm = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock())
+        bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=confirm))
         clan_a = MagicMock(tag="#A", name="Alpha", availability_str="<#101> occupied")
         clan_b = MagicMock(tag="#B", availability_str="Available")
         clan_b.name = "Bravo"
@@ -324,12 +328,77 @@ class TestEmbedCommands(unittest.IsolatedAsyncioTestCase):
         finally:
             reservation.release()
 
-        # Then the conflicting write is rejected and only unlocked clan B is listed.
-        response = ctx.send.await_args.args[0]
+        # Then the conflicting write is rejected in the confirmation, and only unlocked clan B is listed.
+        response = confirm.edit_origin.await_args.kwargs["content"]
         self.assertIn("Available clans:", response)
         self.assertIn("- Bravo", response)
         self.assertNotIn("- Alpha", response)
 
+
+    def clan_pick(self, bot: MagicMock, clan: MagicMock) -> MagicMock:
+        """A manager's pick of `clan` on the public dashboard, which shows it Available before the pick."""
+        dashboard = MagicMock(_channel_id=123, edit=AsyncMock(),
+                              embeds=[ipy.Embed(title="**Clan Availability**", description="Available")])
+        ctx = MagicMock(spec=ipy.ComponentContext, message=dashboard, values=[clan.tag], edit_origin=AsyncMock(),
+                        send=AsyncMock(), edit=AsyncMock())
+        ctx.author.has_role.return_value = True
+        return prompt_context(ctx, bot)
+
+    def store_clan(self, clan: MagicMock) -> MagicMock:
+        """Serve `clan` as the only clan; a matched availability write changes it like Mongo would."""
+        def write(query, update):
+            if query.get("availability_str", clan.availability_str) != clan.availability_str:
+                return MagicMock(matched_count=0)
+            clan.availability_str = update["$set"]["availability_str"]
+            return MagicMock(matched_count=1)
+
+        collection = MagicMock(update_one=AsyncMock(side_effect=write))
+        clan_model = self.enterContext(patch("elo_bot.extensions.embed.Clan"))
+        clan_model.find_one = AsyncMock(return_value=clan)
+        clan_model.find_all.return_value.to_list = AsyncMock(return_value=[clan])
+        self.enterContext(patch("elo_bot.extensions.embed.Match")).find.return_value.to_list = AsyncMock(return_value=[])
+        self.enterContext(patch.object(resources_module.Clan, "get_pymongo_collection", return_value=collection))
+        self.enterContext(patch.object(resources_module.Clan, "find_one", new=AsyncMock(return_value=clan)))
+        return collection
+
+    async def test_picking_a_clan_redraws_the_dashboard_without_a_private_receipt(self) -> None:
+        # Regression: a lock answered with a private "is locked" receipt, and the public select kept showing
+        # the picked clan and its old status until the next 15-second refresh.
+        bot = MagicMock()
+        cog = EmbedCommands(bot)
+        clan = MagicMock(tag="#A", availability_str="Available", available_slots=[])
+        clan.name = "Alpha"
+        ctx = self.clan_pick(bot, clan)
+        self.store_clan(clan)
+
+        await cog.free_clan_select.callback.func(cog, ctx)
+
+        self.assertEqual(clan.availability_str, "Locked")
+        self.assertEqual([row.to_dict() for row in ctx.edit_origin.await_args.kwargs["components"]],
+                         [row.to_dict() for row in clan_availability_controls()])
+        self.assertTrue(ctx.message.edit.await_args.kwargs["embed"]["description"].endswith("\nLocked"))
+        ctx.send.assert_not_awaited()
+
+    async def test_freeing_an_occupied_clan_needs_a_confirmation(self) -> None:
+        # Regression: one pick freed a clan that was hosting a match, taking it from that match.
+        bot = MagicMock()
+        cog = EmbedCommands(bot)
+        clan = MagicMock(tag="#A", availability_str="<#101> <@1> vs <@2>", available_slots=[])
+        clan.name = "Alpha"
+        cancel = MagicMock(custom_id=PROMPT_CANCEL, edit_origin=AsyncMock())
+        bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=cancel))
+        ctx = self.clan_pick(bot, clan)
+        ctx.send.return_value = MagicMock(id=1)
+        collection = self.store_clan(clan)
+
+        await cog.free_clan_select.callback.func(cog, ctx)
+
+        self.assertIn("<#101>", ctx.send.await_args.args[0])
+        self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
+        self.assertIn("Nothing changed", cancel.edit_origin.await_args.kwargs["content"])
+        self.assertEqual(clan.availability_str, "<#101> <@1> vs <@2>")
+        collection.update_one.assert_not_awaited()
+        ctx.message.edit.assert_not_awaited()
 
     async def test_member_update_without_cached_roles_is_ignored(self):
         cog = EmbedCommands(MagicMock())

@@ -171,7 +171,7 @@ class TestLeaderboardScopes(unittest.IsolatedAsyncioTestCase):
                 self.attach(ctx)
                 ctx.values = [lb_type]
                 await self.cog.lb_type_select.callback.func(self.cog, ctx)
-                payload = ctx.edit.await_args.kwargs
+                payload = ctx.edit_origin.await_args.kwargs
                 self.assertEqual(payload["embeds"][0].fields[0].value, "Current Season")
                 self.assertEqual(selected(payload["components"], 0), [lb_type])
                 if lb_type != "Highest Elo":
@@ -185,20 +185,22 @@ class TestLeaderboardScopes(unittest.IsolatedAsyncioTestCase):
                 self.attach(ctx)
                 ctx.values = [lb_type]
                 await self.cog.lb_type_select.callback.func(self.cog, ctx)
-                payload = ctx.edit.await_args.kwargs
+                payload = ctx.edit_origin.await_args.kwargs
                 self.assertEqual(payload["embeds"][0].fields[0].value, "All Seasons")
                 self.assertEqual(selected(payload["components"]), ["All Seasons"])
 
-    async def test_explicit_empty_dropdown_keeps_previous_board_without_fallback(self):
+    async def test_explicit_empty_dropdown_shows_that_season_empty_without_fallback(self):
+        # The select and the board must agree: an empty season is shown as empty, not replaced by another.
         ctx = await self.invoke("Winrate", season="7")
         self.attach(ctx)
-        before = ctx.message.embeds[0].description
+        ctx.send.reset_mock()
         ctx.values = ["9"]
         await self.cog.lb_season_select.callback.func(self.cog, ctx)
-        ctx.edit.assert_not_awaited()
-        self.assertEqual(ctx.message.embeds[0].fields[0].value, "Season 7")
-        self.assertEqual(ctx.message.embeds[0].description, before)
-        self.assertEqual(selected(ctx.message.components), ["7"])
+        payload = ctx.edit_origin.await_args.kwargs
+        self.assertEqual(payload["embeds"][0].fields[0].value, "Season 9")
+        self.assertIn("No eligible players", payload["embeds"][0].description)
+        self.assertEqual(selected(payload["components"]), ["9"])
+        ctx.send.assert_not_awaited()
 
     async def test_no_archives_support_current_and_match_defaults(self):
         self.cog._seasons_cache = []
@@ -386,7 +388,7 @@ class TestFinalLeaderboardScopes(unittest.IsolatedAsyncioTestCase):
                 self.attach(ctx)
                 ctx.values = ["Predictions"]
                 await self.cog.lb_type_select.callback.func(self.cog, ctx)
-                payload = ctx.edit.await_args.kwargs
+                payload = ctx.edit_origin.await_args.kwargs
                 self.assertEqual(payload["embeds"][0].fields[0].value, "All Seasons")
                 self.assertEqual(selected(payload["components"]), ["All Seasons"])
 

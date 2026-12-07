@@ -22,6 +22,7 @@
 | `test_self_*.py`, `test_helper_*.py` | Self-hosting and Helper API flows |
 | `test_base_fingerprint_*.py`, `test_base_comparison*.py`, `*_inference.py` | Base finder and fingerprint inference |
 | `_<topic>_fixture.py`, `_result_retry_store.py`, `_match_commands_case.py`, `_patch_sites.py` | Shared fixtures and helpers; the only modules tests may import from |
+| `_visual.py`, `_visual_<feature>.py`, `test_visual_catalog.py` | Visual review screens (docs/bot-ui.md, "Visual scenarios"); rendered offline on pull requests |
 | `test_base_commands.py` | Base add/info/remove/renew, metadata, quality, builder, leaderboard |
 | `test_player_commands.py` | Registration, profiles, match history, stats, hit rates, selectors |
 | `test_thread_commands.py` | Thread deletion and match/base-store cleanup |

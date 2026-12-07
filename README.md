@@ -94,6 +94,9 @@ Run the test suite from the project root:
 python -m unittest discover -v tests
 ```
 
+For a faster run, `python -m pytest tests --ignore=tests/integration -n auto` runs the same unit tests in parallel
+(pytest and pytest-xdist are in `requirements-dev.txt`).
+
 Tests mock external services where appropriate. Running the bot itself requires service credentials and deployment configuration.
 
 ### MongoDB integration tests
@@ -114,6 +117,11 @@ INTEGRATION_MONGO_URI='mongodb://127.0.0.1:27028/?replicaSet=rs0' \
   python -m unittest discover -s tests/integration -v
 docker stop elobot-test-mongo
 ```
+
+To run the integration suite in parallel, start one such replica set per pytest-xdist worker on consecutive host
+ports and pass the first port in the URIs: worker `gwN` uses port + N, because MongoDB failpoints are server-wide
+(see `tests/integration/conftest.py`). For example, with replica sets on 27028–27031:
+`python -m pytest tests/integration -n 4`. CI also splits the suite into two jobs with `--shard 1/2` and `--shard 2/2`.
 
 A loopback check does not prove that the database is disposable. Use the dedicated container
 above (or an equivalent isolated instance), not an existing local or tunneled server.

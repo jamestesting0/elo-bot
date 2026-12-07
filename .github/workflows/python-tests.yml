@@ -18,7 +18,7 @@ jobs:
   unit:
     name: Unit tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,25 +27,40 @@ jobs:
       - name: Check main.py and beta.py are identical
         run: cmp main.py beta.py
 
-      - name: Install CJK font for bracket rendering
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk
+      # Bracket rendering tests need a CJK font. Install it while the Python dependencies install.
+      - name: Start CJK font install
+        run: |
+          ({ sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk; } \
+            > "$RUNNER_TEMP/font.log" 2>&1; echo $? > "$RUNNER_TEMP/font.status") &
 
       - uses: ./.github/actions/setup-python-deps
 
       - name: Lint (pyflakes rules, module-level imports)
-        run: uvx ruff@0.17.5 check .
+        run: ruff check .
 
       - name: Check import layers
-        run: uvx --from import-linter==2.16 lint-imports
+        run: lint-imports
+
+      - name: Wait for CJK font install
+        run: |
+          timeout 300 bash -c 'until [ -s "$RUNNER_TEMP/font.status" ]; do sleep 0.5; done'
+          status=$(cat "$RUNNER_TEMP/font.status")
+          if [ "$status" != 0 ]; then cat "$RUNNER_TEMP/font.log"; exit "$status"; fi
 
       - name: Run unit tests
-        run: python -m unittest discover tests
+        run: python -m pytest tests --ignore=tests/integration -n auto --dist worksteal -q -p no:cacheprovider --durations=10
 
   integration:
-    name: Integration tests
+    name: Integration tests (${{ matrix.shard }}/2)
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     env:
+      # One replica set per pytest-xdist worker, on consecutive ports (see tests/integration/conftest.py).
+      MONGO_WORKERS: 4
       FINAL_TEST_MONGO_URI: mongodb://127.0.0.1:27017/?replicaSet=rs0
       INTEGRATION_MONGO_URI: mongodb://127.0.0.1:27017/?replicaSet=rs0
     steps:
@@ -53,26 +68,42 @@ jobs:
         with:
           persist-credentials: false
 
-      # Started before the dependency install so MongoDB boots in parallel.
-      # Tests need transactions (replica set) and failpoints (test commands), which service containers can't configure.
+      # Started in the background so the image pull overlaps the dependency install. The data directories are
+      # tmpfs because every test creates and drops its own database. Tests need transactions (replica set) and
+      # failpoints (test commands), which service containers can't configure.
       # MongoDB 8.0+ refuses to start on the runner's 6.19+ kernel (SERVER-121912), so this stays on 7.0.
-      - name: Start MongoDB replica set
-        run: >-
-          docker run --detach --name mongo --publish 27017:27017 mongo:7.0
-          --replSet rs0 --bind_ip_all --setParameter enableTestCommands=1
+      - name: Start MongoDB replica sets
+        run: |
+          (for port in $(seq 27017 $((27017 + MONGO_WORKERS - 1))); do
+            docker run --detach --name "mongo-$port" --network host --tmpfs /data/db --tmpfs /data/configdb mongo:7.0 \
+              --port "$port" --replSet rs0 --bind_ip 127.0.0.1 --setParameter enableTestCommands=1 \
+              --wiredTigerCacheSizeGB 0.25
+          done) > "$RUNNER_TEMP/mongo-start.log" 2>&1 &
 
       - uses: ./.github/actions/setup-python-deps
 
-      - name: Initiate replica set
+      - name: Initiate replica sets
         run: |
-          timeout 60 bash -c 'until docker exec mongo mongosh --quiet --eval "db.adminCommand({ping: 1})" >/dev/null 2>&1; do sleep 1; done'
-          timeout 60 docker exec mongo mongosh --quiet --eval '
-            rs.initiate({_id: "rs0", members: [{_id: 0, host: "127.0.0.1:27017"}]});
-            while (!db.hello().isWritablePrimary) sleep(500);'
+          pids=()
+          for port in $(seq 27017 $((27017 + MONGO_WORKERS - 1))); do
+            (timeout 90 bash -c "until docker exec mongo-$port mongosh --port $port --quiet \
+                --eval 'db.adminCommand({ping: 1})' >/dev/null 2>&1; do sleep 0.5; done" &&
+             timeout 60 docker exec "mongo-$port" mongosh --port "$port" --quiet --eval "
+               rs.initiate({_id: 'rs0', members: [{_id: 0, host: '127.0.0.1:$port'}]});
+               while (!db.hello().isWritablePrimary) sleep(200);") &
+            pids+=($!)
+          done
+          for pid in "${pids[@]}"; do wait "$pid"; done
 
       - name: Run integration tests
-        run: python -m unittest discover -s tests/integration
+        run: >-
+          python -m pytest tests/integration --shard ${{ matrix.shard }}/2 -n "$MONGO_WORKERS" --dist worksteal
+          -q -p no:cacheprovider --durations=10
 
       - name: Show MongoDB logs
         if: failure()
-        run: docker logs --tail 200 mongo
+        run: |
+          cat "$RUNNER_TEMP/mongo-start.log"
+          for port in $(seq 27017 $((27017 + MONGO_WORKERS - 1))); do
+            echo "::group::mongo-$port"; docker logs --tail 200 "mongo-$port"; echo "::endgroup::"
+          done

@@ -1,16 +1,20 @@
 """Visual review screens for the Final: bracket and prediction pages."""
 import asyncio
 from io import BytesIO
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
 
 from elo_bot.core.finals import NODE_IDS
 from elo_bot.db import EloFinal
 from elo_bot.db.final_models import FinalPrediction
+from elo_bot.db.match_models import FinalScoutReminder
 from elo_bot.discord.mentions import mention_user
 from elo_bot.features.finals.bracket import automatic_pairs, build_bracket
 from elo_bot.features.finals.bracket_ui import bracket_controls, bracket_embed
 from elo_bot.features.finals.prediction_ui import prediction_view
+from elo_bot.features.finals import scouting
 from elo_bot.features.finals.rendering import render_bracket
 from tests._visual import screen
 
@@ -77,8 +81,31 @@ def prediction_review() -> dict:
                   ephemeral=True, files=[_upload(image, "prediction.png")])
 
 
+def scout_reminder() -> dict:
+    """The reminder posted in a Final match thread when scouting opens, 30 minutes before the match."""
+    players = IDS[:2]
+    match = SimpleNamespace(
+        id=1, thread=1300000000000000001, is_war=False, final_id="f", final_node_id="QF1",
+        final_contestant_revision=1, final_attempt=1, scheduled_times=[0], times=[0], final_scout_reminders={},
+        participants=[SimpleNamespace(user_id=user) for user in players])
+    bot = MagicMock()
+    bot.mention_command.return_value = "</match base scout:1400000000000000001>"
+    thread = MagicMock(send=AsyncMock(return_value=SimpleNamespace(id=1500000000000000001)))
+    collection = MagicMock(update_one=AsyncMock(return_value=SimpleNamespace(matched_count=1)))
+    # Only the database claim is faked; the message is whatever _deliver_reminder sends.
+    claimed = SimpleNamespace(final_scout_reminders={"n": FinalScoutReminder(claimed_at=1796600000.0)})
+    with (patch.object(scouting.time, "time", return_value=1796600000.0),
+          patch.object(scouting.Match, "get_pymongo_collection", return_value=collection),
+          patch.object(scouting, "_due_reminders", return_value={"n": 0}),
+          patch.object(scouting, "_current_reminder_match", AsyncMock(return_value=claimed))):
+        asyncio.run(scouting._deliver_reminder(thread, bot, match, "n"))
+    return screen("Final scout reminder", "Final match thread, when scouting opens", call=thread.send.await_args,
+                  names={user: PLAYERS[index] for index, user in enumerate(players)})
+
+
 SCREENS = {
     "final_bracket_quarterfinals": bracket_quarterfinals,
     "final_prediction_quarterfinals": prediction_quarterfinals,
     "final_prediction_review": prediction_review,
+    "final_scout_reminder": scout_reminder,
 }

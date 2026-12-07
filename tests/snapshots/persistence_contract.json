@@ -4566,6 +4566,36 @@
       "title": "FinalResultSnapshot",
       "type": "object"
      },
+     "FinalScoutReminder": {
+      "properties": {
+       "attempts": {
+        "default": 1,
+        "title": "Attempts",
+        "type": "integer"
+       },
+       "claimed_at": {
+        "title": "Claimed At",
+        "type": "number"
+       },
+       "message_id": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Message Id"
+       }
+      },
+      "required": [
+       "claimed_at"
+      ],
+      "title": "FinalScoutReminder",
+      "type": "object"
+     },
      "JsonValue": {},
      "MatchDistrictStats": {
       "properties": {
@@ -5376,6 +5406,13 @@
        }
       ],
       "default": null
+     },
+     "final_scout_reminders": {
+      "additionalProperties": {
+       "$ref": "#/$defs/FinalScoutReminder"
+      },
+      "title": "Final Scout Reminders",
+      "type": "object"
      },
      "final_scouting_paused_sides": {
       "items": {

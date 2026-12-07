@@ -78,6 +78,12 @@ class ExpectedLiveStartState:
     old_messages: tuple[int | None, int | None]
 
 
+class FinalScoutReminder(BaseModel):
+    claimed_at: float
+    attempts: int = 1
+    message_id: int | None = None
+
+
 class Match(Document):
     token: str
     format: MatchFormat = "ordinary_three"
@@ -101,6 +107,7 @@ class Match(Document):
     scheduled_times: list[int | None] = Field(default_factory=lambda: [None, None], min_length=2, max_length=2)
     scheduled_host_clans: list[str | None] = Field(default_factory=lambda: [None, None], min_length=2, max_length=2)
     final_scouting_paused_sides: list[int] = Field(default_factory=list)
+    final_scout_reminders: dict[str, FinalScoutReminder] = Field(default_factory=dict)
     final_thread_creation_claimed: bool = False
     final_base_page_revision: int = 0
     result_operation: MatchResultOperation | None = None

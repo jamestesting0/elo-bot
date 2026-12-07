@@ -47,7 +47,7 @@ temp/                    # Disposable command/download scratch space
 | Mongo/Pydantic schema | `elo_bot/db/` | Collection names, indexes, singleton and TTL behavior; read its `AGENTS.md` |
 | UI and copy conventions | [docs/bot-ui.md](docs/bot-ui.md), [docs/copy-style.md](docs/copy-style.md) | Embeds, emojis, pagination, controls and concise messages |
 | Base finder operation | [docs/base-fingerprints.md](docs/base-fingerprints.md) | Search, matching, installation, regeneration and validation |
-| CI contract | `.github/workflows/python-tests.yml` | Python 3.12.10, ruff, import-linter, unit and integration tests |
+| CI contract | `.github/workflows/python-tests.yml` | Python 3.12.10, ruff, import-linter, parallel unit and sharded integration tests |
 
 ## CONVENTIONS
 
@@ -110,6 +110,7 @@ The stored-base reservation lifecycle rules live in
 ```bash
 python -m pip install -r requirements-dev.txt
 python -m unittest discover -v tests
+python -m pytest tests --ignore=tests/integration -n auto   # same unit suite, in parallel
 ruff check .
 lint-imports
 python scripts/commands_index.py --check     # docs/commands.md is current
@@ -129,7 +130,10 @@ https://github.com/tanishq-aggarwal/helper-bot
 
 ## NOTES
 
-- CI runs ruff, import-linter, the unit suite (including the contract snapshots) and the MongoDB integration suite.
+- CI runs ruff, import-linter, the unit suite (including the contract snapshots) and the MongoDB integration suite,
+  all under pytest-xdist. Each xdist worker gets its own MongoDB because failpoints are server-wide; the integration
+  suite is split across two jobs with `--shard` (`tests/integration/conftest.py`). Tests must stay independent of
+  run order and of other tests running at the same time.
 - Tests mock Discord, Mongo/Beanie, and network boundaries; `tests/integration` runs against a disposable replica set.
 - Main-only startup schedules database backups. Beta database synchronization is disabled by `BETA_SYNC_FROM_MAIN = False`.
 - `data/` is ignored but operationally required by JSON-backed features and migration utilities.

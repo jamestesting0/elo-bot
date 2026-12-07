@@ -2,3 +2,5 @@
 ruff==0.17.5
 import-linter==2.16
 coverage==7.17.3
+pytest==9.2.0
+pytest-xdist==3.8.0

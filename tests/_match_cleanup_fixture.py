@@ -178,6 +178,7 @@ class MatchCleanupStateMixin:
         self.ctx.channel.delete = AsyncMock()
         self.ctx.message.components = []
         self.ctx.message.edit, self.ctx.edit_origin = AsyncMock(), AsyncMock()
+        self.ctx.edit, self.ctx.delete = AsyncMock(), AsyncMock()
         self.confirm = MagicMock(custom_id="confirm", channel=self.ctx.channel, defer=AsyncMock(),
                                  edit_origin=AsyncMock(), send=AsyncMock())
         self.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=self.confirm))
@@ -256,6 +257,8 @@ class MatchCleanupStateMixin:
 
     async def invoke_stale_challenge(self, callback_name: str) -> None:
         self.make_pre_thread()
+        # Reject belongs to the recipient and Cancel to the sender.
+        self.ctx.author.id = 222 if callback_name == "challenge_reject" else 111
         self.ctx.custom_id = f"{callback_name}|TOKEN"
         self.bot.wait_for_component.side_effect = self.accept_during_confirmation
         callback = getattr(self.challenge_cog, f"{callback_name}_button")

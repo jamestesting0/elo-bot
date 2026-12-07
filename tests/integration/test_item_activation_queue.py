@@ -11,7 +11,8 @@ from elo_bot.core.token_items import TokenItem
 from elo_bot.db import Match, MatchPlayerStats, Participant, Player, RecordedMatch, Season
 from elo_bot.db.token_models import TokenItemUse, TokenWallet
 from elo_bot.features.finals.persistence import register_final_indexes, transaction
-from elo_bot.features.tokens.challenge_items import accept_challenge, insert_challenge, owned_challenge_code
+from elo_bot.features.matches.challenges import accept_challenge
+from elo_bot.features.tokens.challenge_items import insert_challenge, owned_challenge_code
 from elo_bot.features.tokens.exp import fulfill_exp, recover_exp, redeem_exp
 from elo_bot.features.tokens.item_management import ItemAdjustment, adjust_items, deactivate_item
 from elo_bot.features.tokens.item_view import active_item_panel
@@ -188,7 +189,7 @@ class TestItemActivationQueue(FinalScenarioCase):
         match = self.match("challenge-instant")
         await insert_challenge(match, second)
         self.assertEqual((await owned_challenge_code("1", third.target)).id, third.id)
-        await accept_challenge(match)
+        await accept_challenge(match, datetime.now(UTC))
         self.assertIsNone(await owned_challenge_code("1", second.target))
         self.assertEqual((await owned_challenge_code("1", third.target)).id, third.id)
         self.assertEqual((await TokenWallet.get("1")).inventory[TokenItem.CHALLENGE], 1)
@@ -213,7 +214,7 @@ class TestItemActivationQueue(FinalScenarioCase):
         match = self.match("challenge-queue")
         await insert_challenge(match, second)
         self.assertEqual((await TokenItemUse.get(third.id)).state, "queued")
-        await accept_challenge(match)
+        await accept_challenge(match, datetime.now(UTC))
         third = await TokenItemUse.get(third.id)
         self.assertEqual(third.state, "armed")
         self.assertIsNotNone(third.target)

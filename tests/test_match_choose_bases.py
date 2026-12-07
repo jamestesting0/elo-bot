@@ -73,6 +73,36 @@ class TestMatchCommands(MatchCommandsCase):
         self.assertEqual(choices.call_args.args[0], [layouts[1]])
         self.assertEqual(participant.bases[0].link, "base-1")
 
+    async def test_choose_bases_counts_an_undated_attack_as_seen(self):
+        # Given: the player attacked one base in a record without a time; a busier base is unseen
+        undated = self.make_layout("undated", [["123", 3, 100]])
+        unseen = self.make_layout("unseen", [["456", 3, 100, 500]] * 3)
+
+        # When
+        _, _, choices = await self.run_choose_bases_with_layouts([undated, unseen])
+
+        # Then: the unseen base is preferred despite its higher usage
+        self.assertEqual(choices.call_args.args[0], [unseen])
+
+    async def test_choose_bases_treats_an_undated_attack_as_older_than_a_dated_one(self):
+        undated = self.make_layout("undated", [["123", 3, 100]] + [["456", 3, 100, 500]] * 5)
+        dated = self.make_layout("dated", [["123", 3, 100, 200]])
+
+        _, _, choices = await self.run_choose_bases_with_layouts([dated, undated])
+
+        self.assertEqual(choices.call_args.args[0], [undated])
+
+    async def test_choose_bases_breaks_equal_usage_ties_randomly(self):
+        # Given: four unseen bases with the same usage, so input order used to decide the shortlist
+        layouts = [self.make_layout(f"tied-{index}") for index in range(4)]
+
+        # When: the tie-break draws favour the later bases
+        with patch("elo_bot.features.matches.attack_bases.random.random", side_effect=[0.4, 0.3, 0.2, 0.1]):
+            _, _, choices = await self.run_choose_bases_with_layouts(layouts)
+
+        # Then: the shortlist follows the draws, not the input order
+        self.assertEqual(choices.call_args.args[0], [layouts[3], layouts[2], layouts[1]])
+
     async def test_choose_bases_ranks_all_unseen_bases_by_total_attacks(self):
         # Given: the three least-used unseen bases fall beyond the old ten-base shortlist
         layouts = [self.make_layout(f"base-{count}", [["456", 3, 100, 500]] * count)

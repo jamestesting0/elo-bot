@@ -94,11 +94,11 @@ class TestPresetBaseRemoval(unittest.IsolatedAsyncioTestCase):
         ]
         match = MagicMock(token_districts={}, participants=participants, base_submission=True, thread=None)
 
-        async def save_match() -> None:
+        async def save_match(_updates) -> None:
             self.assertEqual([p.bases for p in participants], [[None] * 3, [None] * 3])
             self.events.append("save match")
 
-        match.save_changes = AsyncMock(side_effect=save_match)
+        match.set = AsyncMock(side_effect=save_match)
         match.get_pymongo_collection.return_value.update_one = AsyncMock(return_value=MagicMock(matched_count=1))
         message = MagicMock(id=456, content="<@111>\n<@222>", edit=AsyncMock(), pin=AsyncMock())
 
@@ -108,7 +108,8 @@ class TestPresetBaseRemoval(unittest.IsolatedAsyncioTestCase):
             return message
 
         thread = MagicMock(id=321, send=AsyncMock(side_effect=send_match))
-        channel = MagicMock(create_private_thread=AsyncMock(return_value=thread))
+        channel = MagicMock(create_private_thread=AsyncMock(return_value=thread),
+                            fetch_active_threads=AsyncMock(return_value=MagicMock(threads=[])))
         self.bot.fetch_channel = AsyncMock(return_value=channel)
         self.bot.fetch_user = AsyncMock(side_effect=[MagicMock(mention=f"<@{p.user_id}>") for p in participants])
         fresh_player = Player.model_validate(deepcopy(self.persisted))

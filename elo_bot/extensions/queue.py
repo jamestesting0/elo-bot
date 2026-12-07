@@ -8,7 +8,23 @@ from elo_bot.config.emojis import SUCCESS_EMOJI
 from elo_bot.discord.mentions import mention_user
 from elo_bot.discord.members import member_guild
 from elo_bot.db import Queue, ServerState
-from elo_bot.features.queue.policy import QUEUE_OPERATION_LOCK
+from elo_bot.features.queue.policy import QUEUE_MATCH_RANGES, QUEUE_OPERATION_LOCK, QUEUE_TIER_NAMES, QUEUE_TIERS
+
+FIELD_VALUE_LIMIT = 1024
+
+
+def fit_field_lines(lines: list[str]) -> str:
+    """Join lines into one embed field value, ending with an exact count of the lines that did not fit."""
+    value = "\n".join(lines)
+    if len(value) <= FIELD_VALUE_LIMIT:
+        return value
+    shown: list[str] = []
+    for line in lines:
+        remainder = f"*…and {len(lines) - len(shown) - 1} more*"
+        if len("\n".join([*shown, line, remainder])) > FIELD_VALUE_LIMIT:
+            break
+        shown.append(line)
+    return "\n".join([*shown, f"*…and {len(lines) - len(shown)} more*"])
 
 
 class QueueCommands(ipy.Extension):
@@ -33,16 +49,21 @@ class QueueCommands(ipy.Extension):
             color=embed_color()
         )
 
-        for i in range(0, 4):
-            description = ""
-            queue = await Queue.find_one(Queue.tier == i, fetch_links=True, nesting_depth=1)
+        for tier in QUEUE_TIERS:
+            lines = []
+            queue = await Queue.find_one(Queue.tier == tier, fetch_links=True, nesting_depth=1)
             if queue and queue.players:
                 guild = await member_guild(ctx)
                 members = await asyncio.gather(*(guild.fetch_member(player.user_id) for player in queue.players))
                 for player, user in zip(queue.players, members):
-                    description += f"{mention_user(user, player.user_id)} `{player.elo}`\n"
+                    line = f"{mention_user(user, player.user_id)} `{player.elo}`"
+                    entered_at = queue.entered_at.get(str(player.user_id))
+                    if entered_at is not None:
+                        line += f" · <t:{int(entered_at)}:R>"
+                    lines.append(line)
 
-            embed.add_field(name=f"Tier {i}", value=description if description else "This queue is empty...")
+            embed.add_field(name=f"**Tier {tier} · {QUEUE_TIER_NAMES[tier]} · ±{QUEUE_MATCH_RANGES[tier]} Elo**",
+                            value=fit_field_lines(lines) if lines else "This queue is empty...")
 
         await ctx.send(embed=embed, ephemeral=hidden)
 

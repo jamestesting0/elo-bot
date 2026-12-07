@@ -53,6 +53,9 @@ class Participant(BaseModel):
     confirmation_method: Literal["ready", "manual", "automatic"] | None = None
     queue_attempt_id: str | None = None
     queue_districts_locked: bool = False
+    # Elo when the match was made (a challenge: when accepted); the result is scored from it. Matches made before
+    # it was stored have None.
+    matched_elo: int | None = None
     submit_bases: Optional[bool] = False
     opponent_bases_stored: Optional[bool] = False
     base_store: Optional[BaseStore] = None

@@ -143,7 +143,7 @@ class TestEmbedCommands(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(image.getpixel((475, 772)), artwork.convert("RGB").getpixel((475, 772)))
         description = posted["embed"].description
         expected = [int(moment.timestamp()) for moment in (
-            schedule.final_selection, schedule.queue_closes, schedule.season_ends)]
+            schedule.final_selection, schedule.season_ends)]
         self.assertEqual([int(stamp) for stamp in re.findall(r"<t:(\d+):D>", description)], expected)
         self.assertEqual([int(stamp) for stamp in re.findall(r"<t:(\d+):R>", description)], expected)
         components = posted["components"]

@@ -8,18 +8,18 @@ import interactions as ipy
 from elo_bot.config.ids import BOT_ID, ELO_BLACKLIST_ROLE, MAIN_GUILD
 from elo_bot.db import Player, Queue, ServerState
 from elo_bot.features.matches.lifecycle import get_district_options, initiate_match
-from elo_bot.features.matches.occupancy import is_player_occupied
+from elo_bot.features.matches.occupancy import is_player_occupied, unfinished_opponents
 from elo_bot.features.matches.queued_districts import start_district_selection
 from elo_bot.features.tokens.queue_items import is_boosted_attempt, reserve_queue_items
 from elo_bot.features.queue.policy import (
-    QUEUE_MATCH_RANGES,
     QUEUE_OPERATION_LOCK,
-    QUEUE_TIER_ADVANCEMENT,
     QUEUE_TIER_AGED,
     QUEUE_TIER_MIXED,
     QUEUE_TIER_NORMAL,
     QUEUE_TIER_PRIORITY,
     QUEUE_TIERS,
+    allows_rematch,
+    pair_limit,
 )
 from elo_bot.features.queue.state import (
     QueueOutcome,
@@ -29,25 +29,25 @@ from elo_bot.features.queue.state import (
     get_last_opponent,
     get_match_queue,
     is_autoqueue_active,
-    move_queue_tier,
     normalize_queue_timestamps,
-    promote_tier1_aged_players,
+    promote_due_players,
     reconcile_queue_memberships,
     remove_player_from_queue,
 )
 
 
 async def find_opponent(player: Player, last_opponent: Optional[str], candidates: list[Player],
-                        max_elo_diff: int, tier: int, queue: Queue | None = None, *,
-                        token_attempt: str | None = None) -> Optional[Player]:
+                        max_elo_diff: int, allow_rematch: bool, queue: Queue | None = None, *,
+                        token_attempt: str | None = None, excluded: frozenset[str] = frozenset()) -> Optional[Player]:
     attempts = queue.token_attempts if queue is not None else {}
     player_boosted = is_boosted_attempt(token_attempt or attempts.get(player.user_id))
     for candidate in candidates:
-        if player.user_id == candidate.user_id or abs(player.elo - candidate.elo) > max_elo_diff:
+        if (player.user_id == candidate.user_id or candidate.user_id in excluded
+                or abs(player.elo - candidate.elo) > max_elo_diff):
             continue
 
         candidate_last_opponent_id = await get_last_opponent(candidate)
-        can_rematch = (tier == QUEUE_TIER_MIXED and not player_boosted
+        can_rematch = (allow_rematch and not player_boosted
                        and not is_boosted_attempt(attempts.get(candidate.user_id)))
         if not can_rematch and (candidate_last_opponent_id == player.user_id or last_opponent == candidate.user_id):
             continue
@@ -62,22 +62,24 @@ async def find_opponent(player: Player, last_opponent: Optional[str], candidates
     return None
 
 
-async def find_queue_opponent(player: Player, last_opponent: Optional[str], queue: Queue,
-                              max_elo_diff: int, *, token_attempt: str | None = None) -> Optional[Player]:
-    candidates = sorted(getattr(queue, "players", []) or [], key=lambda x: abs(x.elo - player.elo))
-    return await find_opponent(player, last_opponent, candidates, max_elo_diff,
-                               getattr(queue, "tier", QUEUE_TIER_NORMAL), queue, token_attempt=token_attempt)
+async def find_queue_opponent(player: Player, own_tier: int, last_opponent: Optional[str], queue: Queue, *,
+                              token_attempt: str | None = None,
+                              excluded: frozenset[str] = frozenset()) -> Optional[Player]:
+    candidates = sorted(queue.players, key=lambda x: abs(x.elo - player.elo))
+    return await find_opponent(player, last_opponent, candidates, pair_limit(own_tier, queue.tier),
+                               allows_rematch(own_tier, queue.tier), queue, token_attempt=token_attempt,
+                               excluded=excluded)
 
 
-async def match_with_best_queue(bot: ipy.Client, player: Player, last_opponent: Optional[str],
-                                queue_ranges: list[tuple[Queue, int]], *, token_attempt: str | None = None) -> bool:
+async def match_with_best_queue(bot: ipy.Client, player: Player, own_tier: int, last_opponent: Optional[str],
+                                queues: list[Queue], *, token_attempt: str | None = None,
+                                home_queue: Queue | None = None, excluded: frozenset[str] = frozenset()) -> bool:
+    """Pair `player` with the closest eligible opponent in `queues`; equal gaps keep the earlier queue."""
     matches: list[tuple[int, Queue, Player]] = []
 
-    for queue, max_elo_diff in queue_ranges:
-        if token_attempt:
-            opponent = await find_queue_opponent(player, last_opponent, queue, max_elo_diff, token_attempt=token_attempt)
-        else:
-            opponent = await find_queue_opponent(player, last_opponent, queue, max_elo_diff)
+    for queue in queues:
+        opponent = await find_queue_opponent(player, own_tier, last_opponent, queue, token_attempt=token_attempt,
+                                             excluded=excluded)
         if opponent:
             matches.append((abs(opponent.elo - player.elo), queue, opponent))
 
@@ -86,18 +88,25 @@ async def match_with_best_queue(bot: ipy.Client, player: Player, last_opponent: 
 
     _, queue, opponent = min(matches, key=lambda match: match[0])
 
-    async def remove_matched_opponent() -> None:
+    async def remove_matched_players() -> None:
+        changed = [queue]
+        if home_queue is not None:
+            remove_player_from_queue(home_queue, player)
+            if home_queue is not queue:
+                changed.append(home_queue)
         remove_player_from_queue(queue, opponent)
-        await queue.save_changes()
+        for changed_queue in changed:
+            await changed_queue.save_changes()
 
-    selection = queue.district_selections.get(str(opponent.user_id))
+    own_selection = home_queue.district_selections.get(str(player.user_id)) if home_queue is not None else None
+    selections = (own_selection, queue.district_selections.get(str(opponent.user_id)))
     attempts = (token_attempt, queue.token_attempts.get(opponent.user_id))
     token_kwargs = {"token_attempts": attempts} if any(attempts) else {}
-    if selection is None:
-        await initiate_match(bot, player, opponent, on_inserted=remove_matched_opponent, **token_kwargs)
+    if any(selection is not None for selection in selections):
+        await initiate_match(bot, player, opponent, on_inserted=remove_matched_players,
+                             queue_selections=selections, **token_kwargs)
     else:
-        await initiate_match(bot, player, opponent, on_inserted=remove_matched_opponent,
-                             queue_selections=(None, selection), **token_kwargs)
+        await initiate_match(bot, player, opponent, on_inserted=remove_matched_players, **token_kwargs)
     return True
 
 
@@ -106,55 +115,32 @@ async def run_queue_matching_trigger(bot: ipy.Client):
     queues = {tier: await get_match_queue(tier) for tier in QUEUE_TIERS}
     await reconcile_queue_memberships(list(queues.values()))
 
-    await promote_tier1_aged_players(queues[QUEUE_TIER_AGED], queues[QUEUE_TIER_MIXED], now)
-
-    for tier in QUEUE_TIERS:
-        await match_players(bot, tier, QUEUE_MATCH_RANGES[tier], queue=queues[tier])
-
-    for source_tier, target_tier in QUEUE_TIER_ADVANCEMENT:
-        await move_queue_tier(source_tier, target_tier, now)
+    await promote_due_players(queues, now)
+    await match_players(bot, queues)
 
 
-async def match_players(bot: ipy.Client, tier: int, max_elo_diff: int, *, queue: Queue | None = None):
-    if queue is None:
-        queue = await get_match_queue(tier)
-    normalize_queue_timestamps(queue)
+async def match_players(bot: ipy.Client, queues: dict[int, Queue]) -> None:
+    """Older tiers choose first; each waiting player takes the closest eligible opponent from any tier."""
+    for queue in queues.values():
+        normalize_queue_timestamps(queue)
+    ordered = [queues[tier] for tier in QUEUE_TIERS]
 
-    # Preserve queue order for the player seeking a match; try each waiting player at most once.
-    for player1 in list(queue.players):
-        available_players = list(queue.players)
-        if len(available_players) < 2:
-            break
-        if player1 not in available_players:
-            continue
-        if await is_player_occupied(str(player1.user_id)):
-            remove_player_from_queue(queue, player1)
-            await queue.save_changes()
-            continue
-        last_opponent_id = await get_last_opponent(player1)
+    for home_queue in ordered:
+        for player in list(home_queue.players):
+            if player not in home_queue.players:
+                continue
+            if await is_player_occupied(str(player.user_id)):
+                remove_player_from_queue(home_queue, player)
+                await home_queue.save_changes()
+                continue
+            last_opponent_id = await get_last_opponent(player)
+            await match_with_best_queue(bot, player, home_queue.tier, last_opponent_id, ordered,
+                                        token_attempt=home_queue.token_attempts.get(player.user_id),
+                                        home_queue=home_queue,
+                                        excluded=frozenset(await unfinished_opponents(player.user_id)))
 
-        candidates = sorted(available_players, key=lambda x: x.elo)
-        player2 = await find_opponent(player1, last_opponent_id, candidates, max_elo_diff, tier, queue)
-
-        if not player2:
-            continue
-
-        async def remove_matched_pair() -> None:
-            remove_player_from_queue(queue, player1)
-            remove_player_from_queue(queue, player2)
-            await queue.save_changes()
-
-        selections = (queue.district_selections.get(str(player1.user_id)),
-                      queue.district_selections.get(str(player2.user_id)))
-        attempts = (queue.token_attempts.get(player1.user_id), queue.token_attempts.get(player2.user_id))
-        token_kwargs = {"token_attempts": attempts} if any(attempts) else {}
-        if any(selection is not None for selection in selections):
-            await initiate_match(bot, player1, player2, on_inserted=remove_matched_pair,
-                                 queue_selections=selections, **token_kwargs)
-        else:
-            await initiate_match(bot, player1, player2, on_inserted=remove_matched_pair, **token_kwargs)
-
-    await queue.save_changes()
+    for queue in ordered:
+        await queue.save_changes()
 
 
 async def queue_player(
@@ -183,15 +169,12 @@ async def queue_player(
         queues = {tier: await get_match_queue(tier) for tier in QUEUE_TIERS}
         await reconcile_queue_memberships(list(queues.values()))
         now = datetime.now().timestamp()
-        for queue in queues.values():
-            if normalize_queue_timestamps(queue, now):
-                await queue.save_changes()
-
-        await promote_tier1_aged_players(queues[QUEUE_TIER_AGED], queues[QUEUE_TIER_MIXED], now)
+        await promote_due_players(queues, now)
 
         for queue in queues.values():
             if player.user_id in [queued_player.user_id for queued_player in queue.players]:
-                return QueueOutcome(QueueOutcomeStatus.ALREADY_QUEUED)
+                return QueueOutcome(QueueOutcomeStatus.ALREADY_QUEUED,
+                                    selection=queue.district_selections.get(player.user_id))
 
         player_occupied = await is_player_occupied(str(author.id))
         if player_occupied:
@@ -200,16 +183,19 @@ async def queue_player(
         last_opponent_id = await get_last_opponent(player)
         token_attempt, boost = await reserve_queue_items(player)
         token_kwargs = {"token_attempt": token_attempt} if token_attempt else {}
+        # A ranked match and a challenge can run together, but never twice against the same opponent.
+        token_kwargs["excluded"] = frozenset(await unfinished_opponents(player.user_id))
 
         tier0_queue = queues[QUEUE_TIER_AGED]
         tier1_queue = queues[QUEUE_TIER_MIXED]
         tier2_queue = queues[QUEUE_TIER_PRIORITY]
         tier3_queue = queues[QUEUE_TIER_NORMAL]
 
-        if await match_with_best_queue(bot, player, last_opponent_id, [(tier0_queue, 250)], **token_kwargs):
+        # The Aged and Mixed ranges cover every joiner's own range, so the joiner's tier is not needed yet.
+        if await match_with_best_queue(bot, player, QUEUE_TIER_NORMAL, last_opponent_id, [tier0_queue], **token_kwargs):
             return QueueOutcome(QueueOutcomeStatus.MATCHED)
 
-        if await match_with_best_queue(bot, player, last_opponent_id, [(tier1_queue, 200)], **token_kwargs):
+        if await match_with_best_queue(bot, player, QUEUE_TIER_NORMAL, last_opponent_id, [tier1_queue], **token_kwargs):
             return QueueOutcome(QueueOutcomeStatus.MATCHED)
 
         stored_priority = bool(player.priority)
@@ -226,8 +212,9 @@ async def queue_player(
             if await match_with_best_queue(
                 bot,
                 player,
+                effective_tier,
                 last_opponent_id,
-                [(tier2_queue, 150), (tier3_queue, 150)],
+                [tier2_queue, tier3_queue],
                 **token_kwargs,
             ):
                 if stored_priority:
@@ -235,7 +222,8 @@ async def queue_player(
                     await player.save_changes()
 
                 return QueueOutcome(QueueOutcomeStatus.MATCHED)
-        elif await match_with_best_queue(bot, player, last_opponent_id, [(tier2_queue, 150)], **token_kwargs):
+        elif await match_with_best_queue(bot, player, QUEUE_TIER_NORMAL, last_opponent_id, [tier2_queue],
+                                         **token_kwargs):
             return QueueOutcome(QueueOutcomeStatus.MATCHED)
 
         if int(bot.user.id) != BOT_ID:
@@ -252,7 +240,7 @@ async def queue_player(
             return QueueOutcome(QueueOutcomeStatus.BETA_QUEUED, selection=selection)
 
         if not use_priority_queue and await match_with_best_queue(
-                bot, player, last_opponent_id, [(tier3_queue, 200)], **token_kwargs):
+                bot, player, QUEUE_TIER_NORMAL, last_opponent_id, [tier3_queue], **token_kwargs):
             return QueueOutcome(QueueOutcomeStatus.MATCHED)
 
         target_queue = queues[effective_tier]
@@ -271,17 +259,6 @@ async def queue_player(
             if stored_priority:
                 player.priority = False
                 await player.save_changes()
-
-        if not use_priority_queue and len(tier3_queue.players) >= 4:
-            await run_queue_matching_trigger(bot)
-            refreshed_queues = [await get_match_queue(tier) for tier in QUEUE_TIERS]
-            player_still_in_queue = any(
-                queued_player.user_id == str(author.id)
-                for queue in refreshed_queues
-                for queued_player in queue.players
-            )
-            if not player_still_in_queue:
-                return QueueOutcome(QueueOutcomeStatus.MATCHED)
 
         return QueueOutcome(QueueOutcomeStatus.QUEUED, selection=selection)
 

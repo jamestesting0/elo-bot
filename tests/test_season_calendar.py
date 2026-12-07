@@ -13,8 +13,7 @@ class TestSeasonCalendar(unittest.TestCase):
         calendar = season_calendar(datetime(2026, 11, 19, tzinfo=UTC), OCTOBER_RESET, None)
         self.assertEqual(calendar.season_ends, DECEMBER)
         self.assertEqual(calendar.season_ends.weekday(), 0)
-        self.assertEqual((calendar.queue_closes.weekday(), calendar.final_selection.weekday()), (4, 0))
-        self.assertEqual((DECEMBER - calendar.queue_closes).days, 3)
+        self.assertEqual(calendar.final_selection.weekday(), 0)
         self.assertEqual((DECEMBER - calendar.final_selection).days, 14)
 
     def test_a_reset_a_day_early_or_late_opens_the_same_season(self):

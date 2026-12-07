@@ -221,6 +221,21 @@ same message, validates the range and rechecks ownership. Keep the selected seas
 Test the first, middle and last pages, an empty result set, an old arrow after records are removed, an invalid
 modal jump after the results shrink, and another user's click.
 
+## Visual scenarios
+
+Pull requests that change a screen show it rendered before and after, offline, in Discord's dark theme. The
+screens are the catalog in `tests/_visual_<feature>.py`: each module's `SCREENS` maps a key to a function that
+builds one screen with `tests._visual.screen(...)`.
+
+- Build the payload with the real builders (`stats_embed`, `prediction_view`, ...) or drive the handler with the
+  mocks its tests use and pass `call=ctx.send.await_args`. Never hand-write the JSON the bot would send.
+- Use fixture data only: synthetic names, IDs and images, since the renders are published on GitHub. Uploaded
+  files go in `files=` (or the captured `file=` argument); images from `ASSETS_URL` are read from this tree.
+- A screen must build the same payload every time (fixed clock, no randomness): `test_visual_catalog.py`
+  checks it, because a nondeterministic screen would show as changed on every pull request.
+- Keys are lowercase with underscores and unique across modules. Add a screen when a change alters something
+  users see that no screen covers yet.
+
 ## Visibility and delivery
 
 - Errors, confirmations, previews and personal tool output are ephemeral; slow commands start with
@@ -374,11 +389,12 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   **QF1 · Match Ended** with the final scoreboard and no score text. When no final board is shown there (a
   forfeit, or a failed render that falls back to a text result post), ending the match removes the live board.
   The public Final match announcement leaves out tips and Elo facts.
-  Only Seasons shows dates computed on click (Elo Final selection, queue close, season end, each as
+  Only Seasons shows dates computed on click (Elo Final selection and season end, each as
   `<t:…:D> · <t:…:R>`). The Elo Final page mentions the Final channel. The ongoing season ends on the first Monday of Feb,
-  Apr, Jun, Aug, Oct or Dec at 07:00 UTC after its `/season reset`; selection is two weeks earlier and the queue
-  closes 3 days earlier. If the ongoing season has no Final (a cancelled one does not count) two weeks after
-  its selection date, the season is extended and all dates move to the next boundary.
+  Apr, Jun, Aug, Oct or Dec at 07:00 UTC after its `/season reset`; selection is two weeks earlier. The queue stays
+  open through the season end; unfinished matches carry over, scored with the Elo both players had when matched.
+  If the ongoing season has no Final (a cancelled one does not count) two weeks after its selection date, the
+  season is extended and all dates move to the next boundary.
 - On the Clan Availability dashboard, Elo Managers select a clan to lock or free it: an available clan becomes
   **Locked**: no match can claim it and no bases are stored there. A locked or occupied clan becomes available;
   a clan held by a Helper replay is freed when the replay ends. A played Elo Final match does not free its host

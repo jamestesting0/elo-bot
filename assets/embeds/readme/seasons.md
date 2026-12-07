@@ -1,7 +1,7 @@
 **Season Cycle**
 - Seasons last about two months.
-- `/match queue` closes when the season's last raid weekend begins.
-- The season ends the following Monday, when the raid weekend finishes. Unfinished matches are deleted then.
+- The season ends on a Monday, when its last raid weekend finishes. `/match queue` stays open through the season end.
+- Matches still unfinished at the season end carry over. They are scored with the Elo both players had when matched.
 
 *If the Elo Final has not started 2 weeks after selection, the season extends to the next season end. All dates move with it.*
 

@@ -23,16 +23,17 @@ class TestQueueCore(unittest.IsolatedAsyncioTestCase):
         mixed = self.make_queue(QUEUE_TIER_MIXED, [opponent])
         with (patch.object(matching, "get_last_opponent", new=AsyncMock(return_value="111")),
               patch.object(matching, "is_player_occupied", new=AsyncMock(return_value=None))):
-            self.assertIs(await matching.find_queue_opponent(from_player, "222", mixed, 200), opponent)
+            self.assertIs(await matching.find_queue_opponent(from_player, QUEUE_TIER_NORMAL, "222", mixed), opponent)
             self.assertIsNone(await matching.find_queue_opponent(
-                from_player, "222", mixed, 200, token_attempt="queue:boost:paid-entry"))
+                from_player, QUEUE_TIER_NORMAL, "222", mixed, token_attempt="queue:boost:paid-entry"))
             mixed.token_attempts["222"] = "queue:boost:paid-candidate"
-            self.assertIsNone(await matching.find_queue_opponent(from_player, "222", mixed, 200))
+            self.assertIsNone(await matching.find_queue_opponent(from_player, QUEUE_TIER_NORMAL, "222", mixed))
 
     async def asyncSetUp(self):
         self.bot = MagicMock()
         self.bot.user.id = BOT_ID
         self.bot.fetch_guild = AsyncMock()
+        self.enterContext(patch.object(matching, "unfinished_opponents", new=AsyncMock(return_value=set())))
         self.command_owner = MatchCommands(self.bot)
         self.queues = {}
         self.enterContext(patch('elo_bot.extensions.match.queue.find_attempt_match', new=AsyncMock(return_value=None)))
@@ -234,31 +235,6 @@ class TestQueueCore(unittest.IsolatedAsyncioTestCase):
             ephemeral=True,
         )
 
-    async def test_four_player_trigger_returns_matched_after_refetch(self):
-        player = self.make_player("123", 1000)
-        member = self.make_member()
-        waiting_players = [self.make_player(str(user_id), 1500) for user_id in (456, 789, 987)]
-        queues = self.queue_fixture(
-            player,
-            tier3_players=waiting_players,
-            tier3_entered_at={waiting.user_id: datetime.now().timestamp() for waiting in waiting_players},
-        )
-
-        async def remove_queued_player(_bot):
-            queues[QUEUE_TIER_NORMAL].players.remove(player)
-            queues[QUEUE_TIER_NORMAL].entered_at.pop(player.user_id)
-
-        with patch_sites(('elo_bot.features.hosting.war.war_start.Player', 'elo_bot.extensions.match.queue.Player', 'elo_bot.extensions.match.lifecycle.Player', 'elo_bot.extensions.match.results.Player', 'elo_bot.extensions.match.hosting.Player', 'elo_bot.features.queue.state.Player', 'elo_bot.features.queue.matching.Player', 'elo_bot.features.matches.lifecycle.Player', 'elo_bot.features.matches.attack_bases.Player', 'elo_bot.features.results.recording.Player')) as player_model, \
-                patch.object(ServerState, "current", new=AsyncMock(return_value=MagicMock(queue_disabled=False))), \
-                patch_sites(('elo_bot.features.queue.state.get_match_queue', 'elo_bot.features.queue.matching.get_match_queue'), side_effect=lambda tier: queues[tier]), \
-                patch('elo_bot.features.queue.matching.is_player_occupied', new=AsyncMock(return_value=None)), \
-                patch_sites(('elo_bot.extensions.match.queue.run_queue_matching_trigger', 'elo_bot.features.queue.matching.run_queue_matching_trigger'), new=AsyncMock(side_effect=remove_queued_player)) as trigger:
-            player_model.find_one = AsyncMock(return_value=player)
-            outcome = await match_queue_module.queue_player(self.bot, member, priority=False)
-
-        self.assertEqual(outcome.status, match_queue_module.QueueOutcomeStatus.MATCHED)
-        trigger.assert_awaited_once()
-
     async def test_queue_operation_lock_serializes_two_local_callers(self):
         # Given
         player = self.make_player("123", 1000)
@@ -292,6 +268,29 @@ class TestQueueCore(unittest.IsolatedAsyncioTestCase):
             match_queue_module.QueueOutcomeStatus.ALREADY_QUEUED,
         })
         self.assertEqual([queued.user_id for queued in queues[QUEUE_TIER_NORMAL].players], [player.user_id])
+
+    async def test_overlapping_matching_ticks_run_matching_once(self):
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def slow_matching(_bot):
+            started.set()
+            await release.wait()
+
+        callback = self.unbound_callback(MatchCommands.create_matches.callback)
+        with patch_sites(('elo_bot.extensions.match.queue.QUEUE_OPERATION_LOCK', 'elo_bot.extensions.match.lifecycle.QUEUE_OPERATION_LOCK', 'elo_bot.features.queue.policy.QUEUE_OPERATION_LOCK', 'elo_bot.features.queue.matching.QUEUE_OPERATION_LOCK', 'elo_bot.features.matches.lifecycle.QUEUE_OPERATION_LOCK'), asyncio.Lock()), \
+                patch_sites(('elo_bot.extensions.match.queue.run_queue_matching_trigger', 'elo_bot.features.queue.matching.run_queue_matching_trigger'), new=AsyncMock(side_effect=slow_matching)) as trigger, \
+                patch.object(ServerState, "current", new=AsyncMock(return_value=MagicMock(queue_disabled=False))), \
+                patch.object(ServerState, "update_fields", new=AsyncMock()):
+            first = asyncio.create_task(callback(self.command_owner))
+            try:
+                await asyncio.wait_for(started.wait(), timeout=5)
+                # A tick that finds the previous one still running returns instead of queueing behind it.
+                await asyncio.wait_for(callback(self.command_owner), timeout=1)
+            finally:
+                release.set()
+                await first
+
+        trigger.assert_awaited_once()
 
     async def test_scheduled_matching_uses_queue_operation_lock(self):
         lock = asyncio.Lock()

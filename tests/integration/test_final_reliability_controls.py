@@ -140,5 +140,7 @@ class TestFinalReliabilityControls(FinalScenarioCase):
         self.assertEqual([player.user_id for player in pending.participants], [first.user_id, second.user_id])
         opponent.send.assert_awaited_once()
         self.assertTrue(ctx.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
-        self.assertIsNotNone(await is_player_occupied(first.user_id))
+        # The new challenge blocks another challenge but not the ranked queue.
+        self.assertIsNotNone(await is_player_occupied(first.user_id, challenge=True))
+        self.assertIsNone(await is_player_occupied(first.user_id))
         self.assertEqual((await Match.get(source.id)).model_dump(), source.model_dump())

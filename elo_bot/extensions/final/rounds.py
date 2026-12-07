@@ -48,7 +48,8 @@ class Rounds:
                     thread = await lifecycle_module.confirm_match(self.bot, source.token)
                     await bind_thread(edition, source, thread)
             except (FinalError, ipy.errors.HTTPException, PyMongoError, ThreadMessageBindingError,
-                    lifecycle_module.MatchChannelUnavailable, TimeoutError, OSError) as error:
+                    lifecycle_module.MatchChannelUnavailable, lifecycle_module.MatchPlayerUnavailable,
+                    TimeoutError, OSError) as error:
                 errors.append(str(error))
         if thread:
             try:

@@ -35,7 +35,7 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
             base_submission=False,
             thread=None,
         )
-        match.save_changes = AsyncMock()
+        match.save_changes = match.set = AsyncMock()
         match.get_pymongo_collection.return_value.update_one = AsyncMock(return_value=MagicMock(matched_count=1))
 
         first_player = MagicMock(mention="<@111>")
@@ -50,6 +50,7 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
         thread.send = AsyncMock(return_value=initial_message)
         match_channel = MagicMock()
         match_channel.create_private_thread = AsyncMock(return_value=thread)
+        match_channel.fetch_active_threads = AsyncMock(return_value=MagicMock(threads=[]))
         self.bot.fetch_channel = AsyncMock(return_value=match_channel)
         self.bot.fetch_user = AsyncMock(side_effect=[first_player, second_player])
         command_client = ipy.Client()
@@ -88,7 +89,7 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
             base_submission=True,
             thread=None,
         )
-        match.save_changes = AsyncMock()
+        match.save_changes = match.set = AsyncMock()
         match.get_pymongo_collection.return_value.update_one = AsyncMock(return_value=MagicMock(matched_count=1))
 
         valid_preset = MagicMock(
@@ -120,6 +121,7 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
         thread.send = AsyncMock(return_value=initial_message)
         match_channel = MagicMock()
         match_channel.create_private_thread = AsyncMock(return_value=thread)
+        match_channel.fetch_active_threads = AsyncMock(return_value=MagicMock(threads=[]))
         self.bot.fetch_channel = AsyncMock(return_value=match_channel)
         self.bot.fetch_user = AsyncMock(side_effect=discord_players)
         command_client = ipy.Client()

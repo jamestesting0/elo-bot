@@ -47,6 +47,10 @@ def match_title(status: str, code: str | None) -> str:
     return f"**{code} · {status.removeprefix('**')}" if code else status
 
 
+SUBMIT_BASES_HINT = ("If you wish to submit your own bases instead of using helpers' bases, "
+                     "please click on the \"Submit Bases\" button!")
+
+
 def match_message_embeds(embeds: Sequence[ipy.Embed]) -> list[ipy.Embed | dict[str, JsonValue]]:
     """Clear legacy publication placeholders when editing committed match messages."""
     result: list[ipy.Embed | dict[str, JsonValue]] = []

@@ -38,6 +38,7 @@ from elo_bot.extensions.match.groups import base
 from elo_bot.features.base_store.preparation import BASE_STORE_RESERVATION_LOCK
 from elo_bot.features.base_store.storage import BaseStoreReleaseConflict, BaseStoreReleaseDenied
 from elo_bot.core.finals import is_final_match
+from elo_bot.features.matches.challenges import CHALLENGE_ACCEPT_LOCK
 from elo_bot.features.matches.cleanup import (
     delete_unreserved_match,
     has_pending_match_operation,
@@ -45,7 +46,6 @@ from elo_bot.features.matches.cleanup import (
 )
 from elo_bot.features.matches.controls import check_current_match
 from elo_bot.features.matches.lifecycle import (
-    MatchChannelUnavailable,
     build_district_confirmation_modal,
     cancel_match,
     confirm_match,
@@ -53,15 +53,13 @@ from elo_bot.features.matches.lifecycle import (
 )
 from elo_bot.features.matches.message_lock import match_message_lock
 from elo_bot.features.matches.messages import (
+    SUBMIT_BASES_HINT,
     match_message_embeds,
 )
 from elo_bot.features.matches.recovery import repair_match_messages
 from elo_bot.features.matches.resources import append_helper_task
 from elo_bot.features.matches.thread_cleanup import (
     finish_deleted_thread, prepare_deleted_thread_locked, reconcile_deleted_thread, resume_deleted_thread_effects,
-)
-from elo_bot.features.matches.thread_messages import (
-    ThreadMessageBindingError,
 )
 from elo_bot.features.matches.timing import awaiting_scheduled_start
 from elo_bot.features.queue.policy import QUEUE_OPERATION_LOCK
@@ -80,6 +78,15 @@ class MatchLifecycleCommands:
         if match is not None and any(p.queue_attempt_id for p in match.participants):
             async with QUEUE_OPERATION_LOCK:
                 match = await Match.find_one(Match.token == token)
+                await self._select_match_district(ctx, match, index)
+        elif match is not None and match.is_challenge:
+            # Acceptance reads the districts under this lock, so a choice cannot land after it commits.
+            async with CHALLENGE_ACCEPT_LOCK:
+                match = await Match.find_one(Match.token == token)
+                if match is not None and all(participant.confirmed for participant in match.participants):
+                    await ctx.send(f"{ERROR_EMOJI} The challenge is already accepted, so its districts are fixed.",
+                                   ephemeral=True)
+                    return
                 await self._select_match_district(ctx, match, index)
         else:
             await self._select_match_district(ctx, match, index)
@@ -242,10 +249,7 @@ class MatchLifecycleCommands:
             )
 
             ctx.message.embeds[0].title = "**Match Confirmed**"
-            ctx.message.embeds[0].description = (
-                "If you wish to submit your own bases instead of using helpers' bases, "
-                "please click on the \"Submit Bases\" button!"
-            )
+            ctx.message.embeds[0].description = SUBMIT_BASES_HINT
             guild = await member_guild(ctx)
             member = await guild.fetch_member(opponent.user_id)
             ctx.message.embeds[0].add_field(name="**Opponent**", value=mention_user(member, opponent.user_id))
@@ -262,7 +266,7 @@ class MatchLifecycleCommands:
         # both confirmed → create thread
         try:
             thread_id = await confirm_match(self.bot, token)
-        except (ipy.errors.HTTPException, PyMongoError, ThreadMessageBindingError, MatchChannelUnavailable):
+        except Exception:  # noqa: BROAD_EXCEPT_OK - the confirmation is committed and the sweep retries publication
             logging.exception("Match %s confirmed but its thread publication is incomplete", token)
             await ctx.send(
                 f"{IMPORTANT_EMOJI} The match is confirmed. Its thread publication is incomplete and will be retried.",
@@ -448,7 +452,8 @@ class MatchLifecycleCommands:
                 await self.bot.wait_for_component(components=row, messages=int(msg.id), timeout=180)
             ).ctx
         except asyncio.TimeoutError:
-            await ctx.delete(ctx.message)
+            # Only the prompt expires; the match card keeps its controls.
+            await ctx.edit(msg.id, components=utils.misc_utils.disable_components(row))
             return
 
         if res.custom_id == "confirm":
@@ -458,8 +463,9 @@ class MatchLifecycleCommands:
                 deleted = False
                 if current_match is not None and current_match.id == match.id:
                     await remove_matched_queue_attempts(match)
-                    deleted = await delete_unreserved_match(match, pre_thread=True)
+                    deleted = await delete_unreserved_match(match, pre_thread=True, missing_ok=False)
             if not deleted:
+                await ctx.edit(msg.id, components=utils.misc_utils.disable_components(row))
                 await res.send(
                     f"{ERROR_EMOJI} The match changed while cancellation was being confirmed. It was not cancelled.",
                     ephemeral=True,
@@ -631,46 +637,52 @@ class MatchLifecycleCommands:
                 {"thread": None, "is_challenge": False},
                 {"thread": {"$ne": None}, "times": [None, None], "old_msgs": [None, None],
                  "is_autowin": {"$ne": True}},
+                # An accepted challenge whose thread publication failed.
+                {"thread": None, "is_challenge": True, "participants.0.confirmed": True,
+                 "participants.1.confirmed": True},
             ],
         }).to_list()
 
         for match in matches:
-            if is_final_match(match):
-                continue
-            p0, p1 = match.participants[0], match.participants[1]
-
-            if not (p0.confirmed and p1.confirmed):
-                async with QUEUE_OPERATION_LOCK:
-                    match = await Match.find_one(Match.token == match.token)
-                    if not match or match.thread or match.is_challenge or is_final_match(match):
-                        continue
-                    p0, p1 = match.participants[0], match.participants[1]
-                    if p0.confirmed == p1.confirmed:
-                        continue
-                    now = datetime.now().timestamp()
-                    if now - match.matched_time < 43200:
-                        continue
-
-                    confirmed, other = (p0, p1) if p0.confirmed else (p1, p0)
-                    other.confirmed = True
-                    if match.confirmation_tracking:
-                        other.confirmed_at = now
-                        other.confirmation_method = "automatic"
-                    for i in range(3):
-                        if not other.districts[i]:
-                            other.districts[i] = confirmed.districts[i]
-                    try:
-                        await match.save_changes()
-                    except PyMongoError:
-                        logging.exception("Unable to save match confirmation for %s; retrying on the next sweep",
-                                          match.token)
-                        continue
-
             try:
-                async with match_message_lock(match.thread or match.token):
-                    await confirm_match(self.bot, match.token)
-            except (ipy.errors.HTTPException, PyMongoError, ThreadMessageBindingError, MatchChannelUnavailable):
+                await self._finish_match_confirmation(match)
+            except Exception:  # noqa: BROAD_EXCEPT_OK - one match's failure must not stop the others' recovery
                 logging.exception("Unable to finish match confirmation for %s; retrying on the next sweep", match.token)
+
+    async def _finish_match_confirmation(self, match: Match) -> None:
+        if is_final_match(match):
+            return
+        p0, p1 = match.participants[0], match.participants[1]
+
+        if not (p0.confirmed and p1.confirmed):
+            async with QUEUE_OPERATION_LOCK:
+                match = await Match.find_one(Match.token == match.token)
+                if not match or match.thread or match.is_challenge or is_final_match(match):
+                    return
+                p0, p1 = match.participants[0], match.participants[1]
+                if p0.confirmed == p1.confirmed:
+                    return
+                now = datetime.now().timestamp()
+                if now - match.matched_time < 43200:
+                    return
+
+                confirmed, other = (p0, p1) if p0.confirmed else (p1, p0)
+                other.confirmed = True
+                if match.confirmation_tracking:
+                    other.confirmed_at = now
+                    other.confirmation_method = "automatic"
+                for i in range(3):
+                    if not other.districts[i]:
+                        other.districts[i] = confirmed.districts[i]
+                try:
+                    await match.save_changes()
+                except PyMongoError:
+                    logging.exception("Unable to save match confirmation for %s; retrying on the next sweep",
+                                      match.token)
+                    return
+
+        async with match_message_lock(match.thread or match.token):
+            await confirm_match(self.bot, match.token)
 
     @ipy.Task.create(ipy.IntervalTrigger(minutes=10))
     async def auto_match_cancel(self):

@@ -17,6 +17,7 @@ import elo_bot.extensions.match as match_module
 import elo_bot.features.queue.matching as matching_module
 import elo_bot.features.queue.state as state_module
 import elo_bot.extensions.match.queue as match_queue_module
+from elo_bot.features.queue.policy import QUEUE_TIER_MIXED, QUEUE_TIERS
 
 
 class TestQueueTransitionConsistency(unittest.IsolatedAsyncioTestCase):
@@ -106,6 +107,9 @@ class TestQueueTransitionConsistency(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(Match, "insert", new=insert_match))
         self.enterContext(patch.object(Match, "find", side_effect=find_matches))
 
+    async def promote(self, now: float) -> None:
+        await state_module.promote_due_players({tier: self.snapshot(tier) for tier in QUEUE_TIERS}, now)
+
     def seed(self, tier: int, *user_ids: str, timestamp: float = 100.0) -> None:
         queue = self.queues[tier]
         queue.players = [self.players[user_id].model_copy(deep=True) for user_id in user_ids]
@@ -152,7 +156,7 @@ class TestQueueTransitionConsistency(unittest.IsolatedAsyncioTestCase):
         self.failed_tier = 0
         # When
         with self.assertRaises(OperationFailure):
-            await state_module.promote_tier1_aged_players(self.snapshot(0), self.snapshot(1), 100_000.0)
+            await self.promote(100_000.0)
         # Then: a failed transition cannot remove the only persisted membership.
         self.assertEqual(self.memberships("111"), [1])
         self.assertEqual(self.queues[1].entered_at, {"111": 100.0})
@@ -177,7 +181,7 @@ class TestQueueTransitionConsistency(unittest.IsolatedAsyncioTestCase):
         self.failed_tier = 2
         # When
         with self.assertRaises(OperationFailure):
-            await state_module.move_queue_tier(3, 2, 1000.0)
+            await self.promote(20_000.0)
         # Then
         self.assertEqual(self.memberships("111"), [3])
         self.assertEqual(self.queues[3].entered_at, {"111": 100.0})
@@ -187,13 +191,13 @@ class TestQueueTransitionConsistency(unittest.IsolatedAsyncioTestCase):
         self.seed(3, "111")
         self.failed_tier = 3
         with self.assertRaises(OperationFailure):
-            await state_module.move_queue_tier(3, 2, 1000.0)
+            await self.promote(20_000.0)
         self.assertTrue(self.memberships("111"))
-        # When
-        await state_module.move_queue_tier(3, 2, 2000.0)
+        # When: the retry reads the queues again one second later, before the new tier entry is due.
+        await self.promote(20_001.0)
         # Then: the original promotion age and exactly one membership survive retry.
         self.assertEqual(self.memberships("111"), [2])
-        self.assertEqual(self.queues[2].entered_at, {"111": 1000.0})
+        self.assertEqual(self.queues[2].entered_at, {"111": 20_000.0})
 
     async def test_dequeue_clears_every_copy_of_an_interrupted_transfer(self) -> None:
         # Given
@@ -212,7 +216,7 @@ class TestQueueTransitionConsistency(unittest.IsolatedAsyncioTestCase):
         inserted = AsyncMock()
         # When
         with patch.object(Match, "insert", new=inserted), self.assertRaises(ipy.errors.HTTPException):
-            await matching_module.match_with_best_queue(self.bot, self.players["111"], None, [(self.snapshot(3), 200)])
+            await matching_module.match_with_best_queue(self.bot, self.players["111"], QUEUE_TIER_MIXED, None, [self.snapshot(3)])
         # Then: the unmatched opponent remains queued with its original age.
         inserted.assert_not_awaited()
         self.assertEqual(self.memberships("333"), [3])
@@ -234,12 +238,12 @@ class TestQueueTransitionConsistency(unittest.IsolatedAsyncioTestCase):
         self.seed(3, "333")
         self.failed_tier = 3
         with self.assertRaises(OperationFailure):
-            await matching_module.match_with_best_queue(self.bot, self.players["111"], None, [(self.snapshot(3), 200)])
+            await matching_module.match_with_best_queue(self.bot, self.players["111"], QUEUE_TIER_MIXED, None, [self.snapshot(3)])
         self.assertEqual(len(self.inserted), 1)
         self.assertEqual(self.memberships("333"), [3])
         # When: another player attempts to match against the interrupted queue entry.
         matched = await matching_module.match_with_best_queue(
-            self.bot, self.players["444"], None, [(self.snapshot(3), 200)],
+            self.bot, self.players["444"], QUEUE_TIER_MIXED, None, [self.snapshot(3)],
         )
         # Then: the existing match is retained and its opponent cannot be matched twice.
         self.assertFalse(matched)
@@ -253,7 +257,7 @@ class TestQueueTransitionConsistency(unittest.IsolatedAsyncioTestCase):
         self.bot.fetch_user.side_effect = lambda user_id: MagicMock(id=int(user_id), send=failed_send)
         # When
         with self.assertRaises(ipy.errors.HTTPException):
-            await matching_module.match_with_best_queue(self.bot, self.players["111"], None, [(self.snapshot(3), 200)])
+            await matching_module.match_with_best_queue(self.bot, self.players["111"], QUEUE_TIER_MIXED, None, [self.snapshot(3)])
         # Then: the durable match owns both participants despite the notification error.
         self.assertEqual(len(self.inserted), 1)
         self.assertEqual(self.memberships("333"), [])
@@ -272,7 +276,7 @@ class TestQueueTransitionConsistency(unittest.IsolatedAsyncioTestCase):
         self.bot.fetch_user.side_effect = fetch_user
         # When
         with self.assertRaises(ipy.errors.HTTPException):
-            await matching_module.match_players(self.bot, 3, 200)
+            await matching_module.match_players(self.bot, {tier: self.snapshot(tier) for tier in QUEUE_TIERS})
         # Then: only the uncreated pair remains queued.
         self.assertEqual(len(self.inserted), 1)
         self.assertEqual(self.memberships("111"), [])

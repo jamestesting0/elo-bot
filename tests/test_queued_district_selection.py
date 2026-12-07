@@ -1,6 +1,7 @@
 import unittest
 import asyncio
 import json
+from datetime import datetime
 from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -16,6 +17,7 @@ from interactions.api.http.http_client import HTTPClient
 from elo_bot.extensions import match as commands
 from elo_bot.db import Match, Participant, Player, Queue, ServerState
 from elo_bot.db.player_models import QueueDistrictSelection
+from elo_bot.features.queue.policy import QUEUE_TIER_AGED, QUEUE_TIERS
 from tests._patch_sites import patch_sites
 import elo_bot.features.matches.lifecycle as lifecycle_module
 import elo_bot.extensions.match as match_module
@@ -207,7 +209,7 @@ class TestQueuedDistrictSelection(unittest.IsolatedAsyncioTestCase):
         payloads = {
             message_id: {
                 "id": str(message_id), "channel_id": "1234", "flags": 64,
-                "content": "You are now added to the match-making queue.",
+                "content": "You are in the match-making queue and will be notified when an opponent is found.",
                 "components": [row.to_dict() for row in match_queue_module.queue_district_components(
                     "111", selection, match_queue_module.get_district_options(True, True),
                 )],
@@ -248,9 +250,19 @@ class TestQueuedDistrictSelection(unittest.IsolatedAsyncioTestCase):
         ctx.custom_id, ctx.values = f"queued_{action}|111|{selection.attempt_id}", []
         return ctx, payloads
 
+    async def promote(self, now):
+        await state_module.promote_due_players(
+            {tier: await state_module.get_match_queue(tier) for tier in QUEUE_TIERS}, now)
+
     async def pair(self, tier=3):
+        # Pair the first waiting player as a matching run would, at the Aged range so district tests can use any gap.
         async with match_queue_module.QUEUE_OPERATION_LOCK:
-            await matching_module.match_players(self.bot, tier, 250)
+            queue = await matching_module.get_match_queue(tier)
+            anchor = queue.players[0]
+            await matching_module.match_with_best_queue(
+                self.bot, anchor, QUEUE_TIER_AGED, None, [queue],
+                token_attempt=queue.token_attempts.get(anchor.user_id), home_queue=queue,
+            )
         return next(reversed(self.matches.values()))
 
     async def test_unmatched_response_has_three_single_selects_and_familiar_buttons(self):
@@ -529,10 +541,9 @@ class TestQueuedDistrictSelection(unittest.IsolatedAsyncioTestCase):
     async def test_choices_survive_reload_promotion_and_interrupted_transfer(self):
         selection = self.seed(districts=DISTRICTS, confirmed=True)
         async with match_queue_module.QUEUE_OPERATION_LOCK:
-            await state_module.move_queue_tier(3, 2, 3_000_000_001.0)
-            await state_module.move_queue_tier(2, 1, 3_000_000_002.0)
-            await state_module.promote_tier1_aged_players(self.snapshot(self.queues[0]), self.snapshot(self.queues[1]),
-                                                     3_000_000_002.0 + 86401)
+            # Seeded at 3_000_000_000: three hours in Normal, three in Priority, then a day in Mixed.
+            for now in (3_000_010_800.0, 3_000_021_600.0, 3_000_108_000.0):
+                await self.promote(now)
         restored = QueueDistrictSelection.model_validate(self.queues[0].district_selections["111"].model_dump())
         self.assertEqual(restored, selection)
         self.assertTrue(all(not self.queues[tier].district_selections for tier in (1, 2, 3)))
@@ -550,6 +561,16 @@ class TestQueuedDistrictSelection(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.queues[3].district_selections, {})
         self.assertLess(self.events.index("match-insert"), self.events.index("queue-write"))
         self.confirm_thread.assert_awaited_once()
+
+    async def test_a_failed_thread_for_a_pre_confirmed_pair_leaves_the_match_for_the_sweep(self):
+        for uid in ("111", "222"):
+            self.seed(uid, districts=DISTRICTS, confirmed=True)
+        self.confirm_thread.side_effect = TypeError("'NoneType' object is not subscriptable")
+        with self.assertLogs(level="ERROR"):
+            match = await self.pair()
+        self.assertTrue(all(p.confirmed for p in match.participants))
+        self.assertIsNone(match.thread)
+        self.assertFalse(self.queues[3].players)
 
     async def test_one_confirmed_and_skip_selection_players_still_match(self):
         self.seed(districts=DISTRICTS, confirmed=True)
@@ -830,8 +851,8 @@ class TestQueuedDistrictSelection(unittest.IsolatedAsyncioTestCase):
                 await anyio.wait_all_tasks_blocked()
                 self.release_write.set()
         self.assertFalse(self.matches)
-        self.assertEqual([player.user_id for player in self.queues[2].players], ["222"])
-        self.assertNotIn("111", self.queues[2].district_selections)
+        self.assertEqual([player.user_id for player in self.queues[3].players], ["222"])
+        self.assertNotIn("111", self.queues[3].district_selections)
 
     async def test_started_or_newer_matches_cannot_be_affected_by_old_queue_controls(self):
         selection = self.seed(districts=DISTRICTS, confirmed=True)
@@ -922,17 +943,28 @@ class TestQueuedDistrictSelection(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(match.thread, "9001")
         self.assertNotIn("components", ctx.send.await_args.kwargs)
 
-    async def test_four_player_trigger_keeps_picker_for_unmatched_requester(self):
-        for uid in ("222", "333", "444"):
-            self.players[uid].elo = 1210
+    async def test_repeat_join_resends_the_card_for_the_same_attempt(self):
+        selection = self.seed()
+        ctx = self.context()
+        await self.invoke("match_queue", ctx)
+        self.assertEqual(ctx.send.await_args.args[0], f"{match_queue_module.ERROR_EMOJI} You are already in the match-making queue.")
+        rows = ctx.send.await_args.kwargs["components"]
+        self.assertEqual(len(rows), 4)
+        self.assertTrue(all(selection.attempt_id in component.custom_id for row in rows for component in row.components))
+        self.assertEqual([player.user_id for player in self.queues[3].players], ["111"])
+        self.assertEqual(self.queues[3].district_selections["111"], selection)
+
+    async def test_join_with_four_waiting_keeps_everyone_in_place_and_keeps_picker(self):
+        for uid, elo in (("222", 1210), ("333", 1420), ("444", 1630)):
+            self.players[uid].elo = elo
             self.seed(uid)
         ctx = self.context()
         await self.invoke("match_queue", ctx)
-        self.assertEqual(len(self.matches), 1)
-        self.assertIn("added to the match-making queue", ctx.send.await_args.args[0])
+        self.assertFalse(self.matches)
+        self.assertIn("You are in the match-making queue", ctx.send.await_args.args[0])
         self.assertEqual(len(ctx.send.await_args.kwargs["components"]), 4)
-        self.assertIn("111", self.queues[2].district_selections)
-        self.assertFalse(any(p.user_id == "111" for match in self.matches.values() for p in match.participants))
+        self.assertEqual([player.user_id for player in self.queues[3].players], ["222", "333", "444", "111"])
+        self.assertIn("111", self.queues[3].district_selections)
 
     async def test_failed_join_does_not_publish_picker_or_success(self):
         self.fail_queue = True
@@ -991,7 +1023,7 @@ class TestQueuedDistrictSelection(unittest.IsolatedAsyncioTestCase):
         selection = self.seed(districts=DISTRICTS)
         self.seed("222", districts=DISTRICTS, confirmed=True)
         match = await self.pair()
-        self.confirm_thread.side_effect = match_lifecycle_module.MatchChannelUnavailable("unavailable")
+        self.confirm_thread.side_effect = lifecycle_module.MatchChannelUnavailable("unavailable")
         ctx = self.action(selection)
         with self.assertLogs(level="ERROR"):
             await self.invoke("queued_district_action", ctx)
@@ -1026,7 +1058,7 @@ class TestQueuedDistrictSelection(unittest.IsolatedAsyncioTestCase):
         selection = self.seed()
         self.seed("222")
         match = await self.pair()
-        self.players["111"].last_cancel = commands.datetime.now().timestamp()
+        self.players["111"].last_cancel = datetime.now().timestamp()
         ctx = self.action(selection, "cancel")
         await self.invoke("queued_district_action", ctx)
         self.assertIn("once every week", ctx.send.await_args.args[0])
@@ -1141,11 +1173,11 @@ class TestQueuedDistrictSelection(unittest.IsolatedAsyncioTestCase):
         selection = self.seed(districts=DISTRICTS)
         self.fail_queue_tier = 3
         with self.assertRaises(OperationFailure):
-            await state_module.move_queue_tier(3, 2, 3_000_000_001.0)
+            await self.promote(3_000_010_800.0)
         self.fail_queue_tier = None
         await self.invoke("queued_district_action", self.action(selection))
         self.assertTrue(self.queues[2].district_selections["111"].confirmed)
-        await state_module.move_queue_tier(3, 2, 3_000_000_002.0)
+        await self.promote(3_000_010_801.0)
         self.assertTrue(self.queues[2].district_selections["111"].confirmed)
         self.assertEqual(self.queues[2].district_selections["111"].attempt_id, selection.attempt_id)
         self.assertFalse(self.queues[3].district_selections)

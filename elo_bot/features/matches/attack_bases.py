@@ -21,6 +21,12 @@ from elo_bot.features.finals.persistence import transaction
 from elo_bot.features.finals.scout_images import request_scout_views
 
 
+# Last-attack values for ranking exposure: never attacked, then attacked in a record written before
+# attack times were stored (so older than any dated attack), then the attack time itself.
+UNSEEN_ATTACK = -1
+UNDATED_ATTACK = 0
+
+
 class _BaseCandidate(BaseModel):
     link: str
     image_url: str
@@ -199,29 +205,25 @@ async def _select_bases(match: Match, player: ipy.User, opponent_index: int, pri
             final_hits, final_usage = final_history or ({}, {})
 
             def latest_player_attack_timestamp(base_layout: _BaseCandidate) -> int | float:
-                latest_timestamp: int | float = final_hits.get(base_layout.link, 0)
+                latest_timestamp: int | float = final_hits.get(base_layout.link, UNSEEN_ATTACK)
                 for record in base_layout.records:
-                    if not isinstance(record, (list, tuple)) or len(record) < 4:
+                    if not isinstance(record, (list, tuple)) or not record or str(record[0]) != player_id:
                         continue
 
-                    timestamp = record[3]
-                    if (
-                            str(record[0]) == player_id
-                            and isinstance(timestamp, (int, float))
-                            and not isinstance(timestamp, bool)
-                            and timestamp > 0
-                    ):
-                        latest_timestamp = max(latest_timestamp, timestamp)
+                    timestamp = record[3] if len(record) >= 4 else None
+                    dated = isinstance(timestamp, (int, float)) and not isinstance(timestamp, bool) and timestamp > 0
+                    latest_timestamp = max(latest_timestamp, timestamp if dated else UNDATED_ATTACK)
 
                 return latest_timestamp
 
-            # only bases tied for the player's oldest last hit are eligible; unseen bases have timestamp zero.
+            # only bases tied for the player's oldest last hit are eligible, so unseen bases come first.
             bases_with_last_hit = [(base, latest_player_attack_timestamp(base)) for base in bases_filtered]
             oldest_last_hit = min(timestamp for _, timestamp in bases_with_last_hit)
             oldest_bases = [base for base, timestamp in bases_with_last_hit if timestamp == oldest_last_hit]
 
-            # favor the least-used bases within the eligible pool.
-            finalists = sorted(oldest_bases, key=lambda base: len(base.records) + final_usage.get(base.link, 0))[:3]
+            # favor the least-used bases; equal usage is ordered randomly so input order cannot decide the shortlist.
+            finalists = sorted(oldest_bases, key=lambda base: (
+                len(base.records) + final_usage.get(base.link, 0), random.random()))[:3]
 
             # relative weights give 50/25/25 with three finalists and normalize for smaller pools.
             chosen_base = random.choices(finalists, weights=[2, 1, 1][:len(finalists)], k=1)[0]

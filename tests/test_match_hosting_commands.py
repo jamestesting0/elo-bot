@@ -11,6 +11,7 @@ from tests._patch_sites import patch_sites
 import elo_bot.features.matches.resources as resources_module
 import elo_bot.extensions.match.base_store as match_base_store_module
 import elo_bot.extensions.match.hosting as match_hosting_module
+from tests._contexts import PROMPT_CONFIRM, private_reply, prompt_context
 from tests._match_commands_case import MatchCommandsCase
 
 
@@ -30,7 +31,12 @@ class TestMatchCommands(MatchCommandsCase):
             ipy.EmbedField("**Players**", "<@111> vs. <@222>"), ipy.EmbedField("**Time**", "100"),
             ipy.EmbedField("**Host Clan**", "Old Clan"),
         ])
-        thread_message = MagicMock(id=777, _channel_id=12345, embeds=[thread_embed], components=[], edit=AsyncMock())
+        clan_select = ipy.StringSelectMenu(
+            ipy.StringSelectOption(label="Old Clan", value="#OLD", default=True),
+            ipy.StringSelectOption(label="New Clan", value="#NEW"), custom_id="host_clan_select|TOKEN|0",
+        )
+        thread_message = MagicMock(id=777, _channel_id=12345, embeds=[thread_embed], edit=AsyncMock(),
+                                   components=[ipy.ActionRow(clan_select)])
         spectate = ipy.ActionRow(ipy.Button(style=ipy.ButtonStyle.GRAY, label="Spectate", custom_id="live_spectate|TOKEN|100"))
         public_message = MagicMock(id=888, _channel_id=MATCH_CHANNEL, embeds=[public_embed],
                                    components=[spectate], edit=AsyncMock())
@@ -42,6 +48,18 @@ class TestMatchCommands(MatchCommandsCase):
         ctx.defer, ctx.send = AsyncMock(), AsyncMock()
         ctx.send_modal = AsyncMock()
         ctx.values = ["#NEW"]
+        prompt_context(ctx, self.bot)
+        ctx.token = "token"
+        self.bot.http.post_followup = AsyncMock(return_value={"id": "1", "channel_id": "12345"})
+        confirm = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock())
+
+        def click(custom_id: str) -> None:
+            ctx.custom_id = custom_id
+            ctx.responded = ctx.deferred = ctx.editing_origin = False
+            ctx.send.reset_mock()
+            self.bot.http.post_followup.reset_mock()
+
+        self.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=confirm))
         clan = MagicMock(tag="#NEW", share_link="https://clan.example")
         clan.name = "New Clan"
         self.cog.coc_client.get_clan.return_value = clan
@@ -65,20 +83,27 @@ class TestMatchCommands(MatchCommandsCase):
                 for callback, control in (
                     (self.cog.host_match_button, "match_host"),
                     (self.cog.host_clan_select, "host_clan_select"),
-                    (self.cog.result_store_button, "match_result_store"),
-                    (self.cog.abort_match_button, "match_abort"),
                 ):
-                    ctx.custom_id = f"{control}|TOKEN|0"
+                    click(f"{control}|TOKEN|0")
                     await callback.callback.func(self.cog, ctx)
-                    self.assertIn("Helper is setting up this live match", ctx.send.await_args.args[0])
+                    self.assertIn("Helper is setting up this live match", private_reply(ctx))
+                click("match_result_store|TOKEN|0")
+                await self.cog.result_store_button.callback.func(self.cog, ctx)
+                self.assertIn("Helper is setting up this live match", ctx.send.await_args.args[0])
+                click("match_abort|TOKEN|0")
+                await self.cog.abort_match_button.callback.func(self.cog, ctx)
+                self.assertIn("Helper is setting up this live match", confirm.edit_origin.await_args.kwargs["content"])
                 collection.update_one.assert_not_awaited()
                 ctx.send_modal.assert_not_awaited()
             finally:
                 setup_reservation.release()
 
-            ctx.custom_id = "match_host|TOKEN|0"
+            click("match_host|TOKEN|0")
             await self.cog.host_match_button.callback.func(self.cog, ctx)
             self.assertEqual(match.hosts, ["555", None])
+            # The Host field is the confirmation; a private receipt would only repeat it.
+            ctx.send.assert_not_awaited()
+            self.bot.http.post_followup.assert_not_awaited()
             public = public_message.edit.await_args.kwargs["embed"]
             # The legacy three-field post gains Host after Players, keeps Time and loses its description sentence.
             self.assertEqual([field["name"] for field in public["fields"]],
@@ -88,28 +113,34 @@ class TestMatchCommands(MatchCommandsCase):
             self.assertEqual(public["description"], "")
             public_message.embeds = [ipy.Embed.from_dict(public)]
 
-            ctx.custom_id = "host_clan_select|TOKEN|0"
+            click("host_clan_select|TOKEN|0")
             await self.cog.host_clan_select.callback.func(self.cog, ctx)
             self.assertEqual(match.host_clans, ["#NEW", None])
             occupy.assert_awaited_once_with(match, 0, 1)
+            ctx.send.assert_not_awaited()
+            self.bot.http.post_followup.assert_not_awaited()
+            # The select on the thread message keeps showing the clan that was picked.
+            [published_select] = thread_message.edit.await_args.kwargs["components"][0].components
+            self.assertEqual([option.value for option in published_select.options if option.default], ["#NEW"])
             public = public_message.edit.await_args.kwargs["embed"]
             self.assertEqual([(field["name"], "New Clan" in field["value"]) for field in public["fields"]],
                              [("**Players**", False), ("**Host**", False), ("**Time**", False), ("**Host Clan**", True)])
             self.assertEqual(public["fields"][2]["value"], "100")
             self.assertNotIn("components", public_message.edit.await_args.kwargs)
 
-            ctx.custom_id = "match_abort|TOKEN|0"
+            click("match_abort|TOKEN|0")
             ctx.author.id = 999
             await self.cog.abort_match_button.callback.func(self.cog, ctx)
-            self.assertIn("not the host", ctx.send.await_args.args[0])
+            self.assertIn("not the host", confirm.edit_origin.await_args.kwargs["content"])
             self.assertEqual(match.times, [100, None])
 
             ctx.author.id = 555
+            click("match_abort|TOKEN|0")
             await self.cog.abort_match_button.callback.func(self.cog, ctx)
 
         self.assertEqual(match.times, [None, None])
         self.assertEqual(match.host_clans, [None, None])
-        self.assertIn("has been aborted", ctx.send.await_args.args[0])
+        self.assertIn("has been aborted", confirm.edit_origin.await_args.kwargs["content"])
         self.assertEqual(free.await_args_list, [call("#OLD", expected_thread="12345"), call("#NEW", expected_thread="12345")])
         for message in (thread_message, public_message):
             self.assertEqual(message.edit.await_args.kwargs["embeds"][0].title, "**Match Aborted**")
@@ -146,7 +177,7 @@ class TestMatchCommands(MatchCommandsCase):
             await self.cog.host_match_button.callback.func(self.cog, ctx)
 
         self.assertEqual(match.hosts, ["555", None])
-        self.assertIn("set yourself as the host", ctx.send.await_args.args[0])
+        ctx.send.assert_not_awaited()
         public_channel.fetch_message.assert_awaited_once_with(888)
         public_channel.send.assert_not_awaited()
         self.assertIn("New Host", thread_message.edit.await_args.kwargs["embed"]["fields"][1]["value"])
@@ -1210,7 +1241,7 @@ class TestMatchCommands(MatchCommandsCase):
         mock_clan_find.return_value = MagicMock(availability_str="Available")
 
         # When the side's host clan is changed.
-        async def publish_existing(_ctx, _match, _expected, *, embed, existing_message):
+        async def publish_existing(_ctx, _match, _expected, *, embed, existing_message, **_controls):
             await existing_message.edit(embed=embed)
 
         with patch_sites(('elo_bot.extensions.match.hosting.publish_match_message', 'elo_bot.extensions.match.settings.publish_match_message'), new=AsyncMock(side_effect=publish_existing)) as publisher:
@@ -1379,7 +1410,7 @@ class TestMatchCommands(MatchCommandsCase):
         self.bot.fetch_channel = AsyncMock(return_value=MagicMock())
 
         # When the host clan is changed.
-        async def publish_existing(_ctx, _match, _expected, *, embed, existing_message):
+        async def publish_existing(_ctx, _match, _expected, *, embed, existing_message, **_controls):
             await existing_message.edit(embed=embed)
 
         with patch_sites(('elo_bot.extensions.match.hosting.publish_match_message', 'elo_bot.extensions.match.settings.publish_match_message'), new=AsyncMock(side_effect=publish_existing)) as publisher:

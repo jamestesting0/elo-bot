@@ -216,9 +216,6 @@ class TestSelfHostPolling(unittest.IsolatedAsyncioTestCase):
         wait_call = self.bot.wait_for_component.await_args
         self.assertIs(wait_call.kwargs["components"], cancel_button)
         self.assertEqual(wait_call.kwargs["messages"], 888)
-        requester_check = wait_call.kwargs["check"]
-        self.assertTrue(requester_check(MagicMock(ctx=MagicMock(author=MagicMock(id=REQUESTER_ID)))))
-        self.assertFalse(requester_check(MagicMock(ctx=MagicMock(author=MagicMock(id="other")))))
 
         self.assertEqual(self.cancel_paths, [f"/v1/jobs/{JOB_ID}/cancel"])
         self.assertEqual(self.cancel_api_keys, ["test-key"])

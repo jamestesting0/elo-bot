@@ -2,8 +2,6 @@ from dataclasses import dataclass
 
 import interactions as ipy
 
-from elo_bot.config.emojis import ERROR_EMOJI
-
 
 @dataclass(frozen=True, slots=True)
 class InvalidPageError(Exception):
@@ -50,13 +48,6 @@ def build_page_jump_modal(custom_id: str) -> ipy.Modal:
         ),
         title="Jump to page",
         custom_id=custom_id,
-    )
-
-
-async def send_deferred_page_error(ctx: ipy.ComponentContext | ipy.ModalContext, message: str) -> None:
-    await ctx.client.http.post_followup(
-        {"content": f"{ERROR_EMOJI} {message}", "flags": int(ipy.MessageFlags.EPHEMERAL)},
-        ctx.client.app.id, ctx.token,
     )
 
 

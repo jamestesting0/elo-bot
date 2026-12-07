@@ -11,7 +11,6 @@ import elo_bot.features.base_store.storage as base_store_storage
 import elo_bot.features.hosting.war.war_start as war_start
 from elo_bot.config.emojis import (
     ERROR_EMOJI,
-    SUCCESS_EMOJI,
 )
 from elo_bot.config.game import (
     BASE_STORE_SLOTS,
@@ -22,6 +21,8 @@ from elo_bot.config.ids import (
 )
 from elo_bot.db import Match, Participant
 from elo_bot.discord.concurrency import CHANNEL_USER_CONCURRENCY_BUCKET
+from elo_bot.discord.decorators import acknowledge_silently, ignore_repeated_clicks
+from elo_bot.discord.interactions import reply_privately
 from elo_bot.features.base_store.match_adapters import clear_participant_base_store, sync_base_store_slots
 from elo_bot.extensions.match.groups import base_group
 from elo_bot.features.base_store.messages import BaseStoreReleaseReason
@@ -110,7 +111,6 @@ class MatchBaseStoreCommands:
             state: StoredBaseControlState,
     ) -> bool:
         return await confirm_pending_opponent_bases(
-            self.bot,
             ctx,
             PendingBaseConfirmation(match=state.match, player=state.player),
         )
@@ -325,8 +325,10 @@ class MatchBaseStoreCommands:
         )
 
     @ipy.component_callback(re.compile(r"undo_base_storage\|\w+\|\d+(?:\|\w+)?$"))
+    # A second click while the first runs would find the reservation gone and retire the message as unavailable.
+    @ignore_repeated_clicks
+    @acknowledge_silently
     async def undo_base_storage_button(self, ctx: ipy.ComponentContext):
-        await ctx.defer(ephemeral=True)
         _, token, player, *reservation = ctx.custom_id.split("|")
 
         # fetch match by token (replaces matches.json)
@@ -334,14 +336,14 @@ class MatchBaseStoreCommands:
         if not match:
             failure = f"{ERROR_EMOJI} Unable to fetch a valid match, the match has probably ended."
             await base_store_publication.mark_store_unavailable(ctx.message, context=ctx)
-            await ctx.send(failure, ephemeral=True)
+            await reply_privately(ctx, failure)
             return
 
         if not await check_current_match(ctx, match):
             return
         idx = int(player)
         if idx >= len(match.participants):
-            await ctx.send(f"{ERROR_EMOJI} Invalid player index.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} Invalid player index.")
             return
 
         request = StoredBaseActionRequest(
@@ -350,27 +352,25 @@ class MatchBaseStoreCommands:
         if not stored_base_matches(match, request):
             failure = f"{ERROR_EMOJI} This message no longer has an active stored-base reservation."
             await base_store_publication.mark_store_unavailable(ctx.message, context=ctx)
-            await ctx.send(failure, ephemeral=True)
+            await reply_privately(ctx, failure)
             return
         if not await bind_legacy_store_message(match, idx, int(ctx.message.id)):
             failure = f"{ERROR_EMOJI} The reservation changed; removal could not be confirmed."
             await base_store_publication.mark_store_unavailable(ctx.message, context=ctx)
-            await ctx.send(failure, ephemeral=True)
+            await reply_privately(ctx, failure)
             return
 
         # unset the stored flag for the selected player
         if not await clear_participant_base_store(
                 match, idx, reset_stored_flag=True, bot=self.bot, reason="undone",
         ):
-            await ctx.send(f"{ERROR_EMOJI} The reservation changed; removal could not be confirmed.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} The reservation changed; removal could not be confirmed.")
             return
 
+        # Nobody removed these bases for the user, so the retired message keeps the reminder.
         await base_store_publication.mark_store_status(
-            ctx.message, "**Base Storage Undone**", context=ctx,
-        )
-        await ctx.send(
-            f"{SUCCESS_EMOJI} This action has been undone, please make sure that the bases are removed from the clans.",
-            ephemeral=True
+            ctx.message, "**Base Storage Undone**",
+            description="Make sure that the bases are removed from the clans.", context=ctx,
         )
 
     @ipy.component_callback(re.compile(r"start_match\|\d+\|[^|]+\|[^|]+(?:\|\w+)?$"))

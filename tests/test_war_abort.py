@@ -6,6 +6,7 @@ from beanie import PydanticObjectId
 
 from elo_bot.extensions.match import MatchCommands
 from elo_bot.db import Match, Participant
+from tests._contexts import PROMPT_CANCEL, PROMPT_CONFIRM, prompt_context
 from tests._patch_sites import patch_sites
 import elo_bot.features.matches.resources as resources_module
 
@@ -257,6 +258,10 @@ class TestWarAbort(unittest.IsolatedAsyncioTestCase):
         ctx.defer = AsyncMock()
         ctx.send = AsyncMock()
         ctx.message.embeds = [MagicMock(title="**Match Started**")]
+        ctx.channel.id = 12345
+        prompt_context(ctx, bot)
+        confirm = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock())
+        bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=confirm))
         match = MagicMock(
             is_autowin=False,
             hosts=["999", None],
@@ -273,6 +278,29 @@ class TestWarAbort(unittest.IsolatedAsyncioTestCase):
         self.assertIs(request.match, match)
         self.assertEqual(request.player, 0)
         self.assertIs(request.message, ctx.message)
+        self.assertIn("has been aborted", confirm.edit_origin.await_args.kwargs["content"])
+
+    @patch("elo_bot.features.hosting.war.war_start.abort_war_start", new_callable=AsyncMock)
+    @patch("elo_bot.extensions.match.hosting.Match")
+    async def test_abort_button_aborts_nothing_unless_the_prompt_is_confirmed(self, mock_match, abort) -> None:
+        # Regression: one stray click on Abort used to abort a running match with no way back.
+        mock_match.find_one = AsyncMock()
+        cancel = MagicMock(custom_id=PROMPT_CANCEL, edit_origin=AsyncMock())
+        for label, answer, closed in (
+                ("cancel", AsyncMock(return_value=MagicMock(ctx=cancel)), lambda ctx: cancel.edit_origin),
+                ("timeout", AsyncMock(side_effect=TimeoutError), lambda ctx: ctx.edit),
+        ):
+            with self.subTest(label):
+                bot = MagicMock(wait_for_component=answer)
+                ctx = MagicMock(spec=ipy.ComponentContext, custom_id="match_abort|TOKEN|0", send=AsyncMock(),
+                                edit=AsyncMock())
+                prompt_context(ctx, bot)
+
+                await MatchCommands(bot).abort_match_button.callback(ctx)
+
+                self.assertIn("Nothing changed", closed(ctx).await_args.kwargs["content"])
+        mock_match.find_one.assert_not_awaited()
+        abort.assert_not_awaited()
 
 if __name__ == "__main__":
     unittest.main()

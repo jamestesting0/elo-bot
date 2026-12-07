@@ -16,6 +16,7 @@ import coc
 import interactions as ipy
 from elo_bot.discord.mentions import mention_user
 from elo_bot.discord.members import member_guild
+from elo_bot.discord.interactions import reply_privately
 
 from elo_bot.core.match_results import is_match_finished
 import elo_bot.features.hosting.live.live_reservations as live_reservations
@@ -361,8 +362,7 @@ async def publish_live_host_details(ctx: ipy.ComponentContext, match: Match, thr
         )
     except (ipy.errors.HTTPException, MatchMessagePublicationError, PyMongoError, MessageEditUnconfirmed):
         logging.exception("Failed to update live match %s announcement %s", match.token, match.msg)
-        await ctx.send(f"{IMPORTANT_EMOJI} Hosting details saved. The public announcement could not be updated.",
-                       ephemeral=True)
+        await reply_privately(ctx, f"{IMPORTANT_EMOJI} Hosting details saved. The public announcement could not be updated.")
         return False
     return True
 

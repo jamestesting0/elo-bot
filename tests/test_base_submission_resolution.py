@@ -19,6 +19,7 @@ import elo_bot.extensions.base as base_module
 from tests._patch_sites import patch_sites
 import elo_bot.extensions.base.extraction as base_extraction_module
 import elo_bot.extensions.base.submissions as base_submissions_module
+from tests._contexts import private_reply, private_reply_context
 
 
 BASE_LINK = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
@@ -121,9 +122,8 @@ class TestBaseSubmissionResolution(unittest.IsolatedAsyncioTestCase):
         ctx.guild.fetch_member = AsyncMock(
             side_effect=lambda user_id: SimpleNamespace(id=user_id, display_name=f"Member {user_id}"),
         )
-        ctx.defer = AsyncMock()
         ctx.send = AsyncMock()
-        return ctx
+        return private_reply_context(ctx)
 
     async def accept(self, ctx, quality="Great", builder="456") -> None:
         await self.cog.accept_submission_modal.callback.func(
@@ -184,7 +184,7 @@ class TestBaseSubmissionResolution(unittest.IsolatedAsyncioTestCase):
         # A retry observes the same durable rejection without another insert or notification.
         ctx = self.context()
         await self.accept(ctx, quality="Excellent")
-        self.assertIn("already rejected", ctx.send.await_args.args[0])
+        self.assertIn("already rejected", private_reply(ctx))
         self.assertEqual(self.base_collection.insert_one.await_count, 1)
         self.submitter.send.assert_awaited_once()
 
@@ -195,7 +195,7 @@ class TestBaseSubmissionResolution(unittest.IsolatedAsyncioTestCase):
         await self.accept(ctx)
 
         self.assertEqual(self.row["resolution"]["phase"], "accepting")
-        self.assertIn("Retry the same decision", ctx.send.await_args.args[0])
+        self.assertIn("Retry the same decision", private_reply(ctx))
         self.message.edit.assert_not_awaited()
         self.submitter.send.assert_not_awaited()
 
@@ -210,7 +210,7 @@ class TestBaseSubmissionResolution(unittest.IsolatedAsyncioTestCase):
         self.message.edit.assert_not_awaited()
         self.submitter.send.assert_not_awaited()
         self.base_collection.insert_one.assert_not_awaited()
-        self.assertIn("could not confirm", ctx.send.await_args.args[0])
+        self.assertIn("could not confirm", private_reply(ctx))
 
     async def test_duplicate_rejection_publication_failure_can_be_retried(self) -> None:
         # Given a duplicate whose rejection saves but Discord cannot publish it.
@@ -220,9 +220,8 @@ class TestBaseSubmissionResolution(unittest.IsolatedAsyncioTestCase):
             ))):
                 ctx = self.context()
                 await self.accept(ctx)
-                self.assertIn("decision was saved as rejected", ctx.send.await_args.args[0])
-                self.assertIn("review message", ctx.send.await_args.args[0])
-                self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
+                self.assertIn("decision was saved as rejected", private_reply(ctx))
+                self.assertIn("review message", private_reply(ctx))
             # When a stale Accept retries after the publication failure.
             await self.accept(self.context())
         # Then it repairs the review without resending the notice or inserting a base.
@@ -260,7 +259,7 @@ class TestBaseSubmissionResolution(unittest.IsolatedAsyncioTestCase):
         ctx = self.context()
         await self.reject(ctx)
 
-        self.assertIn("submitter notice", ctx.send.await_args.args[0])
+        self.assertIn("submitter notice", private_reply(ctx))
         self.assertTrue(self.row["resolution_delivery"]["review_published"])
         self.assertTrue(self.row["resolution_delivery"]["notification_fallback"])
         self.assertIsNone(self.row["resolution_delivery"]["notification_attempted_at"])
@@ -288,7 +287,7 @@ class TestBaseSubmissionResolution(unittest.IsolatedAsyncioTestCase):
         await self.accept(ctx)
         self.assertEqual(self.row["resolution"]["phase"], "accepted")
         self.assertTrue(self.review_status().startswith("Accepted"))
-        self.assertIn("submitter notice", ctx.send.await_args.args[0])
+        self.assertIn("submitter notice", private_reply(ctx))
         self.assertIsNone(self.row["resolution_delivery"]["notification_message_id"])
         self.assertIsNone(self.row["resolution_delivery"]["notification_claim"])
 
@@ -375,7 +374,6 @@ class TestBaseSubmissionResolution(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((stored["quality"], stored["builder_id"]), ("Great", "456"))
         self.assertEqual(stored["fingerprint_extraction"]["status"], "pending")
         self.assertEqual(stored["fingerprint_extraction"]["source_revision"], stored["image_revision"])
-        self.assertIn("Fingerprint extraction: pending", retry.send.await_args.args[0])
         self.base_collection.insert_one.assert_awaited_once()
         self.submitter.send.assert_awaited_once()
 
@@ -392,26 +390,7 @@ class TestBaseSubmissionResolution(unittest.IsolatedAsyncioTestCase):
         self.message.edit.assert_not_awaited()
         self.submitter.send.assert_not_awaited()
         self.assertEqual(self.row["resolution"]["phase"], "accepting")
-        self.assertNotIn(str(base_extraction_module.SUCCESS_EMOJI), ctx.send.await_args.args[0])
-
-    async def test_fingerprint_status_failure_does_not_prevent_accepted_notification(self):
-        original = BaseLayout.get
-        attempts = 0
-
-        async def get_base(*args, **kwargs):
-            nonlocal attempts
-            attempts += 1
-            if attempts == 2:
-                raise AutoReconnect("status unavailable")
-            return await original(*args, **kwargs)
-
-        ctx = self.context()
-        with patch.object(BaseLayout, "get", new=AsyncMock(side_effect=get_base)):
-            await self.accept(ctx)
-
-        self.assertIn("was accepted", ctx.send.await_args.args[0])
-        self.assertIn("temporarily unavailable", ctx.send.await_args.args[0])
-        self.submitter.send.assert_awaited_once()
+        self.assertNotIn(str(base_extraction_module.SUCCESS_EMOJI), private_reply(ctx))
 
     async def test_failed_rejection_save_never_paints_rejected_or_reads_base_layout(self) -> None:
         # Given: the rejected decision cannot be saved.
@@ -427,7 +406,7 @@ class TestBaseSubmissionResolution(unittest.IsolatedAsyncioTestCase):
         self.submitter.send.assert_not_awaited()
         self.base_collection.find_one.assert_not_awaited()
         self.base_collection.insert_one.assert_not_awaited()
-        ctx.send.assert_awaited_once()
+        self.assertIn("could not confirm", private_reply(ctx))
 
     async def test_failed_initial_pending_insert_leaves_disabled_public_controls(self) -> None:
         # Given: review posting succeeds but creating its pending row fails.

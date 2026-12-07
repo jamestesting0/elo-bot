@@ -32,6 +32,7 @@ from interactions.models.discord.message import process_message_payload
 from elo_bot.extensions.base import BaseCommands
 from elo_bot.config.game import DISTRICT_CHOICES
 from elo_bot.features.bases.layouts.queries import _one_listed_base
+from tests._contexts import track_acknowledgement
 from tests._patch_sites import patch_sites
 
 OWNER_ID = 111
@@ -327,7 +328,10 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         ctx.edit = AsyncMock(side_effect=self._edit)
         ctx.edit_origin = AsyncMock(side_effect=self._edit_origin)
         ctx.send_modal = AsyncMock()
-        return ctx
+        ctx.client, ctx.token = MagicMock(), "token"
+        ctx.client.http.post_followup = AsyncMock(
+            side_effect=lambda payload, *_args: self.followups.append(payload["content"]))
+        return track_acknowledgement(ctx)
 
     def _modal_ctx(self, custom_id):
         ctx = MagicMock(spec=ipy.ModalContext)
@@ -340,7 +344,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         ctx.defer = AsyncMock()
         ctx.send = AsyncMock(side_effect=self._send)
         ctx.edit = AsyncMock(side_effect=self._edit)
-        return ctx
+        return track_acknowledgement(ctx)
 
     def _row(self, index):
         rows = [row for row in _component_rows(self.message.components) if isinstance(row, ipy.ActionRow)]
@@ -525,9 +529,11 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.publications), 6)
         for response_ctx in (district_ctx, embed_ctx, any_ctx):
             response_ctx.send.assert_not_awaited()
-        for response_ctx in (stranger_ctx, empty_ctx):
-            response_ctx.send.assert_awaited_once()
-            self.assertTrue(response_ctx.send.await_args.kwargs["ephemeral"])
+        stranger_ctx.send.assert_awaited_once()
+        # After the silent defer, ctx.send would write the error into the list; it must be a private follow-up.
+        empty_ctx.send.assert_not_awaited()
+        empty_ctx.client.http.post_followup.assert_awaited_once()
+        self.assertTrue(stranger_ctx.send.await_args.kwargs["ephemeral"])
 
         performance = self._component_ctx(custom_id="base_list_embed_type_select", values=["Performance"])
         await self.cog.base_list_embed_type_select.callback.func(self.cog, performance)

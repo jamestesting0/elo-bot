@@ -42,6 +42,7 @@ class TestPrivateBaseActionIdentity(unittest.IsolatedAsyncioTestCase):
         self.ctx.author = SimpleNamespace(id=111, mention="<@111>")
         self.ctx.message = MagicMock(spec=ipy.Message)
         self.ctx.message.interaction = SimpleNamespace(user=111)
+        self.ctx.message.id, self.ctx.message.timestamp, self.ctx.message.edited_timestamp = 5, None, None
         self.ctx.guild.fetch_member = AsyncMock(
             return_value=SimpleNamespace(id=111, display_name="Builder"),
         )
@@ -77,9 +78,11 @@ class TestPrivateBaseActionIdentity(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(Player, "set", new=self.player_set))
         self.cog = base_module.BaseCommands(MagicMock())
 
-    async def click_private(self, command: str) -> None:
-        with patch('elo_bot.extensions.base.private.update_private_base_message', new=AsyncMock()):
+    async def click_private(self, command: str) -> str | None:
+        """Click a private-list control and return the status line the list was redrawn with, if it was."""
+        with patch('elo_bot.extensions.base.private.update_private_base_message', new=AsyncMock()) as redraw:
             await getattr(self.cog, command).callback.func(self.cog, self.ctx)
+        return redraw.await_args.args[4] if redraw.await_args else None
 
     def enable_player_write_boundary(self) -> None:
         self.persisted_player = deepcopy(self.player.get_saved_state())
@@ -123,34 +126,72 @@ class TestPrivateBaseActionIdentity(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(Player, "set", Document.set))
         self.enterContext(patch.object(Player, "find_one", classmethod(Document.find_one.__func__)))
 
+    def private_list(self, count: int) -> list[BaseLayout]:
+        bases = [self.shown.model_copy(update={
+            "id": PydanticObjectId(), "link": BASE_LINK.replace("AAAAA", f"AAAA{index}"),
+        }) for index in range(count)]
+        self.query.sort.return_value.to_list.return_value = bases
+        return bases
+
+    def control(self, components, label: str) -> str:
+        rows = components if isinstance(components, list) else [components]
+        return next(button.custom_id for row in rows for button in row.components if button.label == label)
+
+    async def test_arrow_keeps_the_chosen_embed_type(self) -> None:
+        # Given: three private bases listed as a Defense Log.
+        bases = self.private_list(3)
+        slash = MagicMock(spec=ipy.SlashContext, author=self.ctx.author, guild=self.ctx.guild)
+        slash.defer, slash.send = AsyncMock(), AsyncMock()
+        await self.cog.base_private_list.callback.func(self.cog, slash, embed_type="Defense Log")
+        # When: the owner presses the right arrow once.
+        self.ctx.custom_id = self.control(slash.send.await_args.kwargs["components"], "▶️")
+        await self.cog.p_base_pagination.callback.func(self.cog, self.ctx)
+        # Then: the second base is shown, still as a Defense Log.
+        embed = self.ctx.edit.await_args.kwargs["embed"]
+        self.assertIn(bases[1].link, embed.description)
+        self.assertEqual(embed.fields[-1].name, "**Defense Log**")
+
+    async def test_stale_preset_click_keeps_the_list_and_says_why(self) -> None:
+        # Given: the clicked base was deleted elsewhere while two others remain.
+        self.private_list(2)
+        self.ctx.custom_id = f"p_base_preset|Any|0|{PydanticObjectId()}|add"
+        # When: its Preset button is clicked.
+        await self.cog.p_base_preset.callback.func(self.cog, self.ctx)
+        # Then: the list is redrawn with a reason instead of losing every control.
+        edit = self.ctx.edit.await_args.kwargs
+        self.assertIn("no longer available", edit["content"])
+        self.assertNotEqual(edit["components"], [])
+        self.player_set.assert_not_awaited()
+
     async def test_legacy_delete_never_targets_a_replacement_at_the_same_index(self) -> None:
         # Given: the shown base was removed and another base now occupies index zero.
         self.ctx.custom_id = "p_base_delete|Any|0"
         # When: the old Delete button is clicked.
-        await self.click_private("p_base_delete")
-        # Then: the replacement is untouched and the user receives no deletion success.
+        status = await self.click_private("p_base_delete")
+        # Then: the replacement is untouched and the list says the base is gone.
         self.collection.delete_one.assert_not_awaited()
-        self.assertNotIn(str(SUCCESS_EMOJI), self.ctx.send.await_args.args[0])
+        self.ctx.edit_origin.assert_not_awaited()
+        self.assertIn("no longer available", status)
 
     async def test_legacy_preset_never_targets_a_replacement_at_the_same_index(self) -> None:
         # Given: the shown base is no longer the base at index zero.
         self.ctx.custom_id = "p_base_preset|Any|0"
         # When: its old Preset button is clicked.
-        await self.click_private("p_base_preset")
+        status = await self.click_private("p_base_preset")
         # Then: no preset changes to the replacement.
         self.player_set.assert_not_awaited()
-        self.assertNotIn(str(SUCCESS_EMOJI), self.ctx.send.await_args.args[0])
+        self.assertIn("no longer available", status)
 
     async def test_private_view_controls_include_the_shown_document_identity(self) -> None:
         # Given: the current page displays a particular persisted base.
         self.query.sort.return_value.to_list.return_value = [self.shown]
         # When: its controls are rendered through the real SDK objects.
-        await base_private_module.update_private_base_message(self.ctx, "Any", 0)
+        await base_private_module.update_private_base_message(self.ctx, "Any", "Performance", 0)
         # Then: mutation buttons bind the shown base instead of only a mutable list index.
         row = self.ctx.edit.await_args.kwargs["components"]
         mutation_ids = [button.custom_id for button in row.components[2:]]
         self.assertEqual(mutation_ids, [
-            f"p_base_preset|Any|0|{self.shown.id}|add", f"p_base_delete|Any|0|{self.shown.id}",
+            f"p_base_preset|Any|Performance|0|{self.shown.id}|add", f"p_base_delete|Any|Performance|0|{self.shown.id}",
         ])
 
     async def test_valid_legacy_delete_resolves_the_displayed_link(self) -> None:
@@ -160,23 +201,27 @@ class TestPrivateBaseActionIdentity(unittest.IsolatedAsyncioTestCase):
                 self.ctx.message.embeds[0].description = f"{displayed_link}\n*Expires later*"
                 self.ctx.custom_id = "p_base_delete|Any|0"
                 self.base_model.find_one.return_value = self.shown
-                # When: its original Delete control is used.
+                self.collection.delete_one.reset_mock()
+                # When: its original Delete control is used and then confirmed.
                 await self.click_private("p_base_delete")
-                # Then: the displayed link identifies the deleted document.
                 self.assertEqual(self.base_model.find_one.await_args.args[0], {
                     "quality": "Private", "builder_id": "111", "link": self.shown.link,
                 })
+                self.collection.delete_one.assert_not_awaited()
+                self.ctx.custom_id = self.control(self.ctx.edit_origin.await_args.kwargs["components"], "Confirm")
+                status = await self.click_private("p_base_delete_confirm")
+                # Then: the displayed link identifies the deleted document.
                 self.assertEqual(self.collection.delete_one.await_args.args[0], {
                     "_id": self.shown.id, "builder_id": "111", "quality": "Private", "district": self.shown.district,
                 })
-                self.assertIn(str(SUCCESS_EMOJI), self.ctx.send.await_args.args[0])
+                self.assertEqual(status, f"{SUCCESS_EMOJI} Base deleted.")
 
     async def test_bound_delete_uses_identity_when_list_position_changes(self) -> None:
         # Given: another base now occupies the index recorded by a newer message.
-        self.ctx.custom_id = f"p_base_delete|Any|0|{self.shown.id}"
+        self.ctx.custom_id = f"p_base_delete_confirm|Any|Performance|0|{self.shown.id}"
         self.base_model.find_one.return_value = self.shown
-        # When: the bound Delete control is clicked.
-        await self.click_private("p_base_delete")
+        # When: the bound deletion is confirmed.
+        await self.click_private("p_base_delete_confirm")
         # Then: only the document identified by the button is deleted.
         self.assertTrue(self.player_model.find_one.await_args_list)
         for player_read in self.player_model.find_one.await_args_list:
@@ -193,10 +238,10 @@ class TestPrivateBaseActionIdentity(unittest.IsolatedAsyncioTestCase):
         self.ctx.custom_id = "p_base_preset|Any|0"
         self.base_model.find_one.return_value = self.shown
         # When: the old Preset control is used.
-        await self.click_private("p_base_preset")
+        status = await self.click_private("p_base_preset")
         # Then: it persists that base even if list ordering has changed.
         self.player_set.assert_awaited_once_with({f"base_presets.{self.shown.district}": self.shown})
-        self.assertIn(str(SUCCESS_EMOJI), self.ctx.send.await_args.args[0])
+        self.assertEqual(status, f"{SUCCESS_EMOJI} Preset set for {self.shown.district}.")
 
     async def test_stale_preset_remove_does_not_replace_a_new_preset(self) -> None:
         # Given: another action replaced the preset after this Remove button was shown.
@@ -227,7 +272,7 @@ class TestPrivateBaseActionIdentity(unittest.IsolatedAsyncioTestCase):
         # Given: one base remains after deleting the old page at index one.
         self.query.sort.return_value.to_list.return_value = [self.shown]
         # When: the list refreshes using that old index.
-        await base_private_module.update_private_base_message(self.ctx, "Any", 1)
+        await base_private_module.update_private_base_message(self.ctx, "Any", "Performance", 1)
         # Then: it shows the remaining base and leaves a usable bound control.
         self.assertIn(self.shown.link, self.ctx.edit.await_args.kwargs["embed"].description)
 
@@ -253,7 +298,7 @@ class TestPrivateBaseActionIdentity(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(update, {"$set": {"builder_id": "222"}})
 
     async def test_remove_and_delete_preserve_preset_replaced_at_write_boundary(self) -> None:
-        for command in ("p_base_preset", "p_base_delete"):
+        for command in ("p_base_preset", "p_base_delete_confirm"):
             with self.subTest(command=command):
                 # Given: the callback reads preset A before another command writes B.
                 self.base_model.find_one.return_value = self.shown
@@ -264,7 +309,7 @@ class TestPrivateBaseActionIdentity(unittest.IsolatedAsyncioTestCase):
                     self.shown.district: self.replacement.to_ref(),
                 })
                 suffix = "|remove" if command == "p_base_preset" else ""
-                self.ctx.custom_id = f"{command}|Any|0|{self.shown.id}{suffix}"
+                self.ctx.custom_id = f"{command}|Any|Performance|0|{self.shown.id}{suffix}"
                 with patch('elo_bot.extensions.base.private.update_private_base_message', new=AsyncMock()):
                     # When: the actual model reaches its Mongo write boundary.
                     await getattr(self.cog, command).callback.func(self.cog, self.ctx)
@@ -332,12 +377,9 @@ class TestPrivateBaseActionIdentity(unittest.IsolatedAsyncioTestCase):
                     return DeleteResult({"n": int(deleted)}, acknowledged=True)
 
                 self.collection.delete_one.side_effect = delete_one
-                self.ctx.send.reset_mock()
-                self.ctx.custom_id = f"p_base_delete|Any|0|{self.shown.id}"
-                with patch('elo_bot.extensions.base.private.update_private_base_message', new=AsyncMock()):
-                    # When: the old owner clicks the bound Delete control.
-                    await self.cog.p_base_delete.callback.func(self.cog, self.ctx)
-                # Then: the changed base survives and the callback does not report deletion.
+                self.ctx.custom_id = f"p_base_delete_confirm|Any|Performance|0|{self.shown.id}"
+                # When: the old owner confirms the bound deletion.
+                status = await self.click_private("p_base_delete_confirm")
+                # Then: the changed base survives and the list says nothing was deleted.
                 self.assertFalse(deleted)
-                self.assertNotIn(str(SUCCESS_EMOJI), self.ctx.send.await_args.args[0])
-                self.assertEqual(self.ctx.edit.await_args.kwargs["components"], [])
+                self.assertIn("Nothing was deleted", status)

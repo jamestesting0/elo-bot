@@ -122,15 +122,18 @@ class TestIssue25BaseCreation(unittest.IsolatedAsyncioTestCase):
         ))
         self.screenshot = SimpleNamespace(url="https://cdn.example/submitted.webp")
 
-    def assert_created_base(self, quality: str, builder_id: str | None) -> None:
+    def assert_created_base(self, quality: str, builder_id: str | None, *, receipt: bool = True) -> None:
         self.collection.insert_one.assert_awaited_once()
         self.assertEqual(len(self.rows), 1)
         row = next(iter(self.rows.values()))
         self.assertEqual(row["link"], BASE_LINK)
         self.assertEqual(row["quality"], quality)
         self.assertEqual(row["builder_id"], builder_id)
-        self.ctx.send.assert_awaited_once()
-        self.assertIn(str(SUCCESS_EMOJI), self.ctx.send.await_args.args[0])
+        if receipt:
+            self.ctx.send.assert_awaited_once()
+            self.assertIn(str(SUCCESS_EMOJI), self.ctx.send.await_args.args[0])
+        else:
+            self.ctx.send.assert_not_awaited()
         self.assertEqual(row["expiration_date"], EXPECTED_EXPIRATION)
 
     async def test_submission_acceptance_persists_fifteen_day_expiration(self) -> None:
@@ -139,8 +142,9 @@ class TestIssue25BaseCreation(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertEqual(self.pending_row["resolution"]["phase"], "accepted")
+        # The edited review message confirms the acceptance; no private receipt repeats it.
         self.ctx.message.edit.assert_awaited_once()
-        self.assert_created_base("Great", "456")
+        self.assert_created_base("Great", "456", receipt=False)
         self.assertEqual(self.pending_row["resolution"]["expiration_date"], EXPECTED_EXPIRATION)
 
     async def test_public_add_persists_fifteen_day_expiration(self) -> None:

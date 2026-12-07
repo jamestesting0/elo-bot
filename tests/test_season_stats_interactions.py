@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
 from pymongo.errors import PyMongoError
+from tests._contexts import track_acknowledgement
 from tests._season_stats_fixture import row
 
 import elo_bot.extensions.season as commands
@@ -50,13 +51,14 @@ class TestSeasonStatsInteractions(unittest.IsolatedAsyncioTestCase):
         ctx.client = self.bot
         self.bot.http = SimpleNamespace(post_followup=AsyncMock())
         self.bot.app = SimpleNamespace(id=99)
+        self.bot.cache = MagicMock()
         ctx.token = "TEST_TOKEN"
         ctx.message = SimpleNamespace(
             interaction=SimpleNamespace(user=SimpleNamespace(id=100)),
             embeds=[stats_embed(self.windows[0], self.stats)],
             components=stats_controls(self.windows, 0),
         )
-        return ctx
+        return track_acknowledgement(ctx) if kind is not ipy.SlashContext else ctx
 
     async def test_initial_public_and_hidden_response_uses_current_page(self):
         # Given / When / Then: either visibility produces the current page and the same totals.

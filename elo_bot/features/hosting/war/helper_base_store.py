@@ -7,6 +7,7 @@ import anyio
 import interactions as ipy
 
 from elo_bot.features.hosting.helper_progress import HelperProgressEdits
+from elo_bot.discord.interactions import refuse_other_user
 
 import elo_bot.features.hosting.war.stored_bases as stored_bases
 from elo_bot.integrations.helper_api import (
@@ -164,8 +165,8 @@ async def _run_stored_base_job_interactively(
 
         requester_id = str(ctx.author.id)
 
-        def is_requester(event: ipy.events.Component) -> bool:
-            return str(event.ctx.author.id) == requester_id
+        def is_requester(component_ctx: ipy.ComponentContext) -> bool:
+            return str(component_ctx.author.id) == requester_id
 
         async def wait_for_cancellation() -> None:
             nonlocal cancel_available, cancellation_requested
@@ -174,9 +175,11 @@ async def _run_stored_base_job_interactively(
                     await runtime.bot.wait_for_component(
                         components=cancel_button,
                         messages=int(progress_message.id),
-                        check=is_requester,
                     )
                 ).ctx
+                if not is_requester(component_ctx):
+                    await refuse_other_user(component_ctx)
+                    continue
                 async with progress_lock:
                     if not cancel_available:
                         with progress_edits.changing():

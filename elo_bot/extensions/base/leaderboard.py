@@ -4,7 +4,7 @@ import re
 import interactions as ipy
 
 import elo_bot.extensions.base.groups as groups
-from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.config.game import DISTRICT_CHOICES
 from elo_bot.config.presentation import (
     FOOTER_TEXT,
@@ -12,12 +12,33 @@ from elo_bot.config.presentation import (
 )
 from elo_bot.discord.embeds import embed_color, footer_image
 from elo_bot.db import BaseLayout
+from elo_bot.discord.interactions import reply_privately
 from elo_bot.discord.pagination import (
     InvalidPageError, build_offset_pager, build_page_jump_modal, clamp_page_offset, parse_page_number,
 )
 from elo_bot.extensions.base.groups import BASE_QUALITY_CHOICES
 from elo_bot.features.bases.layouts.queries import sort_bases
 from elo_bot.features.bases.layouts.ui import _parse_base_lb_title, construct_base_leaderboard_string
+
+
+_DISTRICTS = ("Capital Peak", "Wizard Valley", "Barbarian Camp", "Balloon Lagoon", "Builder's Workshop",
+              "Dragon Cliffs", "Golem Quarry", "Skeleton Park", "Goblin Mines")
+_QUALITIES = ("Average", "Good", "Great", "Excellent")
+
+
+def _base_leaderboard_selects(district: str, quality: str) -> list[ipy.ActionRow]:
+    return [
+        ipy.ActionRow(ipy.StringSelectMenu(
+            *(ipy.StringSelectOption(label=name, value=name, default=name == district) for name in _DISTRICTS),
+            placeholder="📊 Select the district type",
+            custom_id="district_type_select",
+        )),
+        ipy.ActionRow(ipy.StringSelectMenu(
+            *(ipy.StringSelectOption(label=name, value=name, default=name == quality) for name in _QUALITIES),
+            placeholder="🏷️ Select the base quality",
+            custom_id="base_quality_select",
+        )),
+    ]
 
 
 class BaseLeaderboardCommands:
@@ -51,32 +72,8 @@ class BaseLeaderboardCommands:
 
         leaderboard = await construct_base_leaderboard_string(self.bot, bases_sorted)
 
-        district_type_select = ipy.StringSelectMenu(
-            ipy.StringSelectOption(label="Capital Peak", value="Capital Peak"),
-            ipy.StringSelectOption(label="Wizard Valley", value="Wizard Valley"),
-            ipy.StringSelectOption(label="Barbarian Camp", value="Barbarian Camp"),
-            ipy.StringSelectOption(label="Balloon Lagoon", value="Balloon Lagoon"),
-            ipy.StringSelectOption(label="Builder's Workshop", value="Builder's Workshop"),
-            ipy.StringSelectOption(label="Dragon Cliffs", value="Dragon Cliffs"),
-            ipy.StringSelectOption(label="Golem Quarry", value="Golem Quarry"),
-            ipy.StringSelectOption(label="Skeleton Park", value="Skeleton Park"),
-            ipy.StringSelectOption(label="Goblin Mines", value="Goblin Mines"),
-            placeholder="📊 Select the district type",
-            custom_id="district_type_select"
-        )
-
-        base_quality_select = ipy.StringSelectMenu(
-            ipy.StringSelectOption(label="Average", value="Average"),
-            ipy.StringSelectOption(label="Good", value="Good"),
-            ipy.StringSelectOption(label="Great", value="Great"),
-            ipy.StringSelectOption(label="Excellent", value="Excellent"),
-            placeholder="🏷️ Select the base quality",
-            custom_id="base_quality_select"
-        )
-
         components = [
-            ipy.ActionRow(district_type_select),
-            ipy.ActionRow(base_quality_select),
+            *_base_leaderboard_selects(district, quality),
             build_offset_pager("base_lb", 0, len(bases_sorted), LB_ENTRIES_PER_PAGE),
         ]
 
@@ -102,6 +99,7 @@ class BaseLeaderboardCommands:
         if str(original_user) != str(ctx.author.id):
             await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
             return
+        await ctx.defer(edit_origin=True)
 
         district, quality = _parse_base_lb_title(ctx.message.embeds[0].title)
         _, requested_offset = ctx.custom_id.split("|")
@@ -114,63 +112,30 @@ class BaseLeaderboardCommands:
 
     @ipy.component_callback("district_type_select")
     async def district_type_select(self, ctx: ipy.ComponentContext):
-        await ctx.defer(ephemeral=True)
-
-        original_user = ctx.message.interaction.user.id if ctx.message.interaction else ctx.author.id
-        if str(original_user) != str(ctx.author.id):
-            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
-                           ephemeral=True)
-
-            return
-
-        district = ctx.values[0]
         _, quality = _parse_base_lb_title(ctx.message.embeds[0].title)
-
-        bases_sorted = await sort_bases(BaseLayout.find(BaseLayout.district == district, BaseLayout.quality == quality))
-        if not bases_sorted:
-            await ctx.send(f"There are not bases submitted for **{district}**...", ephemeral=True)
-            return
-
-        leaderboard = await construct_base_leaderboard_string(self.bot, bases_sorted)
-
-        ctx.message.embeds[0].title = f"**Best Performing {district} Bases ({quality})**"
-        ctx.message.embeds[0].description = leaderboard
-
-        ctx.message.components[2] = build_offset_pager("base_lb", 0, len(bases_sorted), LB_ENTRIES_PER_PAGE)
-
-        await ctx.edit(ctx.message, embeds=ctx.message.embeds, components=ctx.message.components)
-
-        await ctx.send(f"{SUCCESS_EMOJI} The district type is changed to `{district}`.", ephemeral=True)
+        await self._show_base_leaderboard(ctx, ctx.values[0], quality)
 
     @ipy.component_callback("base_quality_select")
     async def base_quality_select(self, ctx: ipy.ComponentContext):
-        await ctx.defer(ephemeral=True)
+        district, _ = _parse_base_lb_title(ctx.message.embeds[0].title)
+        await self._show_base_leaderboard(ctx, district, ctx.values[0])
 
+    async def _show_base_leaderboard(self, ctx: ipy.ComponentContext, district: str, quality: str) -> None:
         original_user = ctx.message.interaction.user.id if ctx.message.interaction else ctx.author.id
         if str(original_user) != str(ctx.author.id):
-            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
-                           ephemeral=True)
-
+            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
             return
-
-        district, _ = _parse_base_lb_title(ctx.message.embeds[0].title)
-        quality = ctx.values[0]
+        await ctx.defer(edit_origin=True)
 
         bases_sorted = await sort_bases(BaseLayout.find(BaseLayout.district == district, BaseLayout.quality == quality))
-        if not bases_sorted:
-            await ctx.send(f"There are no bases submitted for **{district}** with quality **{quality}**...", ephemeral=True)
-            return
-
         leaderboard = await construct_base_leaderboard_string(self.bot, bases_sorted)
-
-        ctx.message.embeds[0].title = f"**Best Performing {district} Bases ({quality})**"
-        ctx.message.embeds[0].description = leaderboard
-
-        ctx.message.components[2] = build_offset_pager("base_lb", 0, len(bases_sorted), LB_ENTRIES_PER_PAGE)
-
-        await ctx.edit(ctx.message, embeds=ctx.message.embeds, components=ctx.message.components)
-
-        await ctx.send(f"{SUCCESS_EMOJI} The base quality is changed to `{quality}`.", ephemeral=True)
+        embed = ctx.message.embeds[0]
+        embed.title = f"**Best Performing {district} Bases ({quality})**"
+        embed.description = leaderboard or "Not enough data."
+        await ctx.edit_origin(embeds=[embed], components=[
+            *_base_leaderboard_selects(district, quality),
+            build_offset_pager("base_lb", 0, len(bases_sorted), LB_ENTRIES_PER_PAGE),
+        ])
 
     @ipy.component_callback("base_lb_page")
     async def base_lb_page_button(self, ctx: ipy.ComponentContext):
@@ -194,21 +159,21 @@ class BaseLeaderboardCommands:
             await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
                            ephemeral=True)
             return
+        await ctx.defer(edit_origin=True)
 
         district, quality = _parse_base_lb_title(message.embeds[0].title)
         bases_sorted = await sort_bases(
             BaseLayout.find(BaseLayout.district == district, BaseLayout.quality == quality)
         )
         if not bases_sorted:
-            await ctx.send(f"{ERROR_EMOJI} There are no bases submitted for **{district}** anymore.",
-                           ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} There are no bases submitted for **{district}** anymore.")
             return
 
         total_pages = math.ceil(len(bases_sorted) / LB_ENTRIES_PER_PAGE)
         try:
             page = parse_page_number(response["page"], total_pages)
         except InvalidPageError as error:
-            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} {error}")
             return
 
         starting_index = (page - 1) * LB_ENTRIES_PER_PAGE

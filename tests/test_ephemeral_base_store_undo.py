@@ -47,7 +47,8 @@ class TestEphemeralBaseStoreUndo(unittest.IsolatedAsyncioTestCase):
             new=AsyncMock(return_value=terminal_job("remove_bases", "succeeded"))))
 
     async def initial_response(self, payload, *_args, **_kwargs):
-        if payload["type"] == 5:
+        if payload["type"] in (ipy.CallbackType.DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE,
+                               ipy.CallbackType.DEFERRED_UPDATE_MESSAGE):
             return None
         return await self.fixture.post_followup(payload["data"], None, None)
 
@@ -97,9 +98,15 @@ class TestEphemeralBaseStoreUndo(unittest.IsolatedAsyncioTestCase):
         else:
             self.assertIsNone(self.case.match.participants[0].base_store)
             self.assertFalse(self.case.match.participants[0].opponent_bases_stored)
-            self.assertTrue(responses[-1].startswith(str(SUCCESS_EMOJI)))
-            self.assertEqual(self.fixture.messages[90]["embeds"][0]["title"], "**Base Storage Undone**")
-            self.assertFalse(self.fixture.messages[90]["embeds"][0].get("description"))
+            retired = self.fixture.messages[90]["embeds"][0]
+            self.assertEqual(retired["title"], "**Base Storage Undone**")
+            if manual:
+                # Nobody removed the bases, so the retired message keeps the reminder instead of a private receipt.
+                self.assertIn("removed from the clans", retired["description"])
+                self.assertFalse(any(response.startswith(str(SUCCESS_EMOJI)) for response in responses))
+            else:
+                self.assertTrue(responses[-1].startswith(str(SUCCESS_EMOJI)))
+                self.assertFalse(retired.get("description"))
         self.transcript = deepcopy(self.fixture.transcript)
 
     async def test_helper_undo_from_ephemeral_recovery_clears_once_and_repaints(self) -> None:

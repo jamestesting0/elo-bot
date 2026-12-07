@@ -188,7 +188,7 @@ class TestLeaderboardCommands(unittest.IsolatedAsyncioTestCase):
             )
         ]
         ctx.message.components = [MagicMock(), MagicMock(), MagicMock()]
-        ctx.edit_origin = AsyncMock()
+        ctx.edit_origin, ctx.defer = AsyncMock(), AsyncMock()
         ctx.send = AsyncMock()
 
         # When: the user navigates back to page one

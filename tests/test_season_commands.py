@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
 
+from tests._contexts import track_acknowledgement
 from elo_bot.extensions.season import SeasonCommands
 from elo_bot.config.presentation import LB_ENTRIES_PER_PAGE
 
@@ -153,8 +154,8 @@ class TestSeasonPagination(unittest.IsolatedAsyncioTestCase):
         ctx.message.components = [MagicMock()]
         ctx.message.edit = AsyncMock()
         ctx.edit = AsyncMock()
-        ctx.defer = AsyncMock()
         ctx.send = AsyncMock()
+        track_acknowledgement(ctx)
 
         # When: the owner submits the final page number
         await self.cog.season_lb_page_modal.callback.func(self.cog, ctx, page="2")
@@ -168,7 +169,7 @@ class TestSeasonPagination(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(ctx.message.components[0].components[2].disabled)
         ctx.edit.assert_awaited_once()
         ctx.message.edit.assert_not_awaited()
-        ctx.defer.assert_not_awaited()
+        ctx.defer.assert_awaited_once_with(edit_origin=True)
         ctx.send.assert_not_awaited()
 
     @patch("elo_bot.extensions.season.Season")
@@ -187,17 +188,21 @@ class TestSeasonPagination(unittest.IsolatedAsyncioTestCase):
         ctx.message.components = [MagicMock()]
         ctx.message.edit = AsyncMock()
         ctx.edit = AsyncMock()
-        ctx.defer = AsyncMock()
         ctx.send = AsyncMock()
+        ctx.client, ctx.token = MagicMock(), "token"
+        ctx.client.http.post_followup = AsyncMock()
+        track_acknowledgement(ctx)
 
         # When: the owner submits the stale page number
         await self.cog.season_lb_page_modal.callback.func(self.cog, ctx, page="2")
 
-        # Then: fresh bounds reject it without editing
-        self.assertIn("between 1 and 1", ctx.send.await_args.args[0])
+        # Then: fresh bounds reject it privately without editing
+        reply = ctx.client.http.post_followup.await_args.args[0]
+        self.assertIn("between 1 and 1", reply["content"])
+        self.assertEqual(reply["flags"], ipy.MessageFlags.EPHEMERAL)
+        ctx.send.assert_not_awaited()
         ctx.edit.assert_not_awaited()
         ctx.message.edit.assert_not_awaited()
-        ctx.defer.assert_not_awaited()
 
 
 if __name__ == "__main__":

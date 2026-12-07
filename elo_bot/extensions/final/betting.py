@@ -12,7 +12,8 @@ from elo_bot.core.finals import FinalError, ROUND_NODES, round_of
 from elo_bot.db import EloFinal
 from elo_bot.db.token_models import FinalBet, FinalBettingMarket, TokenWallet
 from elo_bot.discord.members import member_guild
-from elo_bot.discord.pagination import InvalidPageError, build_page_jump_modal, send_deferred_page_error
+from elo_bot.discord.interactions import reply_privately
+from elo_bot.discord.pagination import InvalidPageError, build_page_jump_modal
 from elo_bot.features.finals.embeds import final_embed
 from elo_bot.features.finals.labels import final_member_names
 from elo_bot.extensions.final.checks import final_action
@@ -115,7 +116,7 @@ class Betting:
         try:
             embed, controls = await bets_view(edition, market, str(ctx.author.id), side, page, await member_guild(ctx))
         except InvalidPageError as error:
-            await send_deferred_page_error(ctx, str(error))
+            await reply_privately(ctx, f"{ERROR_EMOJI} {error}")
             return
         if isinstance(ctx, ipy.ModalContext):
             await ctx.edit("@original", embed=embed, components=controls)

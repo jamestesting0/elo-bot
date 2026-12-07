@@ -6,6 +6,7 @@ from datetime import datetime
 import coc
 import interactions as ipy
 
+from elo_bot.discord.interactions import reply_privately
 from elo_bot.discord.message_edits import edit_channel_message
 from elo_bot.discord import runtime
 from elo_bot.app.error_reports import (
@@ -21,25 +22,28 @@ from elo_bot.config.settings import COC_API_EMAIL, COC_API_KEYS, COC_API_PASSWOR
 async def report_error(ctx: ipy.SlashContext | ipy.ModalContext | ipy.ComponentContext, error):
     full_error = log_error_traceback(error)
 
+    # The ID is unique per error: no static callback handles it, so only this wait may answer the click.
     report_button = ipy.Button(
         style=ipy.ButtonStyle.DANGER,
         label="Report Bug",
-        custom_id="report_bug_button",
+        custom_id=f"report_bug|{ctx.id}",
         emoji=ipy.PartialEmoji(name="📢")
     )
 
-    message = await ctx.send(f"{ERROR_EMOJI} An unexpected error has occurred. Please try again!\n\n"
-                             f"*If you believe this is a bug, please press the `Report Bug` button! Thanks!*",
-                             components=report_button, ephemeral=True)
+    error_line = f"{ERROR_EMOJI} An unexpected error has occurred. Please try again!"
+    message = await reply_privately(ctx, f"{error_line}\n\n"
+                                         f"*If you believe this is a bug, please press the `Report Bug` button! Thanks!*",
+                                    components=[ipy.ActionRow(report_button)])
 
     try:
         res: ipy.ComponentContext = (
             await runtime.bot.wait_for_component(messages=message, components=report_button, timeout=180)
         ).ctx
     except asyncio.TimeoutError:
+        await ctx.edit(message, content=error_line, components=[])
         return
 
-    await res.defer(ephemeral=True)
+    await res.defer(edit_origin=True)
 
     if isinstance(ctx, ipy.ComponentContext):
         error_info = f"Component: `{ctx.custom_id}`"
@@ -85,11 +89,13 @@ async def report_error(ctx: ipy.SlashContext | ipy.ModalContext | ipy.ComponentC
     delivered = await send_error_to_owner(embed, components=button)
     delivered = await copy_error_to_channel(embed) or delivered
     if not delivered:
+        await res.edit_origin(content=f"{error_line}\n\n{ERROR_EMOJI} The bug report could not be delivered.",
+                              components=[])
         raise RuntimeError("The bug report reached neither the owner nor the bug report channel.")
 
-    await res.send(f"{SUCCESS_EMOJI} Thanks for reporting the bug! A message has been sent "
-                   f"to the bot developer, there will be a fix **ASAP**!",
-                   ephemeral=True)
+    await res.edit_origin(content=f"{SUCCESS_EMOJI} Thanks for reporting the bug! A message has been sent "
+                                  f"to the bot developer, there will be a fix **ASAP**!",
+                          components=[])
 
 
 @ipy.listen(ipy.events.Error, disable_default_listeners=True)
@@ -199,25 +205,20 @@ async def on_component_error(event: ipy.events.ComponentError):
     if isinstance(error, ipy.errors.MaxConcurrencyReached):
         bucket = error.max_conc.bucket
         bucket_name = "user" if bucket is ipy.Buckets.DEFAULT else bucket.name.lower()
-        await ctx.send(
-            f"{ERROR_EMOJI} This command can only be used {error.max_conc.concurrent} time(s) at once "
+        await reply_privately(
+            ctx, f"{ERROR_EMOJI} This command can only be used {error.max_conc.concurrent} time(s) at once "
             f"per {bucket_name}.",
-            ephemeral=True,
         )
         return
 
     if isinstance(error, ipy.errors.CommandCheckFailure):
-        await ctx.send(f"{ERROR_EMOJI} You do not have permission to interact with this component!",
-                       ephemeral=True)
+        await reply_privately(ctx, f"{ERROR_EMOJI} You do not have permission to interact with this component!")
     elif isinstance(error, coc.errors.GatewayError):
-        await ctx.send(f"{ERROR_EMOJI} Clash of Clans' API server is having some unexpected issues.",
-                       ephemeral=True)
+        await reply_privately(ctx, f"{ERROR_EMOJI} Clash of Clans' API server is having some unexpected issues.")
     elif isinstance(error, coc.errors.Maintenance):
-        await ctx.send(f"{ERROR_EMOJI} Clash of Clans is currently under maintenance.",
-                       ephemeral=True)
+        await reply_privately(ctx, f"{ERROR_EMOJI} Clash of Clans is currently under maintenance.")
     elif "Unknown interaction" in str(error):
-        await ctx.send(f"{ERROR_EMOJI} Looks like something is wrong with Discord, please try again later.",
-                       ephemeral=True)
+        await reply_privately(ctx, f"{ERROR_EMOJI} Looks like something is wrong with Discord, please try again later.")
     else:
         await report_error(ctx, error)
 
@@ -228,17 +229,13 @@ async def on_modal_error(event: ipy.events.ModalError):
     error = event.error
 
     if isinstance(error, ipy.errors.CommandCheckFailure):
-        await ctx.send(f"{ERROR_EMOJI} You do not have permission to interact with this component!",
-                       ephemeral=True)
+        await reply_privately(ctx, f"{ERROR_EMOJI} You do not have permission to interact with this component!")
     elif isinstance(error, coc.errors.GatewayError):
-        await ctx.send(f"{ERROR_EMOJI} Clash of Clans' API server is having some unexpected issues.",
-                       ephemeral=True)
+        await reply_privately(ctx, f"{ERROR_EMOJI} Clash of Clans' API server is having some unexpected issues.")
     elif isinstance(error, coc.errors.Maintenance):
-        await ctx.send(f"{ERROR_EMOJI} Clash of Clans is currently under maintenance.",
-                       ephemeral=True)
+        await reply_privately(ctx, f"{ERROR_EMOJI} Clash of Clans is currently under maintenance.")
     elif "Unknown interaction" in str(error):
-        await ctx.send(f"{ERROR_EMOJI} Looks like something is wrong with Discord, please try again later.",
-                       ephemeral=True)
+        await reply_privately(ctx, f"{ERROR_EMOJI} Looks like something is wrong with Discord, please try again later.")
     else:
         await report_error(ctx, error)
 

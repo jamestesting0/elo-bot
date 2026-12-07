@@ -3,6 +3,7 @@ from typing import Final, assert_never
 
 import interactions as ipy
 
+from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.discord.embeds import embed_color
 
 
@@ -69,13 +70,13 @@ class HelpCommands(ipy.Extension):
     @ipy.component_callback("help_category_select")
     async def help_category_select(self, ctx: ipy.ComponentContext) -> None:
         if str(ctx.message.interaction.user.id) != str(ctx.author.id):
-            await ctx.send("You cannot use another user's help menu.", ephemeral=True)
+            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
             return
 
         categories = self._categories()
         selected = ctx.values[0]
         if selected not in categories:
-            await ctx.send("That help category is unavailable.", ephemeral=True)
+            await ctx.send(f"{ERROR_EMOJI} That help category is unavailable.", ephemeral=True)
             return
 
         await ctx.edit_origin(

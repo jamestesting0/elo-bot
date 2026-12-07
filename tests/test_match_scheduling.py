@@ -8,6 +8,7 @@ from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from elo_bot.db import BaseStore, Match, Participant
 from elo_bot.db.publication_models import MatchMessagePublication
 from elo_bot.extensions.match import MatchCommands, hosting
+from tests._contexts import private_reply, private_reply_context
 
 
 class TestMatchScheduling(unittest.IsolatedAsyncioTestCase):
@@ -134,9 +135,8 @@ class TestMatchScheduling(unittest.IsolatedAsyncioTestCase):
         ctx.author.id = 999
         ctx.custom_id = f"{action}|TOKEN|{player}"
         ctx.message = MagicMock(spec=ipy.Message, id=55, embeds=[embed])
-        ctx.defer = AsyncMock()
         ctx.send = AsyncMock()
-        return ctx
+        return private_reply_context(ctx)
 
     async def test_selecting_a_scheduled_clan_saves_the_choice_without_claiming_the_resource(self) -> None:
         self.match.is_war = False
@@ -178,7 +178,7 @@ class TestMatchScheduling(unittest.IsolatedAsyncioTestCase):
 
         # Then: the schedule keeps the clan Start Match can use.
         update.assert_not_awaited()
-        self.assertEqual(ctx.send.await_args.args[0], f"{ERROR_EMOJI} Select the clan that holds the stored bases.")
+        self.assertEqual(private_reply(ctx), f"{ERROR_EMOJI} Select the clan that holds the stored bases.")
 
     async def test_start_match_rejects_unauthorized_unconfigured_and_old_buttons(self) -> None:
         for roles, clan, message_id, expected in (

@@ -833,8 +833,10 @@ class TestMatchCommands(MatchCommandsCase):
         )
         ctx.message.delete.assert_not_awaited()
         self.assertEqual(ctx.message.edit.await_args.kwargs["components"], [])
-        ctx.send.assert_called()
-        self.assertIn("undone", ctx.send.call_args[0][0])
+        retired = ctx.message.edit.await_args.kwargs["embeds"][0]
+        self.assertEqual(retired["title"], "**Base Storage Undone**")
+        self.assertIn("removed from the clans", retired["description"])
+        ctx.send.assert_not_awaited()
 
     @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))
     async def test_failed_manual_store_recovery_does_not_claim_undo_was_restored(self, mock_match):

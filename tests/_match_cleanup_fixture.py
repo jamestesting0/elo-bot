@@ -6,7 +6,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import anyio
 import interactions as ipy
 from elo_bot.extensions import thread as thread_commands
-from elo_bot.extensions import match as match_commands
 from elo_bot.config.ids import LVL2_ROLES, MATCH_CHANNEL
 from elo_bot.db import Match
 from tests import _result_finalization_fixture as result_fixture
@@ -23,6 +22,7 @@ from elo_bot.db import Participant
 from tests._patch_sites import patch_sites
 import elo_bot.extensions.match as match_module
 from tests._patch_sites import MATCH_MODULE_FAMILY, patch_family
+from tests._contexts import PROMPT_CONFIRM, prompt_context
 
 
 class PendingMatchStateMixin:
@@ -74,8 +74,9 @@ class ReservedThreadStateMixin:
         self.ctx = MagicMock(custom_id="delete_thread|TOKEN", defer=AsyncMock(), edit=AsyncMock(),
             send=AsyncMock(return_value=MagicMock(id=123)), channel=self.channel,
             author=MagicMock(id=999, roles=[MagicMock(id=LVL2_ROLES[0])]))
-        self.confirm = MagicMock(custom_id="confirm", channel=self.channel, edit_origin=AsyncMock(),
-                                 defer=AsyncMock(), send=AsyncMock())
+        prompt_context(self.ctx, self.runtime.fixture.state.bot)
+        self.confirm = MagicMock(custom_id=PROMPT_CONFIRM, channel=self.channel, edit_origin=AsyncMock(),
+                                 edit=AsyncMock(), defer=AsyncMock(), send=AsyncMock())
         self.runtime.fixture.state.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=self.confirm))
         self.clear = self.enterContext(patch_sites(('elo_bot.features.matches.thread_cleanup.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new=AsyncMock(wraps=storage.clear_match_base_stores)))
         self.enterContext(patch.object(thread_cleanup, "clear_match_base_stores", new=self.clear))
@@ -130,13 +131,13 @@ class ThreadReservationStateMixin:
         async def countdown(_seconds: float) -> None:
             self.assertFalse(self.reservation_lock.locked())
             self.assertIsInstance(await self.reserve(), PreparedBaseStore)
-        self.enterContext(patch.object(match_commands.asyncio, "sleep", new=countdown))
+        self.enterContext(patch.object(thread_cleanup.asyncio, "sleep", new=countdown))
         await self.invoke(callback)
         self.case.channel.delete.assert_not_awaited()
         self.assertTrue(self.case.runtime.alive)
         self.assertIsNotNone(self.case.runtime.fixture.match["participants"][0]["base_store"])
-        reply = self.case.confirm.send if callback == "slash" else self.case.ctx.send
-        self.assertIn("reserved bases", reply.await_args.args[0])
+        # The countdown already answered the confirm click, so the refusal replaces it.
+        self.assertIn("reserved bases", self.case.confirm.edit.await_args.kwargs["content"])
 
 
 class MatchCleanupStateMixin:
@@ -179,13 +180,14 @@ class MatchCleanupStateMixin:
         self.ctx.message.components = []
         self.ctx.message.edit, self.ctx.edit_origin = AsyncMock(), AsyncMock()
         self.ctx.edit, self.ctx.delete = AsyncMock(), AsyncMock()
-        self.confirm = MagicMock(custom_id="confirm", channel=self.ctx.channel, defer=AsyncMock(),
+        prompt_context(self.ctx, self.bot)
+        self.confirm = MagicMock(custom_id=PROMPT_CONFIRM, channel=self.ctx.channel, defer=AsyncMock(),
                                  edit_origin=AsyncMock(), send=AsyncMock())
         self.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=self.confirm))
         self.free = self.enterContext(patch.object(thread_cleanup, "free_clan", new_callable=AsyncMock))
         self.enterContext(patch_sites(('elo_bot.features.matches.thread_cleanup.free_clan', 'elo_bot.extensions.match.results.free_match_clans'), new=self.free))
         self.enterContext(patch.object(thread_cleanup, "remove_helper_task", new_callable=AsyncMock))
-        self.enterContext(patch.object(thread_commands.asyncio, "sleep", new_callable=AsyncMock))
+        self.enterContext(patch.object(thread_cleanup.asyncio, "sleep", new_callable=AsyncMock))
         self.enterContext(patch.object(storage, "retire_stored_base_message", new_callable=AsyncMock))
         self.enterContext(patch.object(storage, "sync_base_store_slots", new_callable=AsyncMock))
         self.player = MagicMock(last_cancel=None, save_changes=AsyncMock())

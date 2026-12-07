@@ -194,14 +194,13 @@ class TestSelfHostCancelVisibility(unittest.IsolatedAsyncioTestCase):
         component_ctx.edit_origin.side_effect = remove_stale_click
         click_count = 0
 
-        async def deliver_stale_click(*_args, check, **_kwargs) -> MagicMock:
+        async def deliver_stale_click(*_args, **_kwargs) -> MagicMock:
             nonlocal click_count
             click_count += 1
             if click_count == 1:
                 with anyio.fail_after(5):
                     await cutoff_applied.wait()
                 interaction = MagicMock(ctx=component_ctx)
-                self.assertTrue(check(interaction))
                 return interaction
             with anyio.fail_after(5):
                 await anyio.Event().wait()
@@ -249,11 +248,10 @@ class TestSelfHostCancelVisibility(unittest.IsolatedAsyncioTestCase):
                 await anyio.Event().wait()
             raise AssertionError("unreachable")
 
-        async def deliver_click(*_args, check, **_kwargs) -> MagicMock:
+        async def deliver_click(*_args, **_kwargs) -> MagicMock:
             with anyio.fail_after(5):
                 await monitor_started.wait()
             interaction = MagicMock(ctx=component_ctx)
-            self.assertTrue(check(interaction))
             return interaction
 
         async def accept_cancel(*_args, **_kwargs) -> None:

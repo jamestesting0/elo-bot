@@ -33,6 +33,7 @@ from elo_bot.core.match_results import (
 from elo_bot.db import Match
 from elo_bot.discord.decorators import acknowledge_privately
 from elo_bot.discord.concurrency import CHANNEL_USER_CONCURRENCY_BUCKET
+from elo_bot.discord.interactions import reply_privately
 from elo_bot.extensions.match.groups import result_group
 from elo_bot.features.hosting.self_hosted.invitations import invite_eligible_players
 from elo_bot.features.matches.controls import (
@@ -67,7 +68,7 @@ class MatchResultStoreCommands:
         match = await Match.find_one(Match.token == token)
         if match is None:
             await ctx.edit_origin(components=utils.misc_utils.disable_components(*ctx.message.components))
-            await ctx.send(f"{ERROR_EMOJI} Unable to fetch a valid match, the match has probably ended.")
+            await reply_privately(ctx, f"{ERROR_EMOJI} Unable to fetch a valid match, the match has probably ended.")
             return
 
         if is_final_match(match):

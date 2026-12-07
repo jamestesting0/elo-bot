@@ -141,7 +141,6 @@ class SelfCommands(ipy.Extension):
         has_store = participant.base_store is not None or participant.opponent_bases_stored
         if not has_store:
             if not await confirm_pending_opponent_bases(
-                    self.bot,
                     ctx,
                     PendingBaseConfirmation(match=match, player=index),
             ):

@@ -23,7 +23,7 @@ from elo_bot.features.finals.embeds import final_season_label
 
 
 _PUBLICATION_PLACEHOLDERS: Final = frozenset(("Updating…", "Updating...", "Loading…", "Loading..."))
-_SPECTATE_PREFIXES: Final = ("live_spectate|", "war_spectate|")
+_LIVE_SPECTATE_PREFIX: Final = "live_spectate|"
 FINAL_MATCH_PING: Final = f"<@&{FINAL_NOTIFICATION_ROLE}>"
 SCHEDULED_MATCH_TITLES: Final = frozenset(("**Match Scheduled**", "**Match Rescheduled**"))
 
@@ -71,8 +71,8 @@ def reason_description(reason: str | None) -> str | None:
     return f"**Reason:** {reason}" if reason else None
 
 
-def _is_spectate(component: ipy.BaseComponent) -> bool:
-    return str(getattr(component, "custom_id", "") or "").startswith(_SPECTATE_PREFIXES)
+def _is_live_spectate(component: ipy.BaseComponent) -> bool:
+    return str(getattr(component, "custom_id", "") or "").startswith(_LIVE_SPECTATE_PREFIX)
 
 
 def _is_link(component: ipy.BaseComponent) -> bool:
@@ -110,22 +110,23 @@ def with_watch_button(components: Sequence[ipy.BaseComponent], url: str | None) 
 
 async def mark_match_message_ended(message: ipy.Message, *, clear_controls: bool = False,
                                    description: str | None = None) -> None:
-    """Mark a match message ended; an ended match has nothing to spectate, so Spectate always goes.
+    """Mark a match message ended; a live match has nothing left to spectate, so its Spectate always goes.
 
-    A war side keeps its other controls (``clear_controls=False``): its scores can still be corrected.
+    A war side keeps its controls (``clear_controls=False``): its scores can still be corrected, and its clan can
+    still be spectated, since the war Spectate click decides who may be invited.
     ``description``, when given, replaces the embed's description, e.g. with a Final result's reason.
     """
     if not message.embeds:
         return
     code, status = match_title_parts(message.embeds[0].title)
     # Top-level components are usually action rows; other layout components hold no Spectate button.
-    has_spectate = any(_is_spectate(component) for row in message.components
-                       for component in getattr(row, "components", ()))
+    has_live_spectate = any(_is_live_spectate(component) for row in message.components
+                            for component in getattr(row, "components", ()))
     if (status != "**Match Ended**"
             or message.embeds[0].color != RED_COLOR
             or any(embed.description in _PUBLICATION_PLACEHOLDERS for embed in message.embeds)
             or (description is not None and message.embeds[0].description != description)
-            or (clear_controls and has_match_controls(message.components)) or has_spectate):
+            or (clear_controls and has_match_controls(message.components)) or has_live_spectate):
         embeds = deepcopy(message.embeds)
         embeds[0].title = match_title("**Match Ended**", code)
         embeds[0].color = RED_COLOR
@@ -133,12 +134,12 @@ async def mark_match_message_ended(message: ipy.Message, *, clear_controls: bool
             embeds[0].description = description
         if clear_controls:
             await edit_channel_message(message, embeds=match_message_embeds(embeds), components=link_rows(message.components))
-        elif has_spectate:
+        elif has_live_spectate:
             rows = []
             for row in message.components:
                 if not isinstance(row, ipy.ActionRow):
                     rows.append(row)
-                elif kept := [component for component in row.components if not _is_spectate(component)]:
+                elif kept := [component for component in row.components if not _is_live_spectate(component)]:
                     rows.append(ipy.ActionRow(*kept))
             await edit_channel_message(message, embeds=match_message_embeds(embeds), components=rows)
         else:

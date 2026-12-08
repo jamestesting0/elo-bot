@@ -95,6 +95,7 @@ async def store_live_match_results(
                     updates[f"participants.{player}.result"] = scores
                     updates[f"submitters.{player}"] = str(runtime.bot.user.id)
                 try:
+                    await fresh.ensure_submitters()
                     write = await fresh.get_pymongo_collection().update_one(query, {"$set": updates})
                 except PyMongoError:
                     await ctx.send(f"{ERROR_EMOJI} The results could not be confirmed as saved. "

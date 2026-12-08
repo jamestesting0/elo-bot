@@ -287,6 +287,14 @@ class Match(Document):
         self.persistent_host_clans = list(persistent_host_clans)
         self.model_fields_set.add("persistent_host_clans")
 
+    async def ensure_submitters(self) -> None:
+        """Initialize legacy rows before a dotted write so MongoDB retains the two-slot array."""
+        if "submitters" not in self.model_fields_set:
+            await self.get_pymongo_collection().update_one(
+                {"_id": self.id, "submitters": {"$exists": False}},
+                {"$set": {"submitters": [None, None]}},
+            )
+
     async def ensure_final_hosting_times(self) -> None:
         """Atomically retain ambiguous legacy hosting evidence without creating a start commitment."""
         if self.format == "elo_final_seven" and "final_hosting_times" not in self.model_fields_set:

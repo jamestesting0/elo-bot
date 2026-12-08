@@ -117,6 +117,7 @@ class TestMatchControlGeneration(unittest.IsolatedAsyncioTestCase):
         self.ctx.message.id = 200
         self.ctx.message.embeds[0].title = "**Match Ended**"
         self.ctx.custom_id = f"store_modal|TOKEN|0|{side_result_revision([None, None, None])}"
+        self.match.submitters = [None, None]
         collection = MagicMock(update_one=AsyncMock(return_value=UpdateResult({"n": 1}, True)))
         with (patch.object(Match, "get_pymongo_collection", return_value=collection),
               patch.object(Player, "find_one", new=AsyncMock(return_value=None)),

@@ -338,6 +338,8 @@ class MatchResultStoreCommands:
             owed = await _completion_steps(match, index)
             updates[f"result_completion_pending.{index}"] = owed
         if updates:
+            if all(updated_results):
+                await match.ensure_submitters()
             write = await update_match(match,
                 {**expected.binding_filter(), "result_operation": None,
                  "final_result_id": None, "final_result_operation": None, "final_superseded": {"$ne": True},
@@ -452,9 +454,12 @@ class MatchResultStoreCommands:
                 updates[field] = entries
                 updates[f"submitters.{player}"] = str(ctx.author.id) if side_complete else None
 
-        if updates and not await update_match(match, query, {"$set": updates}):
-            await ctx.send(f"{ERROR_EMOJI} The match changed. Check the current scores before retrying.", ephemeral=True)
-            return
+        if updates:
+            await match.ensure_submitters()
+            if not await update_match(match, query, {"$set": updates}):
+                await ctx.send(f"{ERROR_EMOJI} The match changed. Check the current scores before retrying.",
+                               ephemeral=True)
+                return
         if complete:
             await ctx.send(f"{SUCCESS_EMOJI} Both results stored.", ephemeral=True, components=ipy.Button(
                 style=ipy.ButtonStyle.GRAY, label="Submit Result", emoji="📥", custom_id=f"submit_button|{match.token}",
@@ -628,6 +633,7 @@ class MatchResultStoreCommands:
             return
 
         field = f"participants.{player}.result"
+        await match.ensure_submitters()
         write = await update_match(match,
             {**MatchMessageState.capture(match, player).binding_filter(), "result_operation": None,
              "recorded_match_id": None, "final_result_id": None, "final_result_operation": None,

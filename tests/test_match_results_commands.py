@@ -14,6 +14,7 @@ class TestMatchCommands(MatchCommandsCase):
         match = Match.model_construct(
             id=PydanticObjectId(), token="TOKEN", thread="12345", matched_time=1, is_war=False,
             hosts=["999", None], host_clans=["#CLAN", None], times=[100, None], old_msgs=[777, None],
+            submitters=[None, None],
             participants=[Participant(user_id="111", result=["2.80", "", ""]), Participant(user_id="222")],
         )
         message = MagicMock(id=777, embeds=[ipy.Embed(title="**Match Started**")], edit=AsyncMock())

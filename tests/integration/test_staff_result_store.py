@@ -539,6 +539,60 @@ class TestOpeningPostResultStore(FinalMongoCase):
         self.ended.assert_not_awaited()
         self.retired.assert_not_awaited()
 
+    async def test_staff_store_keeps_the_submitters_array_valid_on_a_legacy_war(self):
+        collection = Match.get_pymongo_collection()
+        row = await self.raw()
+        del row["submitters"]
+        await collection.delete_one({"_id": self.match_id})
+        await collection.insert_one(row)
+
+        receipt = await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+
+        receipt.send.assert_awaited_once_with(self.kick_reply(), ephemeral=True)
+        raw = await self.raw()
+        self.assertEqual(["3.100", "2.90", "2.80"], raw["participants"][0]["result"])
+        self.assertEqual(["300", None], raw["submitters"])
+        self.assertEqual(["300", None], (await Match.get(self.match_id)).submitters)
+        self.assertEqual({}, await self.owed())
+
+    async def test_staff_store_keeps_a_submitter_written_during_legacy_initialization(self):
+        collection = Match.get_pymongo_collection()
+        await collection.update_one({"_id": self.match_id}, {"$unset": {"submitters": ""}})
+        commit = collection.update_one
+
+        async def store_opponent_first(query, update, **kwargs):
+            if update.get("$set") == {"submitters": [None, None]}:
+                await commit({"_id": self.match_id}, {"$set": {"submitters": [None, "400"]}})
+            return await commit(query, update, **kwargs)
+
+        with patch.object(collection, "update_one", new=store_opponent_first):
+            receipt = await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+
+        receipt.send.assert_awaited_once_with(self.kick_reply(), ephemeral=True)
+        raw = await self.raw()
+        self.assertEqual(["3.100", "2.90", "2.80"], raw["participants"][0]["result"])
+        self.assertEqual(["300", "400"], raw["submitters"])
+
+    async def test_staff_live_store_keeps_the_submitters_array_valid_on_a_legacy_match(self):
+        collection = Match.get_pymongo_collection()
+        row = await self.raw()
+        del row["submitters"]
+        row.update(is_war=False, times=[1, 1], old_msgs=[900, None])
+        await collection.delete_one({"_id": self.match_id})
+        await collection.insert_one(row)
+        button = staff_context(ipy.ComponentContext, "match_result_store|TOKEN|0", message_id=900)
+        await self.cog.result_store_button.callback.func(self.cog, button)
+        modal = staff_context(ipy.ModalContext, button.send_modal.await_args.args[0].custom_id, message_id=900)
+
+        await self.cog.result_store_modal.callback.func(self.cog, modal, results0="3.100\n2.90\n2.80", results1="2.90")
+
+        modal.send.assert_awaited_once_with(f"{SUCCESS_EMOJI} Scores saved.", ephemeral=True)
+        raw = await self.raw()
+        self.assertEqual([["3.100", "2.90", "2.80"], ["2.90", "", ""]],
+                         [participant["result"] for participant in raw["participants"]])
+        self.assertEqual(["300", None], raw["submitters"])
+        self.assertEqual(["300", None], (await Match.get(self.match_id)).submitters)
+
     async def test_scores_stored_concurrently_survive_and_the_opening_post_stays(self):
         custom_id = await self.open_form(0)
         collection = Match.get_pymongo_collection()

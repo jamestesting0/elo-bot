@@ -6,6 +6,7 @@ import anyio
 from beanie import PydanticObjectId
 from pymongo.errors import PyMongoError
 
+from elo_bot.db import Match
 from elo_bot.features.hosting.live import result_store as live_store
 from elo_bot.extensions.match import MatchCommands
 from elo_bot.extensions.self_service import SelfCommands
@@ -60,6 +61,7 @@ class TestLiveResultStorage(unittest.IsolatedAsyncioTestCase):
     @staticmethod
     def make_match() -> MagicMock:
         return MagicMock(
+            spec=Match,
             id=PydanticObjectId("0123456789abcdef01234567"), token="LIVE", thread="321", is_war=False,
             times=[100, None], hosts=["999", None], host_clans=["#CLAN", None], old_msgs=[555, None],
             final_districts=DISTRICTS.copy(), submitters=[None, None], result_operation=None,

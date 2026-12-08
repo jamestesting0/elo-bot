@@ -316,7 +316,7 @@ class TestMatchResultAutomation(unittest.IsolatedAsyncioTestCase):
         )
         message = MagicMock(spec=ipy.Message)
         message.embeds = [ipy.Embed(title="**Match Started**")]
-        message.edit = AsyncMock(side_effect=lambda **_kwargs: events.append("edit"))
+        message.edit = AsyncMock(side_effect=lambda **_kwargs: events.append("edit") or message)
         channel = MagicMock()
         channel.fetch_message = AsyncMock(return_value=message)
         self.bot.fetch_channel = AsyncMock(return_value=channel)
@@ -368,7 +368,7 @@ class TestMatchResultAutomation(unittest.IsolatedAsyncioTestCase):
         )
         message = MagicMock(spec=ipy.Message)
         message.embeds = [ipy.Embed(title="**Match Started**")]
-        message.edit = AsyncMock(side_effect=lambda **_kwargs: events.append("edit"))
+        message.edit = AsyncMock(side_effect=lambda **_kwargs: events.append("edit") or message)
         channel = MagicMock(fetch_message=AsyncMock(return_value=message))
         self.bot.fetch_channel = AsyncMock(return_value=channel)
         response = MagicMock(status=503, reason="Service Unavailable", headers={})

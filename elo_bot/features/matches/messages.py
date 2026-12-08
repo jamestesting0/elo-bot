@@ -1,6 +1,7 @@
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
+from functools import partial
 import logging
 from typing import Final
 
@@ -109,12 +110,13 @@ def with_watch_button(components: Sequence[ipy.BaseComponent], url: str | None) 
 
 
 async def mark_match_message_ended(message: ipy.Message, *, clear_controls: bool = False,
-                                   description: str | None = None) -> None:
+                                   description: str | None = None, require_confirmation: bool = False) -> None:
     """Mark a match message ended; a live match has nothing left to spectate, so its Spectate always goes.
 
     A war side keeps its controls (``clear_controls=False``): its scores can still be corrected, and its clan can
     still be spectated, since the war Spectate click decides who may be invited.
     ``description``, when given, replaces the embed's description, e.g. with a Final result's reason.
+    ``require_confirmation`` raises MessageEditUnconfirmed when Discord returns no edited message.
     """
     if not message.embeds:
         return
@@ -132,8 +134,10 @@ async def mark_match_message_ended(message: ipy.Message, *, clear_controls: bool
         embeds[0].color = RED_COLOR
         if description is not None:
             embeds[0].description = description
+        edit = partial(edit_channel_message, message, require_confirmation=require_confirmation,
+                       embeds=match_message_embeds(embeds))
         if clear_controls:
-            await edit_channel_message(message, embeds=match_message_embeds(embeds), components=link_rows(message.components))
+            await edit(components=link_rows(message.components))
         elif has_live_spectate:
             rows = []
             for row in message.components:
@@ -141,9 +145,9 @@ async def mark_match_message_ended(message: ipy.Message, *, clear_controls: bool
                     rows.append(row)
                 elif kept := [component for component in row.components if not _is_live_spectate(component)]:
                     rows.append(ipy.ActionRow(*kept))
-            await edit_channel_message(message, embeds=match_message_embeds(embeds), components=rows)
+            await edit(components=rows)
         else:
-            await edit_channel_message(message, embeds=match_message_embeds(embeds))
+            await edit()
 
 
 async def end_thread_match_messages(thread: ipy.GuildText | ipy.ThreadChannel, match: Match, *,

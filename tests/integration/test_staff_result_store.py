@@ -1,6 +1,8 @@
 """Staff store one war side's scores: from the opening post when the side has no schedule or start, and partially
 on a Final side."""
 import asyncio
+import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
@@ -10,6 +12,7 @@ from elo_bot.config.ids import STAFF_ROLE
 from elo_bot.db import Clan, HelperTask, Match, Participant
 from elo_bot.extensions.match import MatchCommands
 from elo_bot.extensions.match.result_store import _end_stored_side_message, side_result_revision
+from elo_bot.features.matches.messages import mark_match_message_ended
 from elo_bot.features.matches.resources import free_clan, remove_helper_task_by_id
 from elo_bot.features.finals.lifecycle import confirm_bracket
 from elo_bot.features.finals.matches import bind_thread, prepare_match
@@ -20,6 +23,39 @@ OPENING_POST = 500
 # Side 0 plays the war in clan #C0; the opponent may claim the same clan in the same thread once it is free.
 SIDE_CLAN = "<#42> <@111> <t:1:R>"
 OPPONENT_CLAN = "<#42> <@222> <t:2:R>"
+
+
+class DiscordTransport:
+    """Stands in for interactions.py's aiohttp session: each request takes the next queued status."""
+
+    def __init__(self, *statuses: int):
+        self.statuses = list(statuses)
+        self.closed = False
+        self.requests: list[tuple[str, str, dict]] = []
+
+    def request(self, method: str, url: str, **kwargs):
+        self.requests.append((method, url, kwargs.get("json")))
+        status = self.statuses.pop(0)
+        body = {**kwargs["json"], "id": "900", "channel_id": "42", "type": 0, "content": "",
+                "author": {"id": "1", "username": "bot", "discriminator": "0", "avatar": None},
+                "timestamp": "2026-12-08T00:00:00+00:00"} if status == 200 else {"message": "Bad Gateway"}
+
+        class Response:
+            headers = {"content-type": "application/json"}
+
+            def __init__(self):
+                self.status = status
+
+            async def text(self, encoding=None):
+                return json.dumps(body)
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                return False
+
+        return Response()
 
 
 def staff_context(kind, custom_id: str, *, message_id: int = OPENING_POST, user: int = 300) -> MagicMock:
@@ -209,9 +245,38 @@ class TestOpeningPostResultStore(FinalMongoCase):
         self.assertEqual({"0": {"side_message": True}}, await self.owed())
 
         await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
-        self.ended.assert_awaited_once_with(message)
+        self.ended.assert_awaited_once_with(message, require_confirmation=True)
         self.assertEqual({}, await self.owed())
         self.assert_each_effect_ran_once(failed="side_message")
+
+    async def test_an_edit_discord_never_confirmed_stays_owed_until_a_retry_edits_the_message(self):
+        # Regression: interactions.py retries a 502 three times and then returns no message; the step was cleared
+        # though the side message still said Match Started.
+        await Match.get_pymongo_collection().update_one({"_id": self.match_id}, {"$set": {"old_msgs": [900, None]}})
+        client = ipy.Client()
+        transport = DiscordTransport(502, 502, 502, 200)
+        client.http._HTTPClient__session = transport
+        message = ipy.Message.from_dict({
+            "id": "900", "channel_id": "42", "type": 0, "content": "", "timestamp": "2026-12-08T00:00:00+00:00",
+            "author": {"id": "1", "username": "bot", "discriminator": "0", "avatar": None},
+            "embeds": [{"title": "**Match Started**", "color": 0x00FF00}], "components": []}, client)
+        self.bot.fetch_channel = AsyncMock(return_value=MagicMock(fetch_message=AsyncMock(return_value=message)))
+        self.side_message.side_effect = _end_stored_side_message
+        self.ended.side_effect = mark_match_message_ended
+        no_wait = SimpleNamespace(**{**vars(asyncio), "sleep": AsyncMock()})
+
+        with patch("interactions.api.http.http_client.asyncio", new=no_wait):
+            await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+            self.assertEqual(3, len(transport.requests))
+            self.assertEqual({"0": {"side_message": True}}, await self.owed())
+
+            await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+
+        self.assertEqual(4, len(transport.requests))
+        method, url, payload = transport.requests[-1]
+        self.assertEqual(("PATCH", "/channels/42/messages/900"), (method, url[url.index("/channels"):]))
+        self.assertEqual("**Match Ended**", payload["embeds"][0]["title"])
+        self.assertEqual({}, await self.owed())
 
     async def test_a_side_owed_under_the_old_boolean_marker_loads_and_finishes_on_store_result(self):
         # A build stored one boolean per side; such a row failed validation, so the match could not even load.

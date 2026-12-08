@@ -33,6 +33,7 @@ from elo_bot.db.match_models import RESULT_COMPLETION_STEPS, UNBOUND_COMPLETION_
 from elo_bot.discord.decorators import acknowledge_privately
 from elo_bot.discord.concurrency import CHANNEL_USER_CONCURRENCY_BUCKET
 from elo_bot.discord.interactions import reply_privately
+from elo_bot.discord.message_edits import MessageEditUnconfirmed
 from elo_bot.extensions.match.groups import result_group
 from elo_bot.features.hosting.self_hosted.invitations import invite_eligible_players
 from elo_bot.features.matches.controls import (
@@ -115,10 +116,10 @@ async def _end_stored_side_message(bot: ipy.Client, match: Match, player: int) -
                     channel = await bot.fetch_channel(int(match.thread))
                     message = await channel.fetch_message(old_message_id) if channel else None
                     if message is not None:
-                        await mark_match_message_ended(message)
+                        await mark_match_message_ended(message, require_confirmation=True)
         except ipy.errors.NotFound:
             pass
-        except (ipy.errors.HTTPException, PyMongoError):
+        except (ipy.errors.HTTPException, PyMongoError, MessageEditUnconfirmed):
             logging.exception(
                 "Stored result message %s remains pending recovery for match %s", old_message_id, match.token,
             )

@@ -1,3 +1,4 @@
+import logging
 import calendar
 import re
 from datetime import UTC, datetime
@@ -40,7 +41,12 @@ from elo_bot.core.finals import FINAL_SELF_HOSTING_REFUSAL, is_final_match
 
 
 async def is_automatic_match_thread_member(ctx: ipy.BaseContext) -> bool:
-    return await is_automatic_thread_member(ctx.bot, str(ctx.author.id))
+    """Eligibility for `/self`; a thread Discord will not show (missing or forbidden) makes no one eligible."""
+    try:
+        return await is_automatic_thread_member(ctx.bot, str(ctx.author.id))
+    except (ipy.errors.Forbidden, ipy.errors.NotFound) as error:
+        logging.warning("The automatic match thread could not be checked: %s", type(error).__name__)
+        return False
 
 
 def is_self_store_available(now: datetime) -> bool:

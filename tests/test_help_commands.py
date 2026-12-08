@@ -225,6 +225,16 @@ class TestHelpCommands(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await self.manual(help_context(THREAD_MEMBER)),
                              {"Help": ["/help"], "Self": ["/self host live", "/self host war"]})
 
+    async def test_an_unreadable_match_thread_hides_self_without_breaking_the_manual(self) -> None:
+        self.cog.bot.application_commands = [slash_command("help", "Show the command manual"),
+                                             SelfCommands.self_host_live]
+        for error in (ipy.errors.NotFound(SimpleNamespace(status=404, reason="Not Found"), {"code": 10003}),
+                      ipy.errors.Forbidden(SimpleNamespace(status=403, reason="Forbidden"), {"code": 50001})):
+            with self.subTest(type(error).__name__), \
+                    patch("elo_bot.extensions.self_service.is_automatic_thread_member",
+                          new=AsyncMock(side_effect=error)), self.assertLogs(level="WARNING"):
+                self.assertEqual(await self.manual(help_context(THREAD_MEMBER)), {"Help": ["/help"]})
+
     async def test_manual_lists_only_commands_registered_where_it_runs(self) -> None:
         self.cog.bot.application_commands = [
             slash_command("match", "Join the queue", subcommand_name="queue"),

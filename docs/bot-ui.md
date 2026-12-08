@@ -479,18 +479,23 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   closing the Final. `/thread delete` removes one sooner once the Final is no longer running.
 - Bets show `**Won:** `x/y` → `%`` and `**Profit:** +1,250 🪙 · `+41.67%``, counting settled bets only: per Final
   on the Final profile, overall on `/tokens balance` (Available, Debt when owed, Bets, Open Bets while in play) and
-  on the Betting leaderboard (ranked by profit). `/tokens history` labels are inline code (`` `Bet switched` ``).
-- `/tokens balance`, `/tokens history` and `/tokens inventory` default to your wallet. Select `user` to view another
+  on the Betting leaderboard (ranked by profit). Token history labels are inline code (`` `Bet switched` ``).
+- `/tokens balance` and `/tokens inventory` default to your wallet. Select `user` to view another
   player's wallet. The embed title names the player using their Discord handle.
 - Final and token buttons ignore double clicks: a second click while the first runs, or a click on a view the
   same user's earlier click already replaced, is acknowledged without a reply (`ignore_repeated_clicks`).
 - `/tokens add` and `/tokens remove` (level-1 roles) change a player's Available tokens and show as a Manager
-  adjustment in `/tokens history`. Remove never takes more than the Available balance.
+  adjustment in History on `/tokens balance`. Remove never takes more than the Available balance.
+- **History** on `/tokens balance` turns the same message into the history pager, keeping its visibility;
+  **Back** redraws the current balance from any page. The controls belong to whoever ran the command.
 - `/tokens shop` and `/tokens inventory` are public by default. Use `hidden:True` for a private view.
   Using Challenge Override immediately sends one private code per copy and shows when the codes expire.
   Save the codes for `/challenge send`.
-  Other players' inventory views only offer page navigation. A select lists the usable items in your own inventory.
-  Purchases use an owner-only confirmation. Item emojis use the shared config when registered.
+  Other players' inventory views only offer page navigation. A select lists the usable items in your own inventory;
+  picking one opens its **Use** form (Amount, plus District for District Choice), and the inventory redraws with
+  the outcome. **Active Items** on your own inventory shows your activations, lets you disable unused ones and
+  **Back** returns to the inventory page. Purchases use an owner-only confirmation; `/tokens shop` with `item`
+  and `amount` opens that confirmation directly. Item emojis use the shared config when registered.
 - Players can use `/match stake` once their match thread is created and until the match starts.
   The command replies privately and posts an offer in the thread that pings only the opponent.
   **Match Stake** accepts the displayed amount and **Pass** closes the offer without moving tokens.

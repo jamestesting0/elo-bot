@@ -280,7 +280,8 @@ class TestFinalUIConsistency(FinalScenarioCase):
         await cog.token_page.callback.func(cog, self.ctx)
         tokens = self.ctx.edit_origin.await_args.kwargs
         self.assertEqual(tokens["embed"].description, "No token activity.")
-        self.assertTrue(all(button.disabled for button in tokens["components"]))
+        self.assertTrue(all(button.disabled for button in tokens["components"][:3]))
+        self.assertEqual((tokens["components"][3].label, tokens["components"][3].disabled), ("Back", False))
 
     async def test_token_history_uses_standard_arrows_and_jump_without_wallet_changes(self):
         market = await open_market(self.final, "QF1")
@@ -290,22 +291,23 @@ class TestFinalUIConsistency(FinalScenarioCase):
         before = (await TokenWallet.get("9")).model_dump()
         ledger = [row.model_dump() for row in await TokenLedgerEntry.find_all().to_list()]
         cog = TokenCommands(self.bot)
-        await cog.tokens_history.callback.func(cog, self.ctx)
-        payload = self.ctx.send.await_args.kwargs
-        self.assertFalse(payload["ephemeral"])
+        self.ctx.custom_id = "tokenhistory|9|9"
+        await cog.token_balance_control.callback.func(cog, self.ctx)
+        payload = self.ctx.edit_origin.await_args.kwargs
         self.assertIn(f"-1 {TOKEN_EMOJI} · S7 QF1", payload["embed"].description)
         self.assertEqual(len(payload["embed"].description.splitlines()), 10)
         self.assertEqual(payload["embed"].description.count(":R>"), 10)
         self.assertNotIn(" tokens", payload["embed"].description)
-        self.assertEqual([button.label for button in payload["components"]], ["◀️️", "1/3", "▶️"])
+        self.assertEqual([button.label for button in payload["components"]], ["◀️️", "1/3", "▶️", "Back"])
         self.assertEqual([button.style for button in payload["components"]],
-                         [ipy.ButtonStyle.PRIMARY, ipy.ButtonStyle.SECONDARY, ipy.ButtonStyle.PRIMARY])
-        self.assertEqual([button.disabled for button in payload["components"]], [True, False, False])
+                         [ipy.ButtonStyle.PRIMARY, ipy.ButtonStyle.SECONDARY, ipy.ButtonStyle.PRIMARY,
+                          ipy.ButtonStyle.SECONDARY])
+        self.assertEqual([button.disabled for button in payload["components"]], [True, False, False, False])
         self.ctx.custom_id = payload["components"][2].custom_id
         await cog.token_page.callback.func(cog, self.ctx)
         middle = self.ctx.edit_origin.await_args.kwargs
-        self.assertEqual([button.label for button in middle["components"]], ["◀️️", "2/3", "▶️"])
-        self.assertEqual([button.disabled for button in middle["components"]], [False, False, False])
+        self.assertEqual([button.label for button in middle["components"]], ["◀️️", "2/3", "▶️", "Back"])
+        self.assertEqual([button.disabled for button in middle["components"]], [False, False, False, False])
         self.ctx.custom_id = middle["components"][1].custom_id
         await cog.token_jump.callback.func(cog, self.ctx)
         modal_ctx = self.context()
@@ -314,8 +316,8 @@ class TestFinalUIConsistency(FinalScenarioCase):
         modal_ctx.custom_id = self.ctx.send_modal.await_args.args[0].custom_id
         await cog.token_jump_modal.callback.func(cog, modal_ctx, "3")
         last = modal_ctx.edit.await_args.kwargs
-        self.assertEqual([button.label for button in last["components"]], ["◀️️", "3/3", "▶️"])
-        self.assertEqual([button.disabled for button in last["components"]], [False, False, True])
+        self.assertEqual([button.label for button in last["components"]], ["◀️️", "3/3", "▶️", "Back"])
+        self.assertEqual([button.disabled for button in last["components"]], [False, False, True, False])
         modal_ctx.edit.reset_mock()
         await cog.token_jump_modal.callback.func(cog, modal_ctx, "0")
         modal_ctx.edit.assert_not_awaited()
@@ -336,9 +338,10 @@ class TestFinalUIConsistency(FinalScenarioCase):
         self.ctx.author.has_role.side_effect = lambda _: False
         cog = TokenCommands(self.bot)
 
-        await cog.tokens_history.callback.func(cog, self.ctx, user=target, hidden=True)
-        first = self.ctx.send.await_args.kwargs
-        self.assertTrue(first["ephemeral"])
+        self.ctx.custom_id = "tokenhistory|9|7"
+        await cog.token_balance_control.callback.func(cog, self.ctx)
+        first = self.ctx.edit_origin.await_args.kwargs
+        self.assertEqual(first["components"][3].custom_id, "tokenbalance|9|7")
         self.assertEqual(first["embed"].title, "**Token History**")
         self.assertEqual(first["embed"].author.name, "nasa")
         self.assertEqual(first["embed"].author.url, "https://discord.com/users/7")

@@ -4,6 +4,8 @@ from time import time
 
 import interactions as ipy
 
+from elo_bot.config.game import DISTRICT_INDEX
+from elo_bot.discord.modals import ModalSelectLabel
 from elo_bot.config.emojis import ERROR_EMOJI, REFRESH_EMOJI, SUCCESS_EMOJI, TOKEN_EMOJI, TOKEN_ITEM_EMOJIS
 from elo_bot.config.presentation import FOOTER_TEXT
 from elo_bot.discord.embeds import embed_color, footer_image
@@ -16,6 +18,38 @@ PAGES = -(-len(ITEMS) // PAGE_SIZE)
 
 def format_item_price(price: int) -> str:
     return f"{price:,} {TOKEN_EMOJI}"
+
+
+def purchase_line(price: int, amount: int) -> str:
+    """The Buy review's price line; the Buy button compares it whole, so a changed price or amount is caught."""
+    if amount == 1:
+        return format_item_price(price)
+    return f"{format_item_price(price)} × `{amount:,}` = {format_item_price(price * amount)}"
+
+
+def purchase_review(owner: str, page: int, key: str, item: TokenItem,
+                    amount: int = 1) -> tuple[ipy.Embed, list[ipy.Button]]:
+    listing = ITEMS[item]
+    embed = ipy.Embed(title=f"**{listing.name}**", description=purchase_line(listing.price, amount),
+                      color=embed_color(), footer=ipy.EmbedFooter(text=FOOTER_TEXT, icon_url=footer_image()))
+    amount_suffix = f"|{amount}" if amount != 1 else ""
+    return embed, [
+        ipy.Button(style=ipy.ButtonStyle.SUCCESS, label="Buy",
+                   custom_id=f"tokenitems|buy|{owner}|shop|{page}|{key}|{item}{amount_suffix}"),
+        ipy.Button(style=ipy.ButtonStyle.SECONDARY, label="Back",
+                   custom_id=f"tokenitems|back|{owner}|shop|{page}|{key}"),
+    ]
+
+
+def use_form(item: TokenItem, owned: int, owner: str, page: int) -> ipy.Modal:
+    """The form a pick in your own inventory opens: how many to use, and the district for District Choice."""
+    fields = [ipy.ShortText(label="Amount", custom_id="amount", value="1", placeholder=f"Owned: {owned:,}",
+                            required=True, max_length=3)]
+    if item is TokenItem.DISTRICT:
+        fields.append(ModalSelectLabel(label="District", component=ipy.StringSelectMenu(
+            *(ipy.StringSelectOption(label=name, value=name) for name in DISTRICT_INDEX),
+            custom_id="district", placeholder="Select a district")))
+    return ipy.Modal(*fields, title=f"Use {ITEMS[item].name}", custom_id=f"tokenuse|{item.value}|{owner}|{page}")
 
 
 def challenge_code_receipt(uses: list[TokenItemUse]) -> str:
@@ -44,10 +78,12 @@ def activation_details(uses: list[TokenItemUse], *, hidden: bool) -> str:
     return details
 
 
-async def active_item_panel(wallet: TokenWallet, *, hidden: bool = False, page: int = 0) -> tuple[ipy.Embed, list[ipy.ActionRow]]:
+async def active_item_panel(wallet: TokenWallet, *, hidden: bool = False, page: int = 0,
+                            inventory_page: int | None = None) -> tuple[ipy.Embed, list[ipy.ActionRow]]:
+    """`inventory_page` is the inventory page the panel was opened from; Back returns there."""
     uses = await TokenItemUse.find({"wallet_id": wallet.id, "active": True}).sort(
         [("activation_order", 1), ("_id", 1)]).to_list()
-    embed = ipy.Embed(title="**Activated Items**", color=embed_color())
+    embed = ipy.Embed(title="**Active Items**", color=embed_color())
     embed.set_footer(text=FOOTER_TEXT, icon_url=footer_image())
     groups = {}
     positions = Counter()
@@ -71,25 +107,30 @@ async def active_item_panel(wallet: TokenWallet, *, hidden: bool = False, page: 
         for use, position in available[page * 25:(page + 1) * 25]]
     controls = []
     if not uses:
-        embed.description = "You have no activated items."
+        embed.description = "You have no active items."
     elif options:
         embed.description = "Items are used in activation order. Select an unused activation to return it to inventory."
     else:
         embed.description = "Reserved and pending items cannot be disabled."
+    origin = f"|{inventory_page}" if inventory_page is not None else ""
     if options:
         controls.append(ipy.ActionRow(ipy.StringSelectMenu(
-            *options, custom_id=f"tokenactive|disable|{wallet.user_id}|{page}", placeholder="Select one activation to disable")))
+            *options, custom_id=f"tokenactive|disable|{wallet.user_id}|{page}{origin}",
+            placeholder="Select one activation to disable")))
     buttons = [ipy.Button(style=ipy.ButtonStyle.SECONDARY, emoji=REFRESH_EMOJI,
-                           custom_id=f"tokenactive|refresh|{wallet.user_id}|{page}")]
+                           custom_id=f"tokenactive|refresh|{wallet.user_id}|{page}{origin}")]
     if pages > 1:
         buttons.extend([
             ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="◀️️", disabled=page == 0,
-                       custom_id=f"tokenactive|page|{wallet.user_id}|{max(0, page - 1)}"),
+                       custom_id=f"tokenactive|page|{wallet.user_id}|{max(0, page - 1)}{origin}"),
             ipy.Button(style=ipy.ButtonStyle.SECONDARY, label=f"{page + 1}/{pages}", disabled=True,
-                       custom_id=f"tokenactive|page|{wallet.user_id}|{page}"),
+                       custom_id=f"tokenactive|page|{wallet.user_id}|{page}{origin}"),
             ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="▶️", disabled=page == pages - 1,
-                       custom_id=f"tokenactive|page|{wallet.user_id}|{page + 1}"),
+                       custom_id=f"tokenactive|page|{wallet.user_id}|{page + 1}{origin}"),
         ])
+    if inventory_page is not None:
+        buttons.append(ipy.Button(style=ipy.ButtonStyle.SECONDARY, label="Back",
+                                  custom_id=f"tokenactive|back|{wallet.user_id}|{page}{origin}"))
     controls.append(ipy.ActionRow(*buttons))
     return embed, controls
 
@@ -136,12 +177,16 @@ async def item_panel(wallet: TokenWallet, mode: str, page: int, *,
             *options, custom_id=f"tokenitems|pick|{viewer_id}|{mode}|{page}|{action}",
             placeholder="Select an item to buy" if shop else "Select an item to use",
         )))
-    rows.append(ipy.ActionRow(
+    pager = [
         ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="◀️️", disabled=page == 0,
                    custom_id=f"tokenitems|page|{viewer_id}|{mode}|{page - 1}|{action}{target_suffix}"),
         ipy.Button(style=ipy.ButtonStyle.SECONDARY, label=f"{page + 1}/{pages}", disabled=True,
                    custom_id=f"tokenitems|page|{viewer_id}|{mode}|{page}|{action}{target_suffix}"),
         ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="▶️", disabled=page + 1 == pages,
                    custom_id=f"tokenitems|page|{viewer_id}|{mode}|{page + 1}|{action}{target_suffix}"),
-    ))
+    ]
+    if not shop and not read_only:
+        pager.append(ipy.Button(style=ipy.ButtonStyle.SECONDARY, label="Active Items",
+                                custom_id=f"tokenactive|open|{viewer_id}|0|{page}"))
+    rows.append(ipy.ActionRow(*pager))
     return embed, rows

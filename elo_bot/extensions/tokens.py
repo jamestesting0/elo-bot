@@ -3,6 +3,7 @@ import logging
 import math
 import re
 from functools import partial
+from uuid import uuid4
 
 import interactions as ipy
 
@@ -19,7 +20,9 @@ from elo_bot.core.token_items import ITEMS, TokenItem
 from elo_bot.config.game import DISTRICT_INDEX
 from elo_bot.features.tokens import items
 from elo_bot.features.tokens.exp import recover_exp, redeem_exp
-from elo_bot.features.tokens.item_view import PAGES, active_item_panel, challenge_code_receipt, format_item_price, item_panel
+from elo_bot.features.tokens.item_view import (
+    PAGES, active_item_panel, challenge_code_receipt, item_panel, purchase_line, purchase_review, use_form,
+)
 from elo_bot.features.tokens.item_management import ItemAdjustment, adjust_items, deactivate_item
 from elo_bot.features.tokens.awards import recover_awards
 from elo_bot.features.tokens.stake_publication import recover_stakes
@@ -33,8 +36,9 @@ from elo_bot.discord.mentions import member_names
 from elo_bot.features.tokens.history import ledger_label, market_scopes, open_bet_lines
 
 ITEM_CONTROL = re.compile(
-    r"^tokenitems\|(page|pick|buy|district|back)\|\d+\|(shop|inventory)\|[01]\|[a-f0-9]{32}(\|(?:[a-z_]+|\d+))?$"
+    r"^tokenitems\|(page|pick|buy|district|back)\|\d+\|(shop|inventory)\|[01]\|[a-f0-9]{32}(\|(?:[a-z_]+|\d+))?(\|\d+)?$"
 )
+OTHER_PLAYERS_VIEW = f"{ERROR_EMOJI} This view belongs to another player."
 _RECOVERING_TOKENS = asyncio.Lock()
 
 
@@ -96,53 +100,26 @@ class TokenCommands(ipy.Extension):
             return
         await ctx.send(embed=embed, components=controls, ephemeral=hidden)
 
-    @tokens.subcommand(sub_cmd_name="shop", sub_cmd_description="Browse and buy items")
-    @ipy.slash_option(name="hidden", description="Make the bot response hidden or not", opt_type=ipy.OptionType.BOOLEAN)
-    async def tokens_shop(self, ctx: ipy.SlashContext, hidden: bool = False) -> None:
-        await self._items(ctx, "shop", hidden=hidden)
-
-    @tokens.subcommand(sub_cmd_name="buy", sub_cmd_description="Buy one or more copies of an item")
-    @ipy.slash_option(name="item", description="The item", opt_type=ipy.OptionType.STRING, required=True,
+    @tokens.subcommand(sub_cmd_name="shop", sub_cmd_description="Browse items, or review one to buy")
+    @ipy.slash_option(name="item", description="Review this item to buy", opt_type=ipy.OptionType.STRING,
                       choices=[ipy.SlashCommandChoice(name=listing.name, value=item.value) for item, listing in ITEMS.items()])
     @ipy.slash_option(name="amount", description="Number of items to buy", opt_type=ipy.OptionType.INTEGER,
                       min_value=1, max_value=1_000_000)
     @ipy.slash_option(name="hidden", description="Make the bot response hidden or not", opt_type=ipy.OptionType.BOOLEAN)
-    async def tokens_buy(self, ctx: ipy.SlashContext, item: str, amount: int = 1, hidden: bool = False) -> None:
+    async def tokens_shop(self, ctx: ipy.SlashContext, item: str | None = None, amount: int = 1,
+                          hidden: bool = False) -> None:
+        if item is None:
+            await self._items(ctx, "shop", hidden=hidden)
+            return
         await ctx.defer(ephemeral=hidden)
         try:
-            selected = TokenItem(item)
-            await items.purchase(await self._wallet(ctx), selected, f"command:{ctx.id}", amount=amount)
+            await self._wallet(ctx)
         except FinalError as error:
             await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
             return
-        listing = ITEMS[selected]
-        await ctx.send(f"{SUCCESS_EMOJI} Purchased `{amount:,}` × {listing.name} "
-                       f"for {listing.price * amount:,} {TOKEN_EMOJI}.", ephemeral=hidden)
-
-    @tokens.subcommand(sub_cmd_name="use-item", sub_cmd_description="Activate one or more owned items")
-    @ipy.slash_option(name="item", description="The item", opt_type=ipy.OptionType.STRING, required=True,
-                      choices=[ipy.SlashCommandChoice(name=listing.name, value=item.value) for item, listing in ITEMS.items()])
-    @ipy.slash_option(name="amount", description="Number of items to activate", opt_type=ipy.OptionType.INTEGER,
-                      min_value=1, max_value=100)
-    @ipy.slash_option(name="district", description="District for District Choice", opt_type=ipy.OptionType.STRING,
-                      choices=[ipy.SlashCommandChoice(name=name, value=name) for name in DISTRICT_INDEX])
-    @ipy.slash_option(name="hidden", description="Make the bot response hidden or not", opt_type=ipy.OptionType.BOOLEAN)
-    async def tokens_use(self, ctx: ipy.SlashContext, item: str, amount: int = 1, district: str | None = None,
-                         hidden: bool = False) -> None:
-        selected = TokenItem(item)
-        await ctx.defer(ephemeral=hidden or selected is TokenItem.CHALLENGE)
-        try:
-            uses = await items.activate_many(await self._wallet(ctx), selected, f"command-use:{ctx.id}",
-                                             amount=amount, district=district)
-        except FinalError as error:
-            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
-            return
-        if selected is TokenItem.CHALLENGE:
-            await ctx.send(challenge_code_receipt(uses), ephemeral=True)
-            return
-        verb = "Queued" if selected is TokenItem.EXP else "Activated"
-        await ctx.send(f"{SUCCESS_EMOJI} {verb} `{amount:,}` × {ITEMS[selected].name}. Items will be used in order.",
-                       ephemeral=hidden)
+        # Purchases always confirm: the item opens the shop's own Buy review.
+        embed, buttons = purchase_review(str(ctx.author.id), 0, uuid4().hex, TokenItem(item), amount)
+        await ctx.send(embed=embed, components=buttons, ephemeral=hidden)
 
     @tokens.subcommand(sub_cmd_name="inventory", sub_cmd_description="View a player's items or use your own")
     @ipy.slash_option(name="user", description="Player whose token inventory to show", opt_type=ipy.OptionType.USER)
@@ -151,28 +128,24 @@ class TokenCommands(ipy.Extension):
                                user: ipy.User | ipy.Member | None = None) -> None:
         await self._items(ctx, "inventory", hidden=hidden, user=user)
 
-    @tokens.subcommand(sub_cmd_name="items", sub_cmd_description="View and disable your activated items")
-    @ipy.slash_option(name="hidden", description="Make the bot response hidden or not", opt_type=ipy.OptionType.BOOLEAN)
-    async def tokens_items(self, ctx: ipy.SlashContext, hidden: bool = False) -> None:
-        await ctx.defer(ephemeral=hidden)
-        try:
-            embed, controls = await active_item_panel(await self._wallet(ctx), hidden=hidden)
-            embed.author = profile_author(ctx.author)
-        except FinalError as error:
-            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
-            return
-        await ctx.send(embed=embed, components=controls, ephemeral=hidden)
-
-    @ipy.component_callback(re.compile(r"^tokenactive\|(disable|refresh|page)\|\d+(\|\d+)?$"))
+    @ipy.component_callback(re.compile(r"^tokenactive\|(open|disable|refresh|page|back)\|\d+(\|\d+){0,2}$"))
     async def token_active_control(self, ctx: ipy.ComponentContext) -> None:
-        _, action, owner, *raw_page = ctx.custom_id.split("|")
-        page = int(raw_page[0]) if raw_page else 0
+        _, action, owner, *raw_pages = ctx.custom_id.split("|")
+        page = int(raw_pages[0]) if raw_pages else 0
+        # Panels opened from an inventory carry its page so Back returns there; older panels have none.
+        inventory_page = int(raw_pages[1]) if len(raw_pages) > 1 else None
         if owner != str(ctx.author.id):
-            await ctx.send(f"{ERROR_EMOJI} This view belongs to another player.", ephemeral=True)
+            await ctx.send(OTHER_PLAYERS_VIEW, ephemeral=True)
             return
         await ctx.defer(edit_origin=True)
         try:
             wallet = await self._wallet(ctx)
+            hidden = ctx.message is not None and bool(ctx.message.flags & ipy.MessageFlags.EPHEMERAL)
+            if action == "back":
+                embed, controls = await self._item_view(ctx, wallet, "inventory", inventory_page or 0,
+                                                        hidden=hidden, user=ctx.author)
+                await ctx.edit_origin(content="", embed=embed, components=controls)
+                return
             content = ""
             if action == "disable":
                 try:
@@ -180,8 +153,7 @@ class TokenCommands(ipy.Extension):
                     content = f"{SUCCESS_EMOJI} Disabled {ITEMS[item].name}. Returned to inventory."
                 except FinalError as error:
                     content = f"{ERROR_EMOJI} {error}"
-            hidden = ctx.message is not None and bool(ctx.message.flags & ipy.MessageFlags.EPHEMERAL)
-            embed, controls = await active_item_panel(wallet, hidden=hidden, page=page)
+            embed, controls = await active_item_panel(wallet, hidden=hidden, page=page, inventory_page=inventory_page)
             embed.author = profile_author(ctx.author)
             await ctx.edit_origin(content=content, embed=embed, components=controls)
         except FinalError as error:
@@ -191,7 +163,10 @@ class TokenCommands(ipy.Extension):
     async def token_item_control(self, ctx: ipy.ComponentContext) -> None:
         _, action, owner, mode, raw_page, key, *values = ctx.custom_id.split("|")
         if owner != str(ctx.author.id):
-            await ctx.send(f"{ERROR_EMOJI} This view belongs to another player.", ephemeral=True)
+            await ctx.send(OTHER_PLAYERS_VIEW, ephemeral=True)
+            return
+        if action == "pick" and mode == "inventory":
+            await self._open_use_form(ctx, int(raw_page))
             return
         await ctx.defer(edit_origin=True)
         try:
@@ -205,71 +180,100 @@ class TokenCommands(ipy.Extension):
                 embed, controls = await self._item_view(ctx, wallet, mode, page, hidden=hidden)
                 await ctx.edit_origin(content="", embed=embed, components=controls)
                 return
+            if action == "district":
+                # Inventories drawn before the use form still offer this select; their item is chosen in the form now.
+                raise FinalError("This view is outdated. Select the item again.")
             wallet = await self._wallet(ctx)
             content = ""
-            district = None
             if action == "pick":
-                item = TokenItem(ctx.values[0])
-                if mode == "shop":
-                    listing = ITEMS[item]
-                    embed = ipy.Embed(title=f"**{listing.name}**", description=format_item_price(listing.price),
-                                      color=embed_color(), footer=ipy.EmbedFooter(text=FOOTER_TEXT, icon_url=footer_image()))
-                    await ctx.edit_origin(content="", embed=embed, components=[
-                        ipy.Button(style=ipy.ButtonStyle.SUCCESS, label="Buy",
-                                   custom_id=f"tokenitems|buy|{owner}|{mode}|{page}|{key}|{item}"),
-                        ipy.Button(style=ipy.ButtonStyle.SECONDARY, label="Back",
-                                   custom_id=f"tokenitems|back|{owner}|{mode}|{page}|{key}"),
-                    ])
-                    return
-                if item is TokenItem.DISTRICT:
-                    await ctx.edit_origin(content="", components=[
-                        ipy.ActionRow(ipy.StringSelectMenu(
-                            *(ipy.StringSelectOption(label=name, value=name) for name in DISTRICT_INDEX),
-                            custom_id=f"tokenitems|district|{owner}|{mode}|{page}|{key}",
-                            placeholder="Select a district",
-                        )),
-                        ipy.ActionRow(ipy.Button(style=ipy.ButtonStyle.SECONDARY, label="Back",
-                                                custom_id=f"tokenitems|back|{owner}|{mode}|{page}|{key}")),
-                    ])
-                    return
+                embed, buttons = purchase_review(owner, page, key, TokenItem(ctx.values[0]))
+                await ctx.edit_origin(content="", embed=embed, components=buttons)
+                return
             if action == "buy":
                 item = TokenItem(values[0])
+                amount = int(values[1]) if len(values) > 1 else 1
                 listing = ITEMS[item]
-                if not message or not message.embeds or message.embeds[0].description != format_item_price(listing.price):
+                if not message or not message.embeds or message.embeds[0].description != purchase_line(listing.price, amount):
                     content = f"{ERROR_EMOJI} Price changed. Select the item again to review the current price."
                 else:
-                    await items.purchase(wallet, item, key)
-                    content = f"{SUCCESS_EMOJI} Purchased {listing.name}."
-            elif action in {"pick", "district"}:
-                if action == "district":
-                    district = ctx.values[0]
-                    if district not in DISTRICT_INDEX:
-                        raise FinalError("Select an available district.")
-                    item = TokenItem.DISTRICT
-                if item is TokenItem.EXP:
-                    await ctx.edit_origin(content=f"{LOADING_EMOJI} Granting 3,000 server EXP...", components=[])
-                    try:
-                        use = await redeem_exp(wallet, key)
-                    except FinalError as error:
-                        embed, controls = await self._item_view(ctx, await self._wallet(ctx), mode, page, hidden=hidden)
-                        await ctx.edit(ctx.message, content=f"{ERROR_EMOJI} {error}", embed=embed, components=controls)
-                        return
-                    content = (f"{SUCCESS_EMOJI} EXP Potion queued." if use.state == "queued"
-                               else f"{SUCCESS_EMOJI} Granted 3,000 server EXP.")
-                else:
-                    use = await items.activate(wallet, item, key, district=district)
-                    if item is TokenItem.CHALLENGE:
-                        await reply_privately(ctx, challenge_code_receipt([use]))
-                        content = f"{SUCCESS_EMOJI} Used {ITEMS[item].name}."
-                    else:
-                        content = f"{SUCCESS_EMOJI} {ITEMS[item].name} {'ready' if use.state == 'armed' else use.state}."
+                    await items.purchase(wallet, item, key, amount=amount)
+                    content = (f"{SUCCESS_EMOJI} Purchased {listing.name}." if amount == 1 else
+                               f"{SUCCESS_EMOJI} Purchased `{amount:,}` × {listing.name} "
+                               f"for {listing.price * amount:,} {TOKEN_EMOJI}.")
             embed, controls = await self._item_view(ctx, await self._wallet(ctx), mode, page, hidden=hidden)
-            if ctx.responded:
-                await ctx.edit(ctx.message, content=content, embed=embed, components=controls)
-            else:
-                await ctx.edit_origin(content=content, embed=embed, components=controls)
+            await ctx.edit_origin(content=content, embed=embed, components=controls)
         except FinalError as error:
             await reply_privately(ctx, f"{ERROR_EMOJI} {error}")
+
+    async def _open_use_form(self, ctx: ipy.ComponentContext, page: int) -> None:
+        """Open the item's use form, then reset the select so a dismissed form leaves the item pickable."""
+        try:
+            wallet = await self._wallet(ctx)
+        except FinalError as error:
+            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+            return
+        item = TokenItem(ctx.values[0])
+        await ctx.send_modal(use_form(item, wallet.inventory.get(item, 0), str(ctx.author.id), page))
+        # Discord sends nothing when the option a dismissed form left selected is picked again. Needs a check on
+        # the beta bot that this edit is accepted after a modal; otherwise the next interaction redraws anyway.
+        hidden = ctx.message is not None and bool(ctx.message.flags & ipy.MessageFlags.EPHEMERAL)
+        embed, controls = await self._item_view(ctx, wallet, "inventory", page, hidden=hidden, user=ctx.author)
+        try:
+            await ctx.edit(ctx.message, embed=embed, components=controls)
+        except ipy.errors.HTTPException as error:
+            logging.warning("Token inventory redraw after the use form failed: %s", type(error).__name__)
+
+    @ipy.modal_callback(re.compile(r"^tokenuse\|[a-z_]+\|\d+\|\d+$"))
+    async def token_use_form(self, ctx: ipy.ModalContext, amount: str, district: list[str] | str | None = None):
+        _, raw_item, owner, raw_page = ctx.custom_id.split("|")
+        if owner != str(ctx.author.id):
+            await ctx.send(OTHER_PLAYERS_VIEW, ephemeral=True)
+            return
+        await ctx.defer(edit_origin=True)
+        item, page = TokenItem(raw_item), int(raw_page)
+        listing = ITEMS[item]
+        if isinstance(district, list):
+            district = district[0] if district else None
+        try:
+            wallet = await self._wallet(ctx)
+            owned = wallet.inventory.get(item, 0)
+            if not amount.strip().isdecimal() or not 1 <= int(amount) <= 100:
+                raise FinalError("Enter an amount from 1 to 100. Nothing was used.")
+            count = int(amount)
+            if count > owned:
+                raise FinalError(f"You own `{owned:,}` × {listing.name}. Nothing was used.")
+            if item is TokenItem.DISTRICT and district not in DISTRICT_INDEX:
+                raise FinalError("Select a district for District Choice. Nothing was used.")
+        except FinalError as error:
+            # Refused before anything was used; the redraw only resets the select.
+            await reply_privately(ctx, f"{ERROR_EMOJI} {error}")
+            content = ""
+        else:
+            content = await self._use_items(ctx, wallet, item, count, district)
+        hidden = ctx.message is not None and bool(ctx.message.flags & ipy.MessageFlags.EPHEMERAL)
+        embed, controls = await self._item_view(ctx, await self._wallet(ctx), "inventory", page, hidden=hidden,
+                                                user=ctx.author)
+        await ctx.edit(ctx.message, content=content, embed=embed, components=controls)
+
+    async def _use_items(self, ctx: ipy.ModalContext, wallet: TokenWallet, item: TokenItem, count: int,
+                         district: str | None) -> str:
+        """Use `count` items as the form asked and return the inventory's status line, failures included."""
+        listing = ITEMS[item]
+        try:
+            if item is TokenItem.EXP and count == 1:
+                # One potion keeps the panel's immediate grant, with its pending state.
+                await ctx.edit(ctx.message, content=f"{LOADING_EMOJI} Granting 3,000 server EXP...", components=[])
+                use = await redeem_exp(wallet, f"use:{ctx.id}")
+                return (f"{SUCCESS_EMOJI} EXP Potion queued." if use.state == "queued"
+                        else f"{SUCCESS_EMOJI} Granted 3,000 server EXP.")
+            uses = await items.activate_many(wallet, item, f"use:{ctx.id}", amount=count,
+                                             district=district if item is TokenItem.DISTRICT else None)
+        except FinalError as error:
+            return f"{ERROR_EMOJI} {error}"
+        if item is TokenItem.CHALLENGE:
+            await reply_privately(ctx, challenge_code_receipt(uses))
+        verb = "Queued" if item is TokenItem.EXP else "Activated"
+        return f"{SUCCESS_EMOJI} {verb} `{count:,}` × {listing.name}. Items will be used in order."
 
     @tokens.subcommand(sub_cmd_name="balance", sub_cmd_description="Show Available Tokens, stakes, and debt")
     @ipy.slash_option(name="user", description="Player whose token balance to show", opt_type=ipy.OptionType.USER)
@@ -279,23 +283,48 @@ class TokenCommands(ipy.Extension):
         await ctx.defer(ephemeral=hidden)
         try:
             wallet = await self._wallet(ctx, user_id=str(user.id) if user is not None else None)
-            available, debt = await wallet_summary(wallet)
-            subject = user or ctx.author
-            embed = ipy.Embed(title="**Tokens**", color=embed_color(), author=profile_author(subject),
-                              description=f"**Available:** {available:,} {TOKEN_EMOJI}"
-                              + (f"\n**Debt:** {debt:,} {TOKEN_EMOJI}" if debt else ""))
-            embed.add_field(name="__**Bets**__", value=betting_lines((await betting_stats(wallet_id=wallet.id)).get(wallet.id)))
-            lines = await open_bet_lines(wallet, await member_guild(ctx))
-            add_line_fields(embed, "__**Open Bets**__", lines)
-            stakes = await ParticipantStake.find({"wallets": wallet.id, "state": "locked"}).to_list()
-            if stakes:
-                total = sum(stake.committed_amount(user) for stake in stakes
-                            for user, wallet_id in zip(stake.users, stake.wallets or ()) if wallet_id == wallet.id)
-                embed.add_field(name="**Match Stakes**", value=f"{total:,} {TOKEN_EMOJI}")
-            embed.set_footer(text=FOOTER_TEXT, icon_url=footer_image())
-            await ctx.send(embed=embed, ephemeral=hidden)
+            embed, controls = await self._balance_view(ctx, wallet, user or ctx.author)
+            await ctx.send(embed=embed, components=controls, ephemeral=hidden)
         except FinalError as error:
             await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+
+    async def _balance_view(self, ctx: ipy.InteractionContext, wallet: TokenWallet,
+                            subject: ipy.User | ipy.Member | None) -> tuple[ipy.Embed, list[ipy.ActionRow]]:
+        available, debt = await wallet_summary(wallet)
+        embed = ipy.Embed(title="**Tokens**", color=embed_color(), author=profile_author(subject),
+                          description=f"**Available:** {available:,} {TOKEN_EMOJI}"
+                          + (f"\n**Debt:** {debt:,} {TOKEN_EMOJI}" if debt else ""))
+        embed.add_field(name="__**Bets**__", value=betting_lines((await betting_stats(wallet_id=wallet.id)).get(wallet.id)))
+        lines = await open_bet_lines(wallet, await member_guild(ctx))
+        add_line_fields(embed, "__**Open Bets**__", lines)
+        stakes = await ParticipantStake.find({"wallets": wallet.id, "state": "locked"}).to_list()
+        if stakes:
+            total = sum(stake.committed_amount(user) for stake in stakes
+                        for user, wallet_id in zip(stake.users, stake.wallets or ()) if wallet_id == wallet.id)
+            embed.add_field(name="**Match Stakes**", value=f"{total:,} {TOKEN_EMOJI}")
+        embed.set_footer(text=FOOTER_TEXT, icon_url=footer_image())
+        history = ipy.Button(style=ipy.ButtonStyle.SECONDARY, label="History", emoji="📜",
+                             custom_id=f"tokenhistory|{ctx.author.id}|{wallet.user_id}")
+        return embed, [ipy.ActionRow(history)]
+
+    @ipy.component_callback(re.compile(r"^token(history|balance)\|\d+\|\d+$"))
+    @ignore_repeated_clicks
+    async def token_balance_control(self, ctx: ipy.ComponentContext) -> None:
+        """History turns the balance into its history; Back turns any history page into the current balance."""
+        name, owner, wallet_user = ctx.custom_id.split("|")
+        if owner != str(ctx.author.id):
+            await ctx.send(OTHER_PLAYERS_VIEW, ephemeral=True)
+            return
+        await ctx.defer(edit_origin=True)
+        try:
+            if name == "tokenhistory":
+                await self._history(ctx, 1, user_id=wallet_user, edit=True)
+                return
+            wallet = await self._wallet(ctx, user_id=wallet_user)
+            embed, controls = await self._balance_view(ctx, wallet, await self._wallet_user(ctx, wallet))
+            await ctx.edit_origin(embed=embed, components=controls)
+        except (FinalError, InvalidPageError) as error:
+            await reply_privately(ctx, f"{ERROR_EMOJI} {error}")
 
     async def _history(self, ctx: ipy.SlashContext | ipy.ComponentContext | ipy.ModalContext, page: int | str,
                        *, user_id: str | None = None, edit: bool = False, hidden: bool = True) -> None:
@@ -322,6 +351,8 @@ class TokenCommands(ipy.Extension):
             build_page_button(page, pages, f"tokenjump|{owner}|{pages}{target_suffix}", disabled=not entries),
             ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="▶️", disabled=page == pages,
                        custom_id=f"tokenpage|{owner}|{page + 1}{target_suffix}"),
+            ipy.Button(style=ipy.ButtonStyle.SECONDARY, label="Back",
+                       custom_id=f"tokenbalance|{owner}|{wallet.user_id}"),
         ]
         if edit:
             if isinstance(ctx, ipy.ModalContext):
@@ -397,17 +428,6 @@ class TokenCommands(ipy.Extension):
     async def tokens_remove_item(self, ctx: ipy.SlashContext, player: ipy.User, item: str, amount: int = 1) -> None:
         await self._adjust_item(ctx, ItemAdjustment(str(player.id), TokenItem(item), -amount,
                                                    str(ctx.author.id), f"item-adjust:{ctx.id}"))
-
-    @tokens.subcommand(sub_cmd_name="history", sub_cmd_description="Show grants, bets, payouts, and corrections")
-    @ipy.slash_option(name="user", description="Player whose token history to show", opt_type=ipy.OptionType.USER)
-    @ipy.slash_option(name="hidden", description="Make the bot response hidden or not", opt_type=ipy.OptionType.BOOLEAN)
-    async def tokens_history(self, ctx: ipy.SlashContext, hidden: bool = False,
-                             user: ipy.User | ipy.Member | None = None) -> None:
-        await ctx.defer(ephemeral=hidden)
-        try:
-            await self._history(ctx, 1, user_id=str(user.id) if user is not None else None, hidden=hidden)
-        except (FinalError, InvalidPageError) as error:
-            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
 
     @ipy.component_callback(re.compile(r"^tokenpage\|.+$"))
     @ignore_repeated_clicks

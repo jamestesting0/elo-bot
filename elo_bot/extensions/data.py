@@ -102,39 +102,8 @@ class DataCommands(ipy.Extension):
 
     edit_group = base.group(name="edit", description="")
 
-    @edit_group.subcommand(sub_cmd_name="highest-elo", sub_cmd_description="Edit the player's highest elo")
-    @ipy.check(ipy.has_any_role(*LVL1_ROLES))
-    @ipy.slash_option(
-        name="user",
-        description="A user registered in the elo system",
-        opt_type=ipy.OptionType.USER,
-        required=True
-    )
-    @ipy.slash_option(
-        name="highest_elo",
-        description="The new highest elo of the user",
-        opt_type=ipy.OptionType.INTEGER,
-        min_value=0,
-        required=True
-    )
-    async def data_edit_highest_elo(self, ctx: ipy.SlashContext, user: ipy.User, highest_elo: int):
-        await ctx.defer(ephemeral=True)
-
-        player = await Player.find_one(Player.user_id == str(user.id))
-        if not player:
-            await ctx.send(f"{ERROR_EMOJI} The user is not registered in the elo system.", ephemeral=True)
-
-            return
-
-        old_highest_elo = player.highest_elo
-        player.highest_elo = highest_elo
-        await player.save_changes()
-
-        await ctx.send(f"{SUCCESS_EMOJI} **{user}**'s highest elo is now changed: "
-                       f"`{old_highest_elo}` → `{player.highest_elo}`", ephemeral=True)
-
-    @edit_group.subcommand(sub_cmd_name="elo", sub_cmd_description="Edit the player's elo")
-    @ipy.check(ipy.has_any_role(*LVL1_ROLES))
+    @edit_group.subcommand(sub_cmd_name="player", sub_cmd_description="Edit a player's Elo, priority or tag")
+    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
     @ipy.slash_option(
         name="user",
         description="A user registered in the elo system",
@@ -146,106 +115,76 @@ class DataCommands(ipy.Extension):
         description="The new elo of the user",
         opt_type=ipy.OptionType.INTEGER,
         min_value=0,
-        required=True
     )
-    async def data_edit_elo(self, ctx: ipy.SlashContext, user: ipy.User, elo: int):
-        await ctx.defer(ephemeral=True)
-
-        player = await Player.find_one(Player.user_id == str(user.id))
-        if not player:
-            await ctx.send(f"{ERROR_EMOJI} The user is not registered in the elo system.", ephemeral=True)
-
-            return
-
-        old_elo = player.elo
-        player.elo = elo
-        if player.elo > player.highest_elo:
-            player.highest_elo = player.elo
-        await player.save_changes()
-
-        await ctx.send(f"{SUCCESS_EMOJI} **{user}**'s elo is now changed: "
-                       f"`{old_elo}` → `{player.elo}`", ephemeral=True)
-
-    @edit_group.subcommand(sub_cmd_name="priority", sub_cmd_description="Edit player's ability to enter priority queue")
-    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
     @ipy.slash_option(
-        name="user",
-        description="A user registered in the elo system",
-        opt_type=ipy.OptionType.USER,
-        required=True
+        name="highest_elo",
+        description="The new highest elo of the user",
+        opt_type=ipy.OptionType.INTEGER,
+        min_value=0,
     )
     @ipy.slash_option(
         name="priority",
-        description="Change the player's priority status",
+        description="Whether the player can enter the priority queue",
         opt_type=ipy.OptionType.BOOLEAN,
-        required=True
-    )
-    async def data_edit_priority(self, ctx: ipy.SlashContext, user: ipy.User, priority: bool):
-        await ctx.defer(ephemeral=True)
-
-        player = await Player.find_one(Player.user_id == str(user.id))
-        if not player:
-            await ctx.send(f"{ERROR_EMOJI} The user is not registered in the elo system.", ephemeral=True)
-
-            return
-
-        player.priority = priority
-        await player.save_changes()
-
-        await ctx.send(f"{SUCCESS_EMOJI} **{user}**'s priority status is now changed to `{priority}`",
-                       ephemeral=True)
-
-    @edit_group.subcommand(sub_cmd_name="tag", sub_cmd_description="Edit a player's in-game tag")
-    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
-    @ipy.slash_option(
-        name="user",
-        description="A user registered in the elo system",
-        opt_type=ipy.OptionType.USER,
-        required=True
     )
     @ipy.slash_option(
         name="player_tag",
         description="The player's new in-game tag",
         opt_type=ipy.OptionType.STRING,
-        required=True
     )
-    async def data_edit_tag(self, ctx: ipy.SlashContext, user: ipy.User, player_tag: str):
+    async def data_edit_player(self, ctx: ipy.SlashContext, user: ipy.User, elo: int | None = None,
+                               highest_elo: int | None = None, priority: bool | None = None,
+                               player_tag: str | None = None):
         await ctx.defer(ephemeral=True)
 
-        player_doc = await Player.find_one(Player.user_id == str(user.id))
-        if not player_doc:
+        if elo is None and highest_elo is None and priority is None and player_tag is None:
+            await ctx.send(f"{ERROR_EMOJI} Choose at least one field to change.", ephemeral=True)
+            return
+        # Elo edits stay with the staff who could make them before the commands merged.
+        if (elo is not None or highest_elo is not None) and not await ipy.has_any_role(*LVL1_ROLES)(ctx):
+            await ctx.send(f"{ERROR_EMOJI} You do not have permission to run this command!", ephemeral=True)
+            return
+
+        player = await Player.find_one(Player.user_id == str(user.id))
+        if not player:
             await ctx.send(f"{ERROR_EMOJI} The user is not registered in the elo system.", ephemeral=True)
-
             return
 
-        try:
-            coc_player: coc.Player = await self.coc_client.get_player(player_tag)
-        except coc.errors.NotFound:
-            await ctx.send(f"{ERROR_EMOJI} The player tag you have provided is invalid.", ephemeral=True)
-            return
-        except coc.errors.Maintenance:
-            await ctx.send(f"{ERROR_EMOJI} Please try again after the maintenance break has ended.",
-                           ephemeral=True)
-            return
+        changes = {}
+        if player_tag is not None:
+            try:
+                coc_player: coc.Player = await self.coc_client.get_player(player_tag)
+            except coc.errors.NotFound:
+                await ctx.send(f"{ERROR_EMOJI} The player tag you have provided is invalid.", ephemeral=True)
+                return
+            except coc.errors.Maintenance:
+                await ctx.send(f"{ERROR_EMOJI} Please try again after the maintenance break has ended.",
+                               ephemeral=True)
+                return
+            if coc_player.tag == player.tag:
+                await ctx.send(f"{ERROR_EMOJI} The player tag is already linked to the chosen user.",
+                               ephemeral=True)
+                return
+            if await Player.find_one(Player.tag == coc_player.tag):
+                await ctx.send(f"{ERROR_EMOJI} The player tag is already linked to another player.",
+                               ephemeral=True)
+                return
+            changes["tag"] = coc_player.tag
+        if elo is not None:
+            changes["elo"] = elo
+        if highest_elo is not None:
+            changes["highest_elo"] = highest_elo
+        # Raising the Elo above the highest Elo lifts the highest Elo with it.
+        if elo is not None and elo > changes.get("highest_elo", player.highest_elo):
+            changes["highest_elo"] = elo
+        if priority is not None:
+            changes["priority"] = priority
 
-        if coc_player.tag == player_doc.tag:
-            await ctx.send(f"{ERROR_EMOJI} The player tag is already linked to the chosen user.",
-                           ephemeral=True)
-
-            return
-
-        existing_player = await Player.find_one(Player.tag == coc_player.tag)
-        if existing_player:
-            await ctx.send(f"{ERROR_EMOJI} The player tag is already linked to another player.",
-                           ephemeral=True)
-
-            return
-
-        player_doc.tag = coc_player.tag
-        await player_doc.save_changes()
-
-        await ctx.send(f"{SUCCESS_EMOJI} The **{user}**'s in-game tag is now changed to "
-                       f"`{coc_player.tag}`.", ephemeral=True)
+        labels = {"elo": "Elo", "highest_elo": "Highest Elo", "priority": "Priority", "tag": "Tag"}
+        lines = [f"**{labels[field]}:** `{getattr(player, field)}` → `{value}`" for field, value in changes.items()]
+        await player.set(changes)
+        await ctx.send(f"{SUCCESS_EMOJI} **{user}**'s player data is now changed.\n" + "\n".join(lines),
+                       ephemeral=True)
 
     @edit_group.subcommand(sub_cmd_name="match", sub_cmd_description="Edit a recorded match")
     @ipy.check(ipy.has_any_role(*LVL1_ROLES))
@@ -424,7 +363,7 @@ class DataCommands(ipy.Extension):
         exported = json.dumps(recorded_match.model_dump(mode="json"), indent=4).encode()
         await ctx.send(file=memory_file(exported, f"{recorded_match.id}.json"), ephemeral=True)
 
-    @edit_group.subcommand(sub_cmd_name="player", sub_cmd_description="Edit a player's user ID")
+    @edit_group.subcommand(sub_cmd_name="user-id", sub_cmd_description="Move a player to another user ID")
     @ipy.check(ipy.has_any_role(*LVL1_ROLES))
     @ipy.slash_option(
         name="old_user_id",
@@ -438,7 +377,7 @@ class DataCommands(ipy.Extension):
         opt_type=ipy.OptionType.STRING,
         required=True
     )
-    async def data_edit_player(self, ctx: ipy.SlashContext, old_user_id: str, new_user_id: str):
+    async def data_edit_user_id(self, ctx: ipy.SlashContext, old_user_id: str, new_user_id: str):
         await ctx.defer(ephemeral=True)
 
         old_user_id = old_user_id.strip()

@@ -88,7 +88,7 @@ def attention(state: DashboardState) -> list[str]:
     for node in final.nodes.values():
         if node.state == "NEEDS_MANAGER":
             items.append(f"{IMPORTANT_EMOJI} {node.id}: Pairing changed after play started. "
-                         "Use Start Round to replay it or enter a result.")
+                         "Use the Start button on `/final dashboard` to replay it, or enter a result.")
         if node.provisioning_error:
             items.append(f"{IMPORTANT_EMOJI} {node.id}: {node.provisioning_error}")
     if recovery_pending(state):

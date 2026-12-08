@@ -20,13 +20,13 @@ from elo_bot.config.ids import LVL2_ROLES
 from elo_bot.config.presentation import (
     ORDINAL_REPRESENTATIONS,
 )
-from elo_bot.core.finals import is_final_match, FinalError
+from elo_bot.core.finals import FINAL_DISTRICTS, is_final_match, FinalError
 from elo_bot.core.match_results import (
     MATCH_RESULT_ENTRY_COUNT,
     ResultDetectionType,
     is_valid_match_result_entry,
 )
-from elo_bot.db import Match
+from elo_bot.db import EloFinal, Match
 from elo_bot.discord.decorators import acknowledge_privately
 from elo_bot.discord.concurrency import CHANNEL_USER_CONCURRENCY_BUCKET
 from elo_bot.discord.interactions import reply_privately
@@ -63,6 +63,18 @@ def side_result_revision(results: list[str]) -> str:
 
 def _results_text(results: list[str]) -> str:
     return ", ".join(f"`{result}`" if result else "not set" for result in results)
+
+
+async def _opening_store_refusal(ctx: ipy.ComponentContext | ipy.ModalContext, match: Match, index: int) -> str | None:
+    if is_final_match(match) or ctx.message is None or match.thread_message_id != int(ctx.message.id):
+        return "The match setup changed. Use the latest match message."
+    if not is_non_player_staff(match, ctx.author):
+        return "Only staff who are not playing may store results here."
+    if reason := result_input_error(match):
+        return reason
+    if not match.is_war:
+        return "This is a live match. Store its results from the live match message."
+    return await open_run_refusal(match, index)
 
 
 class MatchResultStoreCommands:
@@ -114,50 +126,66 @@ class MatchResultStoreCommands:
                            ephemeral=True)
             return
 
-        participant = match.participants[index]
-        player = await self.bot.fetch_user(participant.user_id)
+        await ctx.send_modal(await self._war_result_form(match, token, index, final=final if is_final_match(match) else None))
 
-        results = participant.result
-
-        if is_final_match(match):
-            await ctx.send_modal(ipy.Modal(ipy.ParagraphText(
-                label="Seven district results", custom_id="scores", max_length=100,
-                value="\n".join(results) if all(results) else None,
-                placeholder=SCORE_PLACEHOLDER,
-            ), title=f"Season {final.season_number} Final · {match.final_node_id}",
-                custom_id=f"store_modal|{token}|{index}|{side_result_revision(results)}"))
+    # The opening post's select lets staff store a war side that has no schedule or start, so no side message.
+    @ipy.component_callback(re.compile(r"^opening_store\|\w+$"))
+    async def opening_result_store_select(self, ctx: ipy.ComponentContext):
+        _, token = ctx.custom_id.split("|")
+        index = int(ctx.values[0])
+        match = await Match.find_one(Match.token == token)
+        if match is None:
+            await ctx.send(f"{ERROR_EMOJI} Unable to fetch a valid match, the match has probably ended.",
+                           ephemeral=True)
             return
+        if refusal := await _opening_store_refusal(ctx, match, index):
+            await ctx.send(f"{ERROR_EMOJI} {refusal}", ephemeral=True)
+            return
+        await ctx.send_modal(await self._war_result_form(match, token, index, opening=True))
 
+    async def _war_result_form(self, match: Match, token: str, index: int, *, final: EloFinal | None = None,
+                               opening: bool = False) -> ipy.Modal:
+        results = match.participants[index].result
+        custom_id = f"store_modal|{token}|{index}|{side_result_revision(results)}" + ("|opening" if opening else "")
+        # Blank lines keep unplayed districts empty, so partial results survive a reopen.
+        value = "\n".join(result or "" for result in results) if any(results) else None
+        if final is not None:
+            return ipy.Modal(ipy.ParagraphText(
+                label="District results", custom_id="scores", max_length=100, value=value,
+                placeholder=SCORE_PLACEHOLDER, required=False,
+            ), title=f"Season {final.season_number} Final · {match.final_node_id}", custom_id=custom_id)
+
+        player = await self.bot.fetch_user(match.participants[index].user_id)
         title = f"{player} Result Submission" if player else "Result Submission"
         if len(title) > 45:
             prefix = str(player)[:45 - len(" Result Submission")].rstrip()
             title = f"{prefix} Result Submission" if prefix else "Result Submission"
 
-        modal = ipy.Modal(
+        return ipy.Modal(
             ipy.ParagraphText(
                 label="Result",
                 placeholder="Format: [stars].[destruction]\n"
                             "E.g, 2 stars 83% -> 2.83\n"
                             "Separate results with line breaks",
-                # Blank lines keep unplayed districts empty, so partial results survive a reopen.
-                value="\n".join(result or "" for result in results) if any(results) else None,
+                value=value,
                 max_length=100,
                 custom_id="results",
                 required=False,
             ),
             title=title,
-            custom_id=f"store_modal|{token}|{index}|{side_result_revision(results)}",
+            custom_id=custom_id,
         )
-
-        await ctx.send_modal(modal)
 
     # A war side's form carries the version of the results it was prefilled with; forms opened before it did
     # have none and are refused as outdated.
-    @ipy.modal_callback(re.compile(r"^store_modal\|\w+\|\w+(\|[0-9a-f]{16})?$"))
+    # Forms opened from the opening post's select end in `|opening`.
+    @ipy.modal_callback(re.compile(r"^store_modal\|\w+\|\w+(\|[0-9a-f]{16}(\|opening)?)?$"))
     @acknowledge_privately
     @coordinated_match_message
     async def result_store_modal(self, ctx: ipy.ModalContext, **response):
         _, token, selection, *prefilled = ctx.custom_id.split("|")
+        opening = prefilled[1:] == ["opening"]
+        prefilled = prefilled[:1]
         is_live_form = selection.startswith("live_")
         index = 0 if is_live_form else int(selection)
         opponent_index = 0 if index else 1
@@ -173,7 +201,11 @@ class MatchResultStoreCommands:
             except FinalError as error:
                 await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
                 return
-        if not await check_match_control(ctx, match, index):
+        if opening:
+            if refusal := await _opening_store_refusal(ctx, match, index):
+                await ctx.send(f"{ERROR_EMOJI} {refusal}", ephemeral=True)
+                return
+        elif not await check_match_control(ctx, match, index):
             return
         if reason := result_input_error(match):
             await ctx.send(f"{ERROR_EMOJI} {reason}", ephemeral=True)
@@ -191,19 +223,16 @@ class MatchResultStoreCommands:
             return
         expected = MatchMessageState.capture(match, index)
 
-        if is_final_match(match):
-            scores = response.get("scores", "").splitlines()
-            if len(scores) != 7 or not all(is_valid_match_result_entry(score) for score in scores):
-                await ctx.send(f"{ERROR_EMOJI} Enter seven valid stars.destruction lines.", ephemeral=True)
-                return
-            response = {f"result{position + 1}": score for position, score in enumerate(scores)}
-        else:
-            entries = response["results"].splitlines()
-            if len(entries) > MATCH_RESULT_ENTRY_COUNT:
-                await ctx.send(f"{ERROR_EMOJI} Enter at most three results, one per line.", ephemeral=True)
-                return
-            entries += [""] * (MATCH_RESULT_ENTRY_COUNT - len(entries))
-            response = {f"result{position + 1}": entry for position, entry in enumerate(entries)}
+        # Like any war side, a Final side may be stored partially: Submit Result fills unplayed districts with 0.00.
+        final = is_final_match(match)
+        count = len(FINAL_DISTRICTS) if final else MATCH_RESULT_ENTRY_COUNT
+        entries = (response.get("scores" if final else "results") or "").splitlines()
+        if len(entries) > count:
+            await ctx.send(f"{ERROR_EMOJI} Enter at most {'seven' if final else 'three'} results, one per line.",
+                           ephemeral=True)
+            return
+        entries += [""] * (count - len(entries))
+        response = {f"result{position + 1}": entry for position, entry in enumerate(entries)}
 
         # resolve players from the participant list
         is_player = str(ctx.author.id) in {participant.user_id for participant in match.participants}
@@ -256,6 +285,10 @@ class MatchResultStoreCommands:
                 fresh = await Match.find_one(Match.token == token)
                 if fresh and (reason := result_input_error(fresh)):
                     await ctx.send(f"{ERROR_EMOJI} {reason}", ephemeral=True)
+                elif opening:
+                    # The opening post stays: it still carries Submit Result for the whole match.
+                    await ctx.send(f"{ERROR_EMOJI} The match changed. Select the player again to store their result.",
+                                   ephemeral=True)
                 else:
                     await reject_outdated_match_control(ctx)
                 return
@@ -290,10 +323,15 @@ class MatchResultStoreCommands:
             )
 
         if all(player_results):
-            already_ended = ctx.message.embeds[0].title == "**Match Ended**"
-            await mark_match_message_ended(ctx.message)
-            if already_ended:
-                return
+            if opening:
+                # The side is finished once, when its results first become complete.
+                if all(current):
+                    return
+            else:
+                already_ended = ctx.message.embeds[0].title == "**Match Ended**"
+                await mark_match_message_ended(ctx.message)
+                if already_ended:
+                    return
 
             # ensure submitters exists and set the submitter for this side
             await result_store_ui.notify_stored_result(

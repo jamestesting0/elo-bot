@@ -27,7 +27,7 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
         self.cog = ThreadCommands(self.bot)
         self.match_cog = MatchCommands(self.bot)
 
-    async def test_initial_match_message_only_has_submit_result_control(self):
+    async def test_initial_match_message_offers_staff_store_and_submit_result(self):
         # Given a confirmed match ready for its private thread.
         first_participant = MagicMock(user_id="111", districts=["D1", "D2", "D3"], submit_bases=False)
         second_participant = MagicMock(user_id="222", districts=["D1", "D2", "D3"], submit_bases=False)
@@ -70,10 +70,16 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
             match_model.find_one = AsyncMock(return_value=match)
             await confirm_match(self.bot, "TOKEN")
 
-        # Then only result submission is offered before the match ends.
+        # Then staff may store either player's result above Submit Result, so a war played without a bot
+        # schedule or start can be stored side by side.
         action_rows = thread.send.await_args.kwargs["components"]
+        select = action_rows[0].components[0]
+        self.assertEqual("opening_store|TOKEN", select.custom_id)
+        self.assertEqual("📥 Store a player's result", select.placeholder)
+        self.assertEqual([("First Player", "0"), ("Second Player", "1")],
+                         [(option.label, option.value) for option in select.options])
         self.assertEqual(
-            [(button.label, button.custom_id) for button in action_rows[0].components],
+            [(button.label, button.custom_id) for button in action_rows[1].components],
             [("Submit Result", "submit_button|TOKEN")],
         )
         scheduling = next(field for field in thread.send.await_args.kwargs["embed"].fields

@@ -195,7 +195,9 @@ class MatchMessageState:
         )
 
     def binding_filter(self) -> Mapping[str, JsonValue | PydanticObjectId]:
-        query: dict[str, JsonValue | PydanticObjectId] = {"_id": self.match_id, "is_war": self.is_war}
+        # A legacy row without `is_war` loads as a war, so a war binding also matches the missing field.
+        query: dict[str, JsonValue | PydanticObjectId] = {
+            "_id": self.match_id, "is_war": {"$ne": False} if self.is_war else False}
         if self.final_identity:
             query.update(dict(zip(("final_id", "final_node_id", "final_contestant_revision", "final_attempt",
                                    "final_superseded", "final_result_id"), self.final_identity)))

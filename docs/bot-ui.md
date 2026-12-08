@@ -594,6 +594,9 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   bot. **Start Match** starts Helper hosting immediately in the selected clan and uses ready stored bases when
   available. Finals start sequentially. The same post shows **Match Started** and **Store Result** after hosting
   starts. Staff who are not playing may set the host clan on any side, as the host may.
+- A non-Final opening post has a "📥 Store a player's result" select above **Submit Result**. Staff who are not
+  playing pick a player to open that side's Store Result form, for a war played without a bot schedule or start.
+  Every Store Result form, a Final side's included, accepts partial results: blank lines leave districts empty.
 - `/match base store` and `/match base autostore` take `player:` Player 1, Player 2 or Both and an optional
   `clan:`; storage does not depend on whether the match is war-style or live. **Both** reserves Slot 1 for Player 1
   and Slot 2 for Player 2 in one clan. Without `clan:`, storage prefers the scheduled host clan. A scheduled side's

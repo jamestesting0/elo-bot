@@ -1,0 +1,166 @@
+"""Staff store one war side's scores: from the opening post when the side has no schedule or start, and partially
+on a Final side."""
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import interactions as ipy
+
+from elo_bot.config.emojis import ERROR_EMOJI
+from elo_bot.config.ids import STAFF_ROLE
+from elo_bot.db import Match, Participant
+from elo_bot.extensions.match import MatchCommands
+from elo_bot.extensions.match.result_store import side_result_revision
+from elo_bot.features.finals.lifecycle import confirm_bracket
+from elo_bot.features.finals.matches import bind_thread, prepare_match
+from tests.integration._final_fixture import FinalMongoCase
+from tests.integration._final_ui_fixture import FinalUICase
+
+OPENING_POST = 500
+
+
+def staff_context(kind, custom_id: str, *, message_id: int = OPENING_POST, user: int = 300) -> MagicMock:
+    ctx = MagicMock(spec=kind, custom_id=custom_id, send=AsyncMock(), send_modal=AsyncMock(), defer=AsyncMock())
+    ctx.author = MagicMock(id=user)
+    ctx.author.has_role.side_effect = lambda role: role == STAFF_ROLE
+    ctx.channel.id = 42
+    ctx.message.id = message_id
+    return ctx
+
+
+class TestOpeningPostResultStore(FinalMongoCase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.bot = MagicMock(fetch_user=AsyncMock(return_value=MagicMock(mention="<@111>")))
+        self.cog = MatchCommands(self.bot)
+        match = Match(token="TOKEN", matched_time=1, thread="42", thread_message_id=OPENING_POST,
+                      participants=[Participant(user_id="111"), Participant(user_id="222")])
+        await match.insert()
+        # A legacy war played without a bot schedule or start: no mode flag, message IDs, times, hosts or clans.
+        await Match.get_pymongo_collection().update_one({"_id": match.id}, {"$unset": {
+            "is_war": "", "old_msgs": "", "times": "", "hosts": "", "host_clans": "",
+        }})
+        self.match_id = match.id
+        for target in ("invite_eligible_players", "autoqueue_completed_match_participants", "remove_helper_task"):
+            self.enterContext(patch(f"elo_bot.extensions.match.result_store.{target}", new=AsyncMock()))
+        self.notify = self.enterContext(patch(
+            "elo_bot.extensions.match.result_store.result_store_ui.notify_stored_result", new=AsyncMock()))
+        self.ended = self.enterContext(patch("elo_bot.extensions.match.result_store.mark_match_message_ended",
+                                             new=AsyncMock()))
+        self.retired = self.enterContext(patch("elo_bot.extensions.match.result_store.reject_outdated_match_control",
+                                               new=AsyncMock()))
+
+    async def open_form(self, side: int) -> str:
+        ctx = staff_context(ipy.ComponentContext, "opening_store|TOKEN")
+        ctx.values = [str(side)]
+        await self.cog.opening_result_store_select.callback.func(self.cog, ctx)
+        ctx.send.assert_not_awaited()
+        return ctx.send_modal.await_args.args[0].custom_id
+
+    async def submit(self, custom_id: str, results: str) -> MagicMock:
+        ctx = staff_context(ipy.ModalContext, custom_id)
+        await self.cog.result_store_modal.callback.func(self.cog, ctx, results=results)
+        return ctx
+
+    async def raw(self) -> dict:
+        return await Match.get_pymongo_collection().find_one({"_id": self.match_id})
+
+    async def test_staff_store_one_side_of_an_unscheduled_legacy_war_from_the_opening_post(self):
+        custom_id = await self.open_form(0)
+        self.assertEqual(f"store_modal|TOKEN|0|{side_result_revision([None, None, None])}|opening", custom_id)
+
+        partial = await self.submit(custom_id, "3.100\n\n2.80")
+        raw = await self.raw()
+        self.assertEqual(["3.100", "", "2.80"], raw["participants"][0]["result"])
+        self.assertEqual([None, None, None], raw["participants"][1]["result"])
+        self.assertEqual([None, None], raw["submitters"])
+        self.assertIn("You have stored the match result for <@111>.", partial.send.await_args.args[0])
+        self.notify.assert_not_awaited()
+
+        complete = await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+        raw = await self.raw()
+        self.assertEqual(["3.100", "2.90", "2.80"], raw["participants"][0]["result"])
+        self.assertEqual("300", raw["submitters"][0])
+        self.assertIn("You have stored the match result for <@111>.", complete.send.await_args.args[0])
+        self.notify.assert_awaited_once()
+
+        # A correction of a complete side stores the new scores without finishing the side again.
+        await self.submit(await self.open_form(0), "3.100\n3.100\n2.80")
+        self.assertEqual(["3.100", "3.100", "2.80"], (await self.raw())["participants"][0]["result"])
+        self.notify.assert_awaited_once()
+        # The opening post keeps Submit Result: it is neither marked ended nor retired.
+        self.ended.assert_not_awaited()
+        self.retired.assert_not_awaited()
+
+    async def test_scores_stored_concurrently_survive_and_the_opening_post_stays(self):
+        custom_id = await self.open_form(0)
+        collection = Match.get_pymongo_collection()
+        commit = collection.update_one
+
+        async def store_first(query, update, **kwargs):
+            await commit({"_id": self.match_id}, {"$set": {"participants.0.result": ["1.50", None, None]}})
+            return await commit(query, update, **kwargs)
+
+        with patch.object(collection, "update_one", new=store_first):
+            ctx = await self.submit(custom_id, "3.100\n2.90\n2.80")
+
+        self.assertEqual(["1.50", None, None], (await self.raw())["participants"][0]["result"])
+        ctx.send.assert_awaited_once_with(
+            f"{ERROR_EMOJI} The match changed. Select the player again to store their result.", ephemeral=True)
+        self.retired.assert_not_awaited()
+        self.notify.assert_not_awaited()
+
+    async def test_only_staff_who_are_not_playing_may_use_the_opening_select(self):
+        for label, user, roles in (("player with staff", 111, (STAFF_ROLE,)), ("no role", 300, ())):
+            with self.subTest(label):
+                ctx = staff_context(ipy.ComponentContext, "opening_store|TOKEN", user=user)
+                ctx.author.has_role.side_effect = lambda role, roles=roles: role in roles
+                ctx.values = ["0"]
+                await self.cog.opening_result_store_select.callback.func(self.cog, ctx)
+                ctx.send.assert_awaited_once_with(
+                    f"{ERROR_EMOJI} Only staff who are not playing may store results here.", ephemeral=True)
+                ctx.send_modal.assert_not_awaited()
+
+        ctx = staff_context(ipy.ModalContext, f"store_modal|TOKEN|0|{side_result_revision([None] * 3)}|opening",
+                            user=111)
+        await self.cog.result_store_modal.callback.func(self.cog, ctx, results="3.100\n3.100\n3.100")
+        self.assertEqual([None, None, None], (await self.raw())["participants"][0]["result"])
+
+    async def test_the_select_on_another_message_or_a_live_match_opens_no_form(self):
+        ctx = staff_context(ipy.ComponentContext, "opening_store|TOKEN", message_id=OPENING_POST + 1)
+        ctx.values = ["0"]
+        await self.cog.opening_result_store_select.callback.func(self.cog, ctx)
+        ctx.send.assert_awaited_once_with(
+            f"{ERROR_EMOJI} The match setup changed. Use the latest match message.", ephemeral=True)
+
+        await Match.get_pymongo_collection().update_one({"_id": self.match_id}, {"$set": {"is_war": False}})
+        ctx = staff_context(ipy.ComponentContext, "opening_store|TOKEN")
+        ctx.values = ["0"]
+        await self.cog.opening_result_store_select.callback.func(self.cog, ctx)
+        ctx.send.assert_awaited_once_with(
+            f"{ERROR_EMOJI} This is a live match. Store its results from the live match message.", ephemeral=True)
+        ctx.send_modal.assert_not_awaited()
+
+
+class TestFinalPartialResultStore(FinalUICase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.final = await confirm_bracket(self.final, "9")
+        self.source = await prepare_match(self.final, "QF1")
+        await self.source.set({"thread": "777", "old_msgs": [888, None]})
+        await bind_thread(self.final, self.source, "777")
+        self.match_cog = MatchCommands(self.bot)
+        self.bot.fetch_user = AsyncMock(return_value=MagicMock(mention="<@1>"))
+
+    async def test_a_final_war_side_stores_partial_districts(self):
+        source = await Match.get(self.source.id)
+        ctx = self.context(component=True)
+        ctx.__class__ = ipy.ModalContext
+        ctx.custom_id = f"store_modal|{source.token}|0|{side_result_revision(source.participants[0].result)}"
+        ctx.message.id = 888
+        ctx.channel.id = 777
+        with patch("elo_bot.extensions.match.result_store.invite_eligible_players", new=AsyncMock()):
+            await self.match_cog.result_store_modal.callback.func(self.match_cog, ctx, scores="3.100\n\n2.80")
+
+        raw = await Match.get_pymongo_collection().find_one({"_id": self.source.id})
+        self.assertEqual(["3.100", "", "2.80", "", "", "", ""], raw["participants"][0]["result"])
+        self.assertEqual([None] * 7, raw["participants"][1]["result"])
+        self.assertIn("You have stored the match result", ctx.send.await_args.args[0])

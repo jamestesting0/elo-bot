@@ -372,7 +372,7 @@ class MatchResultCommands:
             try:
                 for actionrow in interaction_message.components:
                     for component in actionrow.components:
-                        if component.custom_id.startswith("submit_button"):
+                        if component.custom_id.startswith(("submit_button", "opening_store")):
                             component.disabled = True
                             break
                 await edit_channel_message(interaction_message, components=interaction_message.components)

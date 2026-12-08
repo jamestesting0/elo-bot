@@ -1,5 +1,7 @@
 """Visual review screens for `/help`, drawn from the bot's real commands and their role checks."""
 import asyncio
+import importlib
+import inspect
 from functools import cache
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -14,10 +16,18 @@ from tests._visual import screen
 
 @cache
 def _commands() -> list[ipy.InteractionCommand]:
-    bot = ipy.Client()
+    """The commands every extension declares, read from the classes. Loading the extensions would bind each
+    class's command callbacks to the cogs made here, and tests that call a callback through its class would then
+    run against these cogs instead of their own."""
+    commands = []
     for name in EXTENSIONS:
-        bot.load_extension(name)
-    return bot.application_commands
+        for _, cls in inspect.getmembers(importlib.import_module(name), inspect.isclass):
+            if issubclass(cls, ipy.Extension) and cls is not ipy.Extension:
+                commands += [command for _, command in inspect.getmembers(
+                    # A group's base command has no callback and is not registered.
+                    cls, lambda member: isinstance(member, (ipy.SlashCommand, ipy.ContextMenu))
+                    and member.callback is not None)]
+    return commands
 
 
 def _manual(category: str | None, roles=()) -> dict:

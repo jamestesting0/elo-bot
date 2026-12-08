@@ -38,6 +38,9 @@ def prompt_context(ctx, client):
     Answer the prompt by returning a click with `PROMPT_CONFIRM` or `PROMPT_CANCEL` from `client.wait_for_component`.
     """
     ctx.client, ctx.id = client, PROMPT_ID
+    # The opening click's own payload roles; set `payload_role_ids` before calling to give it roles.
+    if not isinstance(getattr(ctx, "payload_role_ids", None), frozenset):
+        ctx.payload_role_ids = frozenset()
     return track_acknowledgement(ctx)
 
 
@@ -73,7 +76,8 @@ def answer_prompt(ctx, answer: str):
     Returns the button click; the command writes its outcome into the prompt with the click's `edit_origin`.
     """
     click = MagicMock(custom_id=PROMPT_CONFIRM if answer == "confirm" else PROMPT_CANCEL,
-                      defer=AsyncMock(), edit_origin=AsyncMock(), edit=AsyncMock())
+                      defer=AsyncMock(), edit_origin=AsyncMock(), edit=AsyncMock(),
+                      payload_role_ids=getattr(ctx, "payload_role_ids", frozenset()))
     client = MagicMock()
     if answer == "timeout":
         client.wait_for_component = AsyncMock(side_effect=TimeoutError)

@@ -17,7 +17,7 @@ from elo_bot.config.ids import (
 )
 from elo_bot.discord.embeds import embed_color, embed_edit_payload, footer_image
 from elo_bot.db import Clan, Match, Player, ServerState
-from elo_bot.discord.interactions import confirm_prompt, reply_privately
+from elo_bot.discord.interactions import confirm_prompt, payload_roles, reply_privately
 from elo_bot.discord.members import member_guild
 from elo_bot.features.matches import resources
 from elo_bot.features.embeds.clan_availability import (
@@ -352,9 +352,11 @@ class EmbedCommands(ipy.Extension):
     @ipy.component_callback("free_clan_select")
     async def free_clan_select(self, ctx: ipy.ComponentContext):
         """Lock an available clan, or free a locked or occupied one."""
+        # The roles this pick's own payload carried, as they were when it was made.
+        roles = payload_roles(ctx) or frozenset()
         # Answering with the controls resets the pick, so the public select never keeps showing a clan.
         await ctx.edit_origin(components=clan_availability_controls())
-        if not ctx.author.has_role(MANAGER_ROLE):
+        if MANAGER_ROLE not in roles:
             await reply_privately(ctx, f"{ERROR_EMOJI} Only **Elo Managers** can lock or free clans.")
             return
 
@@ -374,7 +376,7 @@ class EmbedCommands(ipy.Extension):
             prompt = await confirm_prompt(
                 ctx, f"**{clan.name}** is in use: {clan.availability_str}\n"
                      f"Are you sure that you would like to **free** it?",
-                confirm_label="Free",
+                confirm_label="Free", roles=(MANAGER_ROLE,),
             )
             if prompt is None:
                 return

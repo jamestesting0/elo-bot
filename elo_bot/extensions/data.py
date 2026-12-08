@@ -719,7 +719,8 @@ class DataCommands(ipy.Extension):
 
         matches: list[Match] = []
         deleted = freed = 0
-        players_reset = finished = False
+        # Each flag is set as soon as its step completes; the receipt is built from them.
+        players_reset = records_deleted = finished = False
 
         def completed() -> str:
             """What the reset already did; the matches before a failure stay deleted."""
@@ -730,6 +731,9 @@ class DataCommands(ipy.Extension):
             else:
                 done = (f"{deleted} of {len(matches)} matches were already deleted; the clans of "
                         f"{deleted - freed} of them may still be held")
+            if records_deleted:
+                return done + (". Player data was reset and recorded matches were deleted, but match ID "
+                               "suggestions were not cleared")
             return done + (". Player data was reset, but recorded matches were not deleted" if players_reset
                            else ". Player data and recorded matches were not reset")
 
@@ -773,6 +777,7 @@ class DataCommands(ipy.Extension):
 
                 # Clear all matches in MongoDB
                 await RecordedMatch.delete_all()
+                records_deleted = True
                 await clear_match_id_choices(self.bot)
                 finished = True
 
@@ -782,7 +787,7 @@ class DataCommands(ipy.Extension):
             expected = isinstance(error, (PlayerDataReset, FinalError))
             if finished:
                 raise  # Everything was reset; only the reply failed.
-            if expected and not deleted:
+            if expected and not (deleted or players_reset):
                 await report(f"{ERROR_EMOJI} {error}")
                 return
             # Reported, not swallowed: the staff member must learn what was already deleted.

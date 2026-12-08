@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import interactions as ipy
 
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
+from elo_bot.config.ids import MANAGER_ROLE
 from elo_bot.db import Clan, Match
 from elo_bot.features.base_store.repository import sync_base_store_slots
 from elo_bot.extensions.embed import EmbedCommands
@@ -23,9 +24,10 @@ class TestClanAvailabilitySelect(FinalScenarioCase):
                                    embeds=[ipy.Embed(title="**Clan Availability**", description="before")])
         ctx = MagicMock(spec=ipy.ComponentContext, values=[tag], message=self.dashboard, edit_origin=AsyncMock(),
                         send=AsyncMock())
-        ctx.author.has_role.return_value = True
+        ctx.payload_role_ids = frozenset({MANAGER_ROLE})  # the roles the pick's own payload carried
         ctx.guild.fetch_member = AsyncMock(return_value=None)
-        confirm = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock())
+        confirm = MagicMock(custom_id=PROMPT_CONFIRM, payload_role_ids=frozenset({MANAGER_ROLE}), defer=AsyncMock(),
+                            edit_origin=AsyncMock())
         client = MagicMock(wait_for_component=AsyncMock(return_value=MagicMock(ctx=confirm)))
         await cog.free_clan_select.callback.func(cog, prompt_context(ctx, client))
         if confirm.edit_origin.await_count:

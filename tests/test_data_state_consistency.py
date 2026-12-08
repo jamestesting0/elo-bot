@@ -308,6 +308,22 @@ class TestResetAllConsistency(reset_fixture.DataResetFixture):
                                  f"{ERROR_EMOJI} The reset failed partway. 1 of 2 matches were already deleted "
                                  f"and their clans freed. Player data and recorded matches were not reset. {reason}")
 
+    async def test_a_failure_after_recorded_matches_were_deleted_says_they_were_deleted(self) -> None:
+        # Given: every step through the recorded-match deletion succeeds; clearing the suggestions fails.
+        self.match.participants[0].base_store = None
+        self.match.participants[0].opponent_bases_stored = False
+        with patch.object(data_commands, "clear_match_id_choices",
+                          new=AsyncMock(side_effect=OperationFailure("lost primary"))), \
+                self.assertLogs(level="ERROR"):
+            await self.invoke(context())
+        # Then: the receipt reports the deleted records instead of claiming they were kept.
+        self.reset_players.assert_awaited_once()
+        self.delete_recorded.assert_awaited_once()
+        self.assertEqual(self.reset_used.edit_origin.await_args.kwargs["content"],
+                         f"{ERROR_EMOJI} The reset failed partway. 1 of 1 matches were already deleted and their "
+                         "clans freed. Player data was reset and recorded matches were deleted, but match ID "
+                         "suggestions were not cleared. Check the logs before trying again.")
+
     async def test_replacement_after_preflight_prevents_reset_and_resource_release(self) -> None:
         # Given: a reservation appears after preflight but before conditional Match deletion.
         self.match.participants[0].base_store = None

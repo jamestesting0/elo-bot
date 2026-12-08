@@ -262,7 +262,7 @@ class TestWarAbort(unittest.IsolatedAsyncioTestCase):
         ctx.message.embeds = [MagicMock(title="**Match Started**")]
         ctx.channel.id = 12345
         prompt_context(ctx, bot)
-        confirm = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock(), author=ctx.author)
+        confirm = MagicMock(custom_id=PROMPT_CONFIRM, payload_role_ids=frozenset(), defer=AsyncMock(), edit_origin=AsyncMock(), author=ctx.author)
         bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=confirm))
         match = MagicMock(
             is_autowin=False,
@@ -327,7 +327,7 @@ class TestWarAbort(unittest.IsolatedAsyncioTestCase):
                     participants=[MagicMock(user_id="100", result=[None] * 3),
                                   MagicMock(user_id="200", result=[None] * 3)],
                 ))
-                confirm = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock(),
+                confirm = MagicMock(custom_id=PROMPT_CONFIRM, payload_role_ids=frozenset(), defer=AsyncMock(), edit_origin=AsyncMock(),
                                     author=author)
                 bot = MagicMock(wait_for_component=AsyncMock(return_value=MagicMock(ctx=confirm)))
                 ctx = MagicMock(spec=ipy.ComponentContext, custom_id="match_abort|TOKEN|0", send=AsyncMock())
@@ -367,11 +367,14 @@ class TestWarAbort(unittest.IsolatedAsyncioTestCase):
                 opened = MagicMock(is_war=is_war, is_autowin=False, hosts=[None, None])
                 current = MagicMock(is_war=is_war, is_autowin=False, hosts=hosts)
                 mock_match.find_one = AsyncMock(side_effect=[opened, current])
+                # Each click's payload carries the roles its member had.
                 confirm = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock(),
-                                    author=confirmer)
+                                    author=confirmer, payload_role_ids=frozenset(
+                                        role for role in LVL2_ROLES if confirmer.has_role(role)))
                 bot = MagicMock(wait_for_component=AsyncMock(return_value=MagicMock(ctx=confirm)))
                 ctx = MagicMock(spec=ipy.ComponentContext, custom_id="match_abort|TOKEN|0", send=AsyncMock())
                 ctx.author = member(*LVL2_ROLES)
+                ctx.payload_role_ids = frozenset(LVL2_ROLES)
                 ctx.message.embeds = [MagicMock(title="**Match Started**")]
                 ctx.channel.id = 12345
                 prompt_context(ctx, bot)

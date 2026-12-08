@@ -50,7 +50,7 @@ class TestPendingMatchCleanup(PendingMatchStateMixin, unittest.IsolatedAsyncioTe
         ctx = MagicMock(defer=AsyncMock(), send=AsyncMock(return_value=MagicMock(id=123)), channel=channel,
             author=MagicMock(id=999))
         prompt_context(ctx, self.runtime.fixture.state.bot)
-        confirm = MagicMock(custom_id=PROMPT_CONFIRM, channel=channel, defer=AsyncMock(), edit_origin=AsyncMock())
+        confirm = MagicMock(custom_id=PROMPT_CONFIRM, payload_role_ids=frozenset(), channel=channel, defer=AsyncMock(), edit_origin=AsyncMock())
         self.runtime.fixture.state.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=confirm))
         await self.thread.thread_delete.callback.func(self.thread, ctx)
         channel.delete.assert_not_awaited()
@@ -66,7 +66,7 @@ class TestPendingMatchCleanup(PendingMatchStateMixin, unittest.IsolatedAsyncioTe
             send=AsyncMock(return_value=MagicMock(id=123)), channel=channel,
             author=MagicMock(id=999, roles=[MagicMock(id=LVL2_ROLES[0])]))
         prompt_context(ctx, self.runtime.fixture.state.bot)
-        confirm = MagicMock(custom_id=PROMPT_CONFIRM, channel=channel, defer=AsyncMock(), edit_origin=AsyncMock())
+        confirm = MagicMock(custom_id=PROMPT_CONFIRM, payload_role_ids=frozenset(), channel=channel, defer=AsyncMock(), edit_origin=AsyncMock())
         self.runtime.fixture.state.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=confirm))
         await self.runtime.fixture.cog.delete_thread_button.callback.func(self.runtime.fixture.cog, ctx)
         channel.delete.assert_not_awaited()

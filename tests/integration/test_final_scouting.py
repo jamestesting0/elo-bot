@@ -96,7 +96,7 @@ class TestFinalScouting(FinalUICase):
         ctx.message = MagicMock(id=555, embeds=[ipy.Embed(title="**Match Started**")])
         ctx.channel.fetch_message = AsyncMock(return_value=ctx.message)
         # The war button asks first; the typed live command does not. Either way the outcome is what the user sees.
-        confirm = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock())
+        confirm = MagicMock(custom_id=PROMPT_CONFIRM, payload_role_ids=frozenset(), defer=AsyncMock(), edit_origin=AsyncMock())
         if war:
             ctx.custom_id = f"match_abort|{self.source.token}|0"
             prompt_context(ctx, MagicMock(wait_for_component=AsyncMock(return_value=MagicMock(ctx=confirm))))

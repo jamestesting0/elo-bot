@@ -13,6 +13,8 @@ from PIL import Image
 import elo_bot.extensions.match.base_store as match_base_store_module
 import elo_bot.extensions.match.dashboards as match_dashboards_module
 import elo_bot.features.matches.resources as resources_module
+import elo_bot.discord.interactions as interactions_module
+import elo_bot.extensions.embed as embed_module
 from elo_bot.config.game import HOST_CLAN_CHOICES
 from elo_bot.config.ids import GUILD_IDS, MAIN_GUILD, MANAGER_ROLE
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
@@ -307,10 +309,11 @@ class TestEmbedCommands(unittest.IsolatedAsyncioTestCase):
         bot = MagicMock()
         cog = EmbedCommands(bot)
         ctx = MagicMock(spec=ipy.ComponentContext, edit_origin=AsyncMock(), send=AsyncMock())
-        ctx.author.has_role.return_value = True
+        ctx.payload_role_ids = frozenset({MANAGER_ROLE})
         ctx.values = ["#A"]
         prompt_context(ctx, bot)
-        confirm = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock())
+        confirm = MagicMock(custom_id=PROMPT_CONFIRM, payload_role_ids=frozenset({MANAGER_ROLE}), defer=AsyncMock(),
+                            edit_origin=AsyncMock())
         bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=confirm))
         clan_a = MagicMock(tag="#A", name="Alpha", availability_str="<#101> occupied")
         clan_b = MagicMock(tag="#B", availability_str="Available")
@@ -341,7 +344,8 @@ class TestEmbedCommands(unittest.IsolatedAsyncioTestCase):
                               embeds=[ipy.Embed(title="**Clan Availability**", description="Available")])
         ctx = MagicMock(spec=ipy.ComponentContext, message=dashboard, values=[clan.tag], edit_origin=AsyncMock(),
                         send=AsyncMock(), edit=AsyncMock())
-        ctx.author.has_role.return_value = True
+        # The roles the pick's own payload carried.
+        ctx.payload_role_ids = frozenset({MANAGER_ROLE})
         return prompt_context(ctx, bot)
 
     def store_clan(self, clan: MagicMock) -> MagicMock:
@@ -379,9 +383,9 @@ class TestEmbedCommands(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(ctx.message.edit.await_args.kwargs["embed"]["description"].endswith("\nLocked"))
         ctx.send.assert_not_awaited()
 
-    async def test_a_manager_who_lost_the_role_while_confirming_frees_nothing(self) -> None:
-        # interactions.py keeps one Member per user and refreshes it from each interaction's payload, so the first
-        # click's member is the same object the Confirm click updates.
+    async def test_a_manager_whose_role_is_revoked_during_the_clan_lookup_frees_nothing(self) -> None:
+        # interactions.py keeps one Member per user and refreshes it in place from every interaction, so a role
+        # revoked during the lookup already shows on the pick's member; only each click's payload says what it had.
         cache = ipy.Client().cache
 
         def member(*roles):
@@ -395,24 +399,32 @@ class TestEmbedCommands(unittest.IsolatedAsyncioTestCase):
         clan.name = "Alpha"
         ctx = self.clan_pick(bot, clan)
         ctx.author = member(MANAGER_ROLE)
-        confirm = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock())
-
-        async def confirmed_without_the_role(**_kwargs):
-            # The Confirm click's payload no longer lists the manager role.
-            confirm.author = member()
-            return MagicMock(ctx=confirm)
-
-        bot.wait_for_component = AsyncMock(side_effect=confirmed_without_the_role)
-        ctx.send.return_value = MagicMock(id=1)
         collection = self.store_clan(clan)
+
+        async def revoked_during_lookup(*_args, **_kwargs):
+            member()  # Another interaction's payload, after the revocation, refreshes the cached member.
+            return clan
+
+        embed_module.Clan.find_one = AsyncMock(side_effect=revoked_during_lookup)
+        confirm = MagicMock(custom_id=PROMPT_CONFIRM, payload_role_ids=frozenset(), author=ctx.author,
+                            defer=AsyncMock(), edit_origin=AsyncMock())
+        bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=confirm))
+        ctx.send.return_value = MagicMock(id=1)
 
         await cog.free_clan_select.callback.func(cog, ctx)
 
-        self.assertIs(confirm.author, ctx.author)
         confirm.edit_origin.assert_awaited_once_with(
             content=f"{ERROR_EMOJI} You do not have permission to run this command!", components=[])
         self.assertEqual(clan.availability_str, "<#101> <@1> vs <@2>")
         collection.update_one.assert_not_awaited()
+
+    async def test_an_unrecorded_or_roleless_pick_never_passes_the_confirmation(self) -> None:
+        # An empty snapshot must not satisfy the manager requirement, even when Confirm carries the role.
+        for label, held in (("no roles recorded", None), ("empty roles", frozenset())):
+            with self.subTest(label):
+                self.assertFalse(interactions_module._kept_roles(held, frozenset({MANAGER_ROLE}), (MANAGER_ROLE,)))
+        self.assertTrue(interactions_module._kept_roles(frozenset({MANAGER_ROLE}), frozenset({MANAGER_ROLE}),
+                                                        (MANAGER_ROLE,)))
 
     async def test_freeing_an_occupied_clan_needs_a_confirmation(self) -> None:
         # Regression: one pick freed a clan that was hosting a match, taking it from that match.

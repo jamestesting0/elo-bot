@@ -32,14 +32,13 @@ from elo_bot.config.ids import BOT_ID, LVL2_ROLES
 from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.config.settings import HELPER_API_BASE_URL, HELPER_API_KEY
 from elo_bot.features.base_store.start import held_store
-from elo_bot.discord.checks import depends_on_context, has_any
+from elo_bot.discord.checks import has_any
 from elo_bot.features.matches.timing import hosting_started
 from elo_bot.core.raid_weekend import is_raid_weekend
 from elo_bot.db import Clan, Match, Player
 from elo_bot.core.finals import FINAL_SELF_HOSTING_REFUSAL, is_final_match
 
 
-@depends_on_context
 async def is_automatic_match_thread_member(ctx: ipy.BaseContext) -> bool:
     return await is_automatic_thread_member(ctx.bot, str(ctx.author.id))
 

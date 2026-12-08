@@ -2,12 +2,12 @@
 import asyncio
 from functools import cache
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
 
 from elo_bot.app.extensions import EXTENSIONS
-from elo_bot.config.ids import LVL1_ROLES
+from elo_bot.config.ids import LVL1_ROLES, MAIN_GUILD
 from elo_bot.extensions.help import HelpCommands
 from tests._visual import screen
 
@@ -26,11 +26,14 @@ def _manual(category: str | None, roles=()) -> dict:
                     edit_origin=AsyncMock(), values=[category])
     ctx.author.id = 41
     ctx.author.has_role = MagicMock(side_effect=lambda role: role in roles)
+    ctx.guild_id = MAIN_GUILD
     ctx.message = SimpleNamespace(interaction=SimpleNamespace(user=SimpleNamespace(id=41)))
-    if category is None:
-        asyncio.run(cog.help.callback.func(cog, ctx))
-        return ctx.send.await_args.kwargs
-    asyncio.run(cog.help_category_select.callback.func(cog, ctx))
+    # The player has not joined the automatic match thread, so /self stays hidden from them.
+    with patch("elo_bot.extensions.self_service.is_automatic_thread_member", new=AsyncMock(return_value=False)):
+        if category is None:
+            asyncio.run(cog.help.callback.func(cog, ctx))
+            return ctx.send.await_args.kwargs
+        asyncio.run(cog.help_category_select.callback.func(cog, ctx))
     return {**ctx.edit_origin.await_args.kwargs, "ephemeral": True}
 
 

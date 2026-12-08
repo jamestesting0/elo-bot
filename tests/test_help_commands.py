@@ -1,22 +1,27 @@
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
 
 import elo_bot.extensions.help as help_module
-from elo_bot.config.ids import LVL1_ROLES, LVL2_ROLES
+from elo_bot.config.ids import GUILD_IDS, LVL1_ROLES, LVL2_ROLES
 from elo_bot.config.presentation import FOOTER_TEXT
-from elo_bot.discord.checks import depends_on_context, has_any, has_any_id
+from elo_bot.discord.checks import has_any, has_any_id
 from elo_bot.extensions.help import HelpCommands
 from elo_bot.extensions.raid import RaidCommands
+from elo_bot.extensions.self_service import SelfCommands
 
 STAFF_ID = 77
+THREAD_MEMBER = 55
+OTHER_GUILD = 1234
+thread_lookups: list[int] = []
 
 
-@depends_on_context
-async def in_match_thread(_ctx) -> bool:
-    raise AssertionError("/help must not judge a check that depends on the channel or match")
+async def in_match_thread(ctx) -> bool:
+    """Stands in for the /self eligibility check: membership of the automatic match thread, asked of Discord."""
+    thread_lookups.append(int(ctx.author.id))
+    return int(ctx.author.id) == THREAD_MEMBER
 
 
 def slash_command(
@@ -24,6 +29,7 @@ def slash_command(
     description: str,
     group_name: str | None = None,
     subcommand_name: str | None = None,
+    **registration,
 ) -> ipy.SlashCommand:
     return ipy.SlashCommand(
         name=name,
@@ -32,6 +38,7 @@ def slash_command(
         group_description="Group commands",
         sub_cmd_name=subcommand_name,
         sub_cmd_description=description,
+        **registration,
     )
 
 
@@ -60,6 +67,8 @@ def gated_roster() -> list[ipy.SlashCommand]:
         checked(slash_command("data", "Reset Elo", "reset", "elo"), ipy.has_any_role(*LVL1_ROLES)),
         checked(slash_command("self", "Host a live match", "host", "live"),
                 has_any(ipy.has_any_role(*LVL2_ROLES), in_match_thread)),
+        checked(slash_command("self", "Store a result", "result", "store"),
+                has_any(ipy.has_any_role(*LVL2_ROLES), in_match_thread)),
         checked(slash_command("base", "Add a base", subcommand_name="add"),
                 has_any(ipy.has_any_role(*LVL1_ROLES), has_any_id(STAFF_ID))),
     ]
@@ -70,9 +79,10 @@ def with_roles(context: MagicMock, roles=()) -> MagicMock:
     return context
 
 
-def help_context(user_id: int = 41, roles=()) -> MagicMock:
+def help_context(user_id: int = 41, roles=(), guild_id: int | None = GUILD_IDS[0]) -> MagicMock:
     context = MagicMock(spec=ipy.SlashContext)
     context.author.id = user_id
+    context.guild_id = guild_id
     context.send = AsyncMock()
     return with_roles(context, roles)
 
@@ -80,6 +90,7 @@ def help_context(user_id: int = 41, roles=()) -> MagicMock:
 def component_context(user_id: int, category: str, roles=()) -> MagicMock:
     context = with_roles(MagicMock(spec=ipy.ComponentContext), roles)
     context.author.id = user_id
+    context.guild_id = GUILD_IDS[0]
     context.values = [category]
     context.message = SimpleNamespace(interaction=SimpleNamespace(user=SimpleNamespace(id=41)))
     context.edit_origin = AsyncMock()
@@ -102,7 +113,7 @@ class TestHelpCommands(unittest.IsolatedAsyncioTestCase):
         context = help_context()
 
         # When: the command manual is opened and every emitted category is selected
-        await self.cog.help.callback(context)
+        await self.cog.help.callback.func(self.cog, context)
         self.assertTrue(context.send.await_args.kwargs["ephemeral"])
         embed = context.send.await_args.kwargs["embed"]
         self.assertEqual(embed.title, "**Match**")
@@ -116,7 +127,7 @@ class TestHelpCommands(unittest.IsolatedAsyncioTestCase):
         pages = []
         for category in categories:
             selection = component_context(41, category)
-            await self.cog.help_category_select.callback(selection)
+            await self.cog.help_category_select.callback.func(self.cog, selection)
             embed = selection.edit_origin.await_args.kwargs["embed"]
             self.assertEqual(embed.title, f"**{category}**")
             pages.append(embed)
@@ -139,7 +150,7 @@ class TestHelpCommands(unittest.IsolatedAsyncioTestCase):
         context = component_context(41, "Leaderboard")
 
         # When: the registered component callback is invoked directly
-        await self.cog.help_category_select.callback(context)
+        await self.cog.help_category_select.callback.func(self.cog, context)
 
         # Then: the original response is edited with the selected page and one default option
         context.edit_origin.assert_awaited_once()
@@ -153,7 +164,7 @@ class TestHelpCommands(unittest.IsolatedAsyncioTestCase):
         context = component_context(99, "Queue")
 
         # When: the fixed component callback receives the foreign interaction
-        await self.cog.help_category_select.callback(context)
+        await self.cog.help_category_select.callback.func(self.cog, context)
 
         # Then: the denial is ephemeral and the manual remains unchanged
         context.send.assert_awaited_once()
@@ -168,6 +179,7 @@ class TestHelpCommands(unittest.IsolatedAsyncioTestCase):
         for option in menu_from(context).options:
             selection = component_context(int(context.author.id), option.value)
             selection.author.has_role = context.author.has_role
+            selection.guild_id = context.guild_id
             selection.message.interaction.user.id = context.author.id
             await self.cog.help_category_select.callback.func(self.cog, selection)
             pages[option.value] = [line.split("`")[1] for line in
@@ -176,19 +188,62 @@ class TestHelpCommands(unittest.IsolatedAsyncioTestCase):
 
     async def test_manual_lists_only_commands_the_callers_roles_allow(self) -> None:
         self.cog.bot.application_commands = gated_roster()
+        self_commands = ["/self host live", "/self result store"]
         cases = {
-            "player": (help_context(), {"Match": ["/match queue"], "Self": ["/self host live"]}),
-            "whitelisted staff": (help_context(STAFF_ID), {
-                "Match": ["/match queue"], "Base": ["/base add"], "Self": ["/self host live"]}),
+            "player": (help_context(), {"Match": ["/match queue"]}),
+            "player in the match thread": (help_context(THREAD_MEMBER), {
+                "Match": ["/match queue"], "Self": self_commands}),
+            "whitelisted staff": (help_context(STAFF_ID), {"Match": ["/match queue"], "Base": ["/base add"]}),
             "level 2": (help_context(roles=LVL2_ROLES[-1:]), {
-                "Match": ["/match queue", "/match autowin"], "Self": ["/self host live"]}),
+                "Match": ["/match queue", "/match autowin"], "Self": self_commands}),
             "level 1": (help_context(roles=LVL1_ROLES[:1]), {
                 "Match": ["/match queue", "/match autowin"], "Base": ["/base add"], "Data": ["/data reset elo"],
-                "Self": ["/self host live"]}),
+                "Self": self_commands}),
         }
         for caller, (context, expected) in cases.items():
             with self.subTest(caller=caller):
                 self.assertEqual(list((await self.manual(context)).items()), list(expected.items()))
+
+    async def test_thread_membership_is_asked_once_per_page_for_every_self_command(self) -> None:
+        self.cog.bot.application_commands = gated_roster()
+        thread_lookups.clear()
+
+        await self.cog.help.callback.func(self.cog, help_context(THREAD_MEMBER))
+
+        self.assertEqual(thread_lookups, [THREAD_MEMBER])
+
+    async def test_self_commands_ask_discord_whether_the_caller_is_in_the_match_thread(self) -> None:
+        self.cog.bot.application_commands = [slash_command("help", "Show the command manual"),
+                                             SelfCommands.self_host_live, SelfCommands.self_host_war]
+        member = AsyncMock(side_effect=lambda _bot, user_id: user_id == str(THREAD_MEMBER))
+        with patch("elo_bot.extensions.self_service.is_automatic_thread_member", new=member):
+            self.assertEqual(await self.manual(help_context()), {"Help": ["/help"]})
+            member.reset_mock()
+            context = help_context(THREAD_MEMBER)
+            await self.cog.help.callback.func(self.cog, context)
+            member.assert_awaited_once_with(context.bot, str(THREAD_MEMBER))
+            self.assertEqual(await self.manual(help_context(THREAD_MEMBER)),
+                             {"Help": ["/help"], "Self": ["/self host live", "/self host war"]})
+
+    async def test_manual_lists_only_commands_registered_where_it_runs(self) -> None:
+        self.cog.bot.application_commands = [
+            slash_command("match", "Join the queue", subcommand_name="queue"),
+            slash_command("tokens", "Show tokens", subcommand_name="balance", scopes=GUILD_IDS),
+            slash_command("final", "Open the Final", subcommand_name="dashboard", scopes=[OTHER_GUILD]),
+            slash_command("ban", "Ban a member", dm_permission=False),
+            RaidCommands.delete_post_message_command,
+        ]
+        cases = {
+            "main guild": (GUILD_IDS[0], {"Match": ["/match queue"], "Ban": ["/ban"], "Tokens": ["/tokens balance"],
+                                          "Context Menus": ["Message: Delete Post"]}),
+            "other guild": (OTHER_GUILD, {"Match": ["/match queue"], "Ban": ["/ban"],
+                                          "Final": ["/final dashboard"]}),
+            "direct message": (None, {"Match": ["/match queue"]}),
+        }
+        for place, (guild_id, expected) in cases.items():
+            with self.subTest(place):
+                self.assertEqual(list((await self.manual(help_context(guild_id=guild_id))).items()),
+                                 list(expected.items()))
 
     async def test_selector_refuses_a_category_the_caller_cannot_open(self) -> None:
         self.cog.bot.application_commands = gated_roster()

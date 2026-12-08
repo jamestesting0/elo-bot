@@ -16,22 +16,16 @@ def has_any(*checks: TYPE_CHECK_FUNCTION) -> TYPE_CHECK_FUNCTION:
     return check
 
 
-def depends_on_context(check: TYPE_CHECK_FUNCTION) -> TYPE_CHECK_FUNCTION:
-    """Mark a check that depends on the channel or match it runs in, which `/help` cannot judge in advance."""
-    check.depends_on_context = True
-    return check
-
-
-async def may_pass(check: TYPE_CHECK_FUNCTION, ctx: ipy.BaseContext) -> bool:
-    """Whether the caller could pass `check` somewhere: role and ID checks run, and checks marked with
-    `depends_on_context` count as passing."""
-    if getattr(check, "depends_on_context", False):
-        return True
+async def may_pass(check: TYPE_CHECK_FUNCTION, ctx: ipy.BaseContext, outcomes: dict[object, bool]) -> bool:
+    """Whether the caller passes `check`, trying each alternative of a `has_any` check. `outcomes` keeps each
+    plain check's result, so a check shared by several commands runs once per caller."""
     alternatives = getattr(check, "alternatives", None)
     if alternatives is None:
-        return await check(ctx)
+        if check not in outcomes:
+            outcomes[check] = await check(ctx)
+        return outcomes[check]
     for alternative in alternatives:
-        if await may_pass(alternative, ctx):
+        if await may_pass(alternative, ctx, outcomes):
             return True
     return False
 

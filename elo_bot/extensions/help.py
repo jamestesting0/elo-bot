@@ -20,8 +20,9 @@ class HelpCommands(ipy.Extension):
     async def _categories(self, ctx: ipy.BaseContext) -> dict[str, dict[str, str]]:
         """The commands the caller can run, by category; a category with none is left out."""
         categories: dict[str, dict[str, str]] = {}
+        outcomes: dict[object, bool] = {}
         for command in self.bot.application_commands:
-            if not await self._may_run(command, ctx):
+            if not self._registered_here(command, ctx) or not await self._may_run(command, ctx, outcomes):
                 continue
             match command:
                 case ipy.SlashCommand():
@@ -49,9 +50,20 @@ class HelpCommands(ipy.Extension):
         return {category: categories[category] for category in ordered}
 
     @staticmethod
-    async def _may_run(command: ipy.InteractionCommand, ctx: ipy.BaseContext) -> bool:
-        for check in command.checks:
-            if not await may_pass(check, ctx):
+    def _registered_here(command: ipy.InteractionCommand, ctx: ipy.BaseContext) -> bool:
+        """Whether Discord offers the command where `/help` runs: a guild command only in its guilds, and only a
+        global command allowed in DMs in a DM."""
+        if not ctx.guild_id:
+            return ipy.GLOBAL_SCOPE in command.scopes and any(
+                context in command.contexts for context in (ipy.ContextType.BOT_DM, ipy.ContextType.PRIVATE_CHANNEL))
+        return ipy.GLOBAL_SCOPE in command.scopes or int(ctx.guild_id) in {
+            int(scope) for scope in command.scopes if scope != ipy.GLOBAL_SCOPE}
+
+    @staticmethod
+    async def _may_run(command: ipy.InteractionCommand, ctx: ipy.BaseContext, outcomes: dict[object, bool]) -> bool:
+        checks = [*command.checks, *(command.extension.extension_checks if command.extension else [])]
+        for check in checks:
+            if not await may_pass(check, ctx, outcomes):
                 return False
         return True
 

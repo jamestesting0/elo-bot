@@ -218,24 +218,32 @@ class TokenCommands(ipy.Extension):
         """Open the item's use form, then reset the select so a dismissed form leaves the item pickable."""
         # Claimed before any wait: a form submitted meanwhile claims later and its redraw wins.
         claim = claim_redraw(ctx.message.id)
+        item = TokenItem(ctx.values[0])
+        hidden = ctx.message is not None and bool(ctx.message.flags & ipy.MessageFlags.EPHEMERAL)
+        token = panel_token(ctx.message.id) if hidden else None
+        if hidden and token is None:
+            # Once a form opens, only a stored token can redraw a hidden panel, and none is live (older than its
+            # 15 minutes, or a restart). Refresh instead: this answer stores one, so the next pick opens the form.
+            # Acknowledged before any query, within Discord's 3 seconds.
+            await ctx.defer(edit_origin=True)
+            remember_updated_panel(ctx)
+            try:
+                wallet = await self._wallet(ctx)
+            except FinalError as error:
+                await reply_privately(ctx, f"{ERROR_EMOJI} {error}")
+                return
+            embed, controls = await self._item_view(ctx, wallet, "inventory", page, hidden=hidden, user=ctx.author)
+            await ctx.edit_origin(content=f"{IMPORTANT_EMOJI} This panel was refreshed. Pick the item again to use it.",
+                                  embed=embed, components=controls)
+            return
+        # Only the owned count is read before the form answers the pick; the redraw is drawn after it.
         try:
             wallet = await self._wallet(ctx)
         except FinalError as error:
             await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
             return
-        item = TokenItem(ctx.values[0])
-        hidden = ctx.message is not None and bool(ctx.message.flags & ipy.MessageFlags.EPHEMERAL)
-        embed, controls = await self._item_view(ctx, wallet, "inventory", page, hidden=hidden, user=ctx.author)
-        token = panel_token(ctx.message.id) if hidden else None
-        if hidden and token is None:
-            # Once a form opens, only a stored token can redraw a hidden panel, and none is live (older than its
-            # 15 minutes, or a restart). Refresh instead: this answer stores one, so the next pick opens the form.
-            await ctx.defer(edit_origin=True)
-            remember_updated_panel(ctx)
-            await ctx.edit_origin(content=f"{IMPORTANT_EMOJI} This panel was refreshed. Pick the item again to use it.",
-                                  embed=embed, components=controls)
-            return
         await ctx.send_modal(use_form(item, wallet.inventory.get(item, 0), str(ctx.author.id), page))
+        embed, controls = await self._item_view(ctx, wallet, "inventory", page, hidden=hidden, user=ctx.author)
         # Discord sends nothing when the option a dismissed form left selected is picked again, so the panel is
         # redrawn now, never with this select's own token, which answered with the form.
         async with panel_edit_lock(ctx.message.id):

@@ -183,5 +183,38 @@ class TestUseFormRedraw(unittest.IsolatedAsyncioTestCase):
         second.edit.assert_not_awaited()
         second.edit_origin.assert_not_awaited()
 
+    async def stalled(self, dependency: str, ctx: MagicMock, acknowledged: AsyncMock) -> None:
+        """Run the pick while `dependency` stalls; Discord's 3 seconds need the acknowledgement first."""
+        release, reached = asyncio.Event(), asyncio.Event()
+        answer = getattr(self.cog, dependency).return_value
+
+        async def stall(*_args, **_kwargs):
+            reached.set()
+            await release.wait()
+            return answer
+
+        getattr(self.cog, dependency).side_effect = stall
+        pick = asyncio.create_task(self.cog.token_item_control.callback.func(self.cog, ctx))
+        await reached.wait()
+        acknowledged.assert_awaited_once()
+        release.set()
+        await pick
+
+    async def test_the_form_answers_the_pick_before_the_panel_is_drawn(self) -> None:
+        await self.open_hidden_inventory("slash-token")
+        ctx = self.component(f"tokenitems|pick|{OWNER}|inventory|0|{KEY}", "pick-token", hidden=True,
+                             values=["queue_priority_pro"])
+        await self.stalled("_item_view", ctx, ctx.send_modal)
+        self.assertEqual(self.patched_token(), "slash-token")
+
+    async def test_an_expired_panel_is_acknowledged_before_the_wallet_is_read(self) -> None:
+        await self.open_hidden_inventory("slash-token")
+        self.clock += TOKEN_LIFETIME
+        ctx = self.component(f"tokenitems|pick|{OWNER}|inventory|0|{KEY}", "refresh-token", hidden=True,
+                             values=["queue_priority_pro"])
+        await self.stalled("_wallet", ctx, ctx.defer)
+        ctx.defer.assert_awaited_once_with(edit_origin=True)
+        ctx.edit_origin.assert_awaited_once()
+
 if __name__ == "__main__":
     unittest.main()

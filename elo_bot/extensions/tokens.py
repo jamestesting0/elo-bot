@@ -39,6 +39,7 @@ from elo_bot.discord.decorators import ignore_repeated_clicks
 from elo_bot.discord.members import fetch_member_otherwise_user, member_guild
 from elo_bot.discord.mentions import member_names
 from elo_bot.features.tokens.history import ledger_label, market_scopes, open_bet_lines
+from elo_bot.features.tokens.round_betting import bet_options
 
 ITEM_CONTROL = re.compile(
     r"^tokenitems\|(page|pick|buy|district|back)\|\d+\|(shop|inventory)\|[01]\|[a-f0-9]{32}(\|(?:[a-z_]+|\d+))?(\|\d+)?$"
@@ -362,7 +363,12 @@ class TokenCommands(ipy.Extension):
         embed.set_footer(text=FOOTER_TEXT, icon_url=footer_image())
         history = ipy.Button(style=ipy.ButtonStyle.SECONDARY, label="History", emoji="📜",
                              custom_id=f"tokenhistory|{ctx.author.id}|{wallet.user_id}")
-        return embed, [ipy.ActionRow(history)]
+        controls = [ipy.ActionRow(history)]
+        # Only the wallet's owner can bet from it; the pick opens the Final's bet view, which rechecks the match.
+        if wallet.user_id == str(ctx.author.id) and (options := await bet_options(wallet)):
+            controls.insert(0, ipy.ActionRow(ipy.StringSelectMenu(
+                *options, placeholder="⚔️ Choose a match to bet on", custom_id=f"tokenbet|{ctx.author.id}")))
+        return embed, controls
 
     @ipy.component_callback(re.compile(r"^token(history|balance)\|\d+\|\d+$"))
     @ignore_repeated_clicks

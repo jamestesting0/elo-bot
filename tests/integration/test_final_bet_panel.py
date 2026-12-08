@@ -2,6 +2,8 @@ from elo_bot.config.emojis import ERROR_EMOJI, TOKEN_EMOJI
 from elo_bot.db.token_models import FinalBet, TokenWallet
 from elo_bot.features.finals.lifecycle import confirm_bracket
 from elo_bot.features.tokens.bets import BetAction, apply_bet, close_market, open_market
+from elo_bot.extensions.tokens import TokenCommands
+from elo_bot.features.tokens.wallets import ensure_wallet
 from tests.integration._final_ui_fixture import FinalUICase
 
 
@@ -10,6 +12,7 @@ class TestFinalBetPanel(FinalUICase):
         await super().asyncSetUp()
         self.final = await confirm_bracket(self.final, "9")
         self.market = await open_market(self.final, "QF1")
+        self.tokens = TokenCommands(self.bot)
 
     async def test_modal_review_back_and_receipt_edit_one_ephemeral_message(self):
         opened, transport = self.library_context(f"betround|{self.final.id}|Quarterfinals", selection=self.market.id)
@@ -87,3 +90,41 @@ class TestFinalBetPanel(FinalUICase):
         self.assertIn(f"Bet cancelled. 500 {TOKEN_EMOJI} returned.", confirm.edit_origin.await_args.kwargs["content"])
         self.assertEqual((await TokenWallet.get("9")).balance, 5000)
         self.assertFalse((await FinalBet.find_one({"user_id": "9"})).active)
+
+    async def balance_controls(self, viewer, wallet_user=None):
+        """The controls `/tokens balance` draws for `viewer` on `wallet_user`'s wallet (their own by default)."""
+        wallet = await ensure_wallet(wallet_user or viewer)
+        _, controls = await self.tokens._balance_view(self.context(int(viewer), component=True), wallet, None)
+        return controls
+
+    async def test_own_balance_lists_only_the_open_matches_its_owner_may_bet_on(self):
+        qf2 = await open_market(self.final, "QF2")
+        qf3 = await open_market(self.final, "QF3")
+        await close_market(qf3.id)
+        side = self.market.contestants[0]
+        await apply_bet(BetAction(market_id=self.market.id, user_id="9", contestant=side, amount=500,
+                                  expected_version=0, action_key="balance:9"))
+        select = (await self.balance_controls("9"))[0].components[0]
+        self.assertEqual(select.custom_id, "tokenbet|9")
+        nickname = self.final.player_nicknames[side]
+        self.assertEqual([(option.value, option.description) for option in select.options],
+                         [(self.market.id, f"Your bet: 500 on {nickname}"), (qf2.id, "No bet yet")])
+        # A player is never offered their own match, and nobody can bet from another player's balance.
+        played = (await self.balance_controls(side))[0].components[0]
+        self.assertEqual([option.value for option in played.options], [qf2.id])
+        others = await self.balance_controls("9", wallet_user="2")
+        self.assertEqual([row.components[0].custom_id for row in others], ["tokenhistory|9|2"])
+
+    async def test_balance_select_opens_the_bet_view_only_for_the_wallets_owner(self):
+        stranger, transport = self.library_context("tokenbet|2", selection=self.market.id)
+        await self.cog.bet_balance_open.callback.func(self.cog, stranger)
+        refusal = transport.http.post_initial_response.await_args.args[0]["data"]
+        self.assertEqual(refusal["content"], f"{ERROR_EMOJI} This view belongs to another player.")
+        transport.http.edit_interaction_message.assert_not_awaited()
+
+        owner, transport = self.library_context("tokenbet|9", selection=self.market.id)
+        await self.cog.bet_balance_open.callback.func(self.cog, owner)
+        view = transport.http.edit_interaction_message.await_args.args[0]
+        self.assertEqual([button["custom_id"].split("|")[0] for button in view["components"][0]["components"]],
+                         ["betchoose", "betchoose"])
+        self.assertEqual(view["embeds"][0]["title"], "**QF1 Bet**")

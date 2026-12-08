@@ -62,6 +62,7 @@ def _run(callback, ctx, *args, wallets: list[TokenWallet] | None = None) -> None
             patch.object(tokens_module, "wallet_summary", new=AsyncMock(return_value=(3200, 0))), \
             patch.object(tokens_module, "betting_stats", new=AsyncMock(return_value={})), \
             patch.object(tokens_module, "open_bet_lines", new=AsyncMock(return_value=[])), \
+            patch.object(tokens_module, "bet_options", new=AsyncMock(return_value=[])), \
             patch.object(tokens_module, "member_guild", new=AsyncMock()), \
             patch.object(tokens_module, "fetch_member_otherwise_user", new=AsyncMock(return_value=ctx.author)), \
             patch.object(tokens_module.ParticipantStake, "find", return_value=MagicMock(to_list=AsyncMock(return_value=[]))):

@@ -12,7 +12,7 @@ from elo_bot.config.ids import FINAL_CHANNEL
 from elo_bot.core.finals import FinalError, ROUND_NODES
 from elo_bot.db import EloFinal
 from elo_bot.db.season_models import FinalBettingPost
-from elo_bot.db.token_models import FinalBettingMarket
+from elo_bot.db.token_models import FinalBet, FinalBettingMarket, TokenWallet
 from elo_bot.discord.embeds import embed_color, v2_footer_text
 from elo_bot.discord.mentions import fetch_members
 from elo_bot.discord.message_edits import MessageEditUnconfirmed, edit_channel_message
@@ -55,6 +55,32 @@ def _allows_bets(final: EloFinal) -> bool:
     return final.active and not final.repair_pending and final.state not in {"CANCELLING", "CANCELLED"}
 
 
+def _match_label(final: EloFinal, market: FinalBettingMarket) -> str:
+    names = [final.player_nicknames.get(user, user) for user in market.contestants]
+    detail = " vs. ".join(" ".join(name.split()) for name in names)
+    return f"{market.node_id} · {detail}"[:100]
+
+
+async def bet_options(wallet: TokenWallet) -> list[ipy.StringSelectOption]:
+    """The running Final's open matches the wallet's owner may bet on, each described by their bet."""
+    final = await EloFinal.find_one({"active": True})
+    if final is None or not _allows_bets(final):
+        return []
+    markets = await FinalBettingMarket.find({"final_id": str(final.id), "state": "OPEN"}).to_list()
+    bets = {bet.market_id: bet for bet in await FinalBet.find({"wallet_id": wallet.id, "active": True}).to_list()}
+    options = []
+    for round_name in ROUND_NODES:
+        for market in _current_markets(final, round_name, markets):
+            if set(wallet.identity_claims) & set(market.contestants):
+                continue
+            description = "No bet yet"
+            if bet := bets.get(market.id):
+                description = f"Your bet: {bet.amount:,} on {final.player_nicknames.get(bet.contestant, bet.contestant)}"
+            options.append(ipy.StringSelectOption(label=_match_label(final, market), value=market.id,
+                                                  description=description[:100]))
+    return options
+
+
 def _board_header(final: EloFinal, round_name: str) -> str:
     return f"## S{final.season_number} · {BETTING_TITLES[round_name]}"
 
@@ -93,9 +119,7 @@ def round_betting_components(
         # One line per market, as the board lists several.
         lines.append(f"`{market.node_id}` {market_players(final, market, members)} · {market_status(market)}")
         if market.state == "OPEN" and _allows_bets(final):
-            names = [final.player_nicknames.get(user, user) for user in market.contestants]
-            detail = " vs. ".join(" ".join(name.split()) for name in names)
-            options.append(ipy.StringSelectOption(label=f"{market.node_id} · {detail}"[:100], value=market.id))
+            options.append(ipy.StringSelectOption(label=_match_label(final, market), value=market.id))
     body = ipy.TextDisplayComponent("\n".join(lines) or "No markets available.")
     card = ipy.ContainerComponent(ipy.TextDisplayComponent(_board_header(final, round_name)), body,
                                   accent_color=embed_color())

@@ -8,7 +8,7 @@ from datetime import datetime
 from weakref import WeakValueDictionary
 
 import interactions as ipy
-from beanie import PydanticObjectId
+from beanie import Link, PydanticObjectId
 
 from elo_bot.discord.message_edits import edit_channel_message
 from elo_bot.config.emojis import CROSS_EMOJI, DISTRICT_EMOJI, IMPORTANT_EMOJI, TICK_EMOJI
@@ -16,7 +16,7 @@ from elo_bot.config.game import BASE_SUBMISSION_THRESHOLD
 from elo_bot.config.ids import COMMAND_CHANNEL, MATCH_CHANNEL, STAFF_ROLE
 from elo_bot.config.presentation import FOOTER_TEXT, ORDINAL_REPRESENTATIONS
 from elo_bot.discord.embeds import embed_color, footer_image
-from elo_bot.db import BaseLink, Match, Participant, Player, EloFinal
+from elo_bot.db import BaseLayout, BaseLink, Match, Participant, Player, EloFinal
 from elo_bot.db.player_models import QueueDistrictSelection
 from elo_bot.discord.mentions import mention_user
 from elo_bot.discord.modals import ModalSelectLabel
@@ -50,6 +50,22 @@ def get_district_options(
         district_options[2].append("Capital Peak")
     return district_options
 
+
+def _preset_layout_id(preset: BaseLayout | Link | None) -> PydanticObjectId | None:
+    """The layout a stored preset names: presets are stored as a copy of the layout, older ones as a reference."""
+    if isinstance(preset, Link):
+        return preset.ref.id
+    return preset.id if preset is not None else None
+
+
+async def _current_preset_layouts(players: list[Player]) -> dict[PydanticObjectId, BaseLayout]:
+    """The presets' layouts as they are now. A deleted layout is absent, so its preset is not used; a renewed or
+    edited one gives its current link and expiry rather than the stored copy's."""
+    ids = {layout_id for player in players for preset in player.base_presets.values()
+           if (layout_id := _preset_layout_id(preset)) is not None}
+    if not ids:
+        return {}
+    return {layout.id: layout for layout in await BaseLayout.find({"_id": {"$in": list(ids)}}).to_list()}
 
 async def send_warnings(bot: ipy.Client, token):
     match = await Match.find_one(Match.token == token)
@@ -421,6 +437,7 @@ async def confirm_match(bot: ipy.Client, token: str) -> str:
                     if player is None:
                         raise MatchPlayerUnavailable(f"Match {token} participant {participant.user_id} has no player")
                     preset_players.append(player)
+            preset_layouts = await _current_preset_layouts(preset_players)
 
             if final_title:
                 thread = await _create_or_recover_final_thread(bot, channel, match)
@@ -469,7 +486,7 @@ async def confirm_match(bot: ipy.Client, token: str) -> str:
                     # for each assigned district, check if a valid preset base exists
                     new_bases = []
                     for district in match.final_districts:
-                        base = player.base_presets.get(district)
+                        base = preset_layouts.get(_preset_layout_id(player.base_presets.get(district)))
                         if (
                                 base
                                 and base.expiration_date

@@ -196,6 +196,22 @@ class PlayerCommands(ipy.Extension):
             await reply_privately(ctx, f"{IMPORTANT_EMOJI} Your change was saved, but this panel could not refresh. "
                                        "Run `/player settings` to see it.")
 
+    async def _set_toggle(self, ctx: ipy.ComponentContext, player: Player, field: str, value: bool,
+                          page: int) -> None:
+        """Set an on/off setting only from the state its button was drawn from, the opposite of `value`.
+
+        Both settings default to on, so a player stored before the field existed counts as on.
+        """
+        drawn = {"$ne": False} if not value else False
+        result = await Player.get_pymongo_collection().update_one(
+            {"_id": player.id, field: drawn}, {"$set": {field: value}})
+        player = await Player.find_one({"_id": player.id}) or player
+        if result.matched_count == 1:
+            await self._redraw_settings(ctx, player, page)
+            return
+        await self._redraw_settings(ctx, player, page, saved=False)
+        await reply_privately(ctx, f"{IMPORTANT_EMOJI} This changed since the panel opened.")
+
     @ipy.component_callback(re.compile(r"^settings\|blockedpage\|\d+\|\d+$"))
     @ignore_repeated_clicks
     async def settings_blocked_page(self, ctx: ipy.ComponentContext):
@@ -217,9 +233,7 @@ class PlayerCommands(ipy.Extension):
         if not (player := await self._panel_player(ctx)):
             return
         _, _, _, state, page = ctx.custom_id.split("|")
-        # The button names the state it sets, so a repeated or stale click cannot flip it back.
-        await player.set({"capital_peak_enabled": state == "on"})
-        await self._redraw_settings(ctx, player, int(page))
+        await self._set_toggle(ctx, player, "capital_peak_enabled", state == "on", int(page))
 
     @ipy.component_callback(re.compile(r"^settings\|challenges\|\d+\|(on|off)\|\d+$"))
     @ignore_repeated_clicks
@@ -230,8 +244,7 @@ class PlayerCommands(ipy.Extension):
             await reply_privately(ctx, f"{ERROR_EMOJI} You do not have permission to run this command!")
             return
         _, _, _, state, page = ctx.custom_id.split("|")
-        await player.set({"challenge": state == "on"})
-        await self._redraw_settings(ctx, player, int(page))
+        await self._set_toggle(ctx, player, "challenge", state == "on", int(page))
 
     @ipy.component_callback(re.compile(r"^settings\|blocked\|\d+\|\d+\|[0-9a-f]{8}$"))
     async def settings_blocked(self, ctx: ipy.ComponentContext):
@@ -251,11 +264,22 @@ class PlayerCommands(ipy.Extension):
             return
         selected = [str(getattr(user, "id", user)) for user in ctx.values]
         blocked, unblocked = blocked_changes(shown, selected)
-        # Only the difference is written, so users on other pages, and IDs the select could not show, stay blocked.
-        if blocked:
-            await player.update({"$addToSet": {"blocked_users": {"$each": blocked}}})
-        if unblocked:
-            await player.update({"$pull": {"blocked_users": {"$in": unblocked}}})
+        if blocked or unblocked:
+            # One write of the whole list, made only while the stored list is the one this page was drawn from;
+            # an empty list also matches a player stored before the field existed. Only the difference changes, so
+            # users on other pages, and IDs the select could not show, stay blocked.
+            current = player.blocked_users
+            updated = [user for user in current if user not in unblocked] + [user for user in blocked
+                                                                             if user not in current]
+            drawn = current if current else {"$in": [None, []]}
+            result = await Player.get_pymongo_collection().update_one(
+                {"_id": player.id, "blocked_users": drawn}, {"$set": {"blocked_users": updated}})
+            player = await Player.find_one({"_id": player.id}) or player
+            if result.matched_count != 1:
+                await self._redraw_settings(ctx, player, page, saved=False)
+                await reply_privately(ctx, f"{IMPORTANT_EMOJI} Your blocked challengers changed since this panel "
+                                           f"opened, so nothing changed. Choose again.")
+                return
         await self._redraw_settings(ctx, player, page)
 
     @ipy.component_callback(re.compile(r"^districts\|(fallback)?[0-2]\|\d+$"))

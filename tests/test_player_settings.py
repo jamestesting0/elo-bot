@@ -125,15 +125,24 @@ class PanelCase(unittest.IsolatedAsyncioTestCase):
             return Player.model_validate(deepcopy(self.row)) if self.registered else None
 
         async def find_raw(query: dict, projection: dict) -> dict | None:
-            assert query == {"_id": OWNER}
+            assert query == {"_id": OWNER}, query
             return {field: deepcopy(self.row[field]) for field in projection if field in self.row}
+
+        def holds(value, condition) -> bool:
+            # Mongo's top-level comparisons as the panels use them; null matches a missing field.
+            if isinstance(condition, dict) and "$ne" in condition:
+                return value != condition["$ne"]
+            if isinstance(condition, dict) and "$in" in condition:
+                return value in condition["$in"]
+            return value == condition
 
         async def update_one(query: dict, operation: dict) -> MagicMock:
             self.updates.append(deepcopy(operation))
+            if self.failure is not None:
+                raise self.failure
             if self.before_write is not None:
                 self.before_write()
-            # Mongo's equality: null matches a missing field.
-            matched = all(self.row.get(field) == value for field, value in query.items() if field != "_id")
+            matched = all(holds(self.row.get(field), value) for field, value in query.items() if field != "_id")
             if matched:
                 _apply(self.row, operation)
             return MagicMock(matched_count=int(matched))
@@ -233,10 +242,12 @@ class TestPlayerSettings(PanelCase):
                 self.assertEqual(card.lines[label], "Off")
                 self.assertIn(f"Enable {label}", [button.label for button in card.toggles.components])
 
-                # A second click on the old "Disable" button cannot turn it back on.
+                # A second click on the old "Disable" button writes nothing and says the setting changed.
                 stale = self.click(f"settings|{prefix}|{OWNER}|off|0")
                 await callback.callback.func(self.cog, stale)
                 self.assertFalse(self.row[field])
+                self.assertEqual(Card(stale.edit_origin.await_args.kwargs).lines[label], "Off")
+                self.assertEqual(private_reply(stale), f"{IMPORTANT_EMOJI} This changed since the panel opened.")
 
     async def test_challenge_controls_check_the_challenge_role_in_the_server_and_in_dms(self) -> None:
         # In DMs there is no server role to read, so the role is checked on the main server's member.
@@ -326,8 +337,7 @@ class TestBlockedChallengers(PanelCase):
 
         ctx = await self.choose("333", "444")
 
-        self.assertEqual(self.updates, [{"$addToSet": {"blocked_users": {"$each": ["444"]}}},
-                                        {"$pull": {"blocked_users": {"$in": ["222"]}}}])
+        self.assertEqual(self.updates, [{"$set": {"blocked_users": ["333", "444"]}}])
         self.assertEqual(self.row["blocked_users"], ["333", "444"])
         card = Card(ctx.edit_origin.await_args.kwargs)
         self.assertEqual(card.blocked, ["**Kite**", "**Ember**"])
@@ -361,7 +371,7 @@ class TestBlockedChallengers(PanelCase):
 
         ctx = await self.choose(*[user for user in users[10:20] if user != users[12]], page=1)
 
-        self.assertEqual(self.updates, [{"$pull": {"blocked_users": {"$in": [users[12]]}}}])
+        self.assertEqual(self.updates, [{"$set": {"blocked_users": [user for user in users if user != users[12]]}}])
         self.assertEqual(self.row["blocked_users"], [user for user in users if user != users[12]])
         card = Card(ctx.edit_origin.await_args.kwargs)
         self.assertEqual(card.page_label, "2/3")
@@ -394,6 +404,22 @@ class TestBlockedChallengers(PanelCase):
         self.assertEqual(Card(second.edit_origin.await_args.kwargs).blocked, ["**Kite**"])
         self.assertEqual(private_reply(second), f"{IMPORTANT_EMOJI} Your blocked challengers changed since this "
                                                 "panel opened, so nothing changed. Choose again.")
+
+    async def test_a_change_committed_between_the_read_and_the_write_is_not_overwritten(self) -> None:
+        # The panel's version matches the list read for it, but another panel commits before this write.
+        self.row["blocked_users"] = ["222"]
+        self.names = {"222": "Rook", "333": "Kite", "444": "Ember"}
+
+        def other_panel():
+            self.row["blocked_users"] = ["222", "333"]
+
+        self.before_write = other_panel
+        ctx = await self.choose("222", "444")
+
+        self.assertEqual(self.row["blocked_users"], ["222", "333"])
+        self.assertEqual(Card(ctx.edit_origin.await_args.kwargs).blocked, ["**Rook**", "**Kite**"])
+        self.assertEqual(private_reply(ctx), f"{IMPORTANT_EMOJI} Your blocked challengers changed since this "
+                                             "panel opened, so nothing changed. Choose again.")
 
     async def test_a_page_that_no_longer_exists_is_redrawn_not_applied(self) -> None:
         users = self.block(25)

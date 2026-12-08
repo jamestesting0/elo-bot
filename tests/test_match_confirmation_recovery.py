@@ -479,13 +479,14 @@ class TestMatchConfirmationRecovery(unittest.IsolatedAsyncioTestCase):
             return document
 
         # Presets change the participants' bases, so binding must not write the whole participants list back.
-        preset = SimpleNamespace(link="https://link.test/base", image_url="https://image.test/base",
+        preset = SimpleNamespace(id=PydanticObjectId(), link="https://link.test/base", image_url="https://image.test/base",
                                  expiration_date=4_000_000_000)
         self.players.find_one = AsyncMock(return_value=SimpleNamespace(
             base_presets={district: preset for participant in self.persisted.participants
                           for district in participant.districts}))
         self.channel.create_private_thread.side_effect = create_while_a_request_is_saved
-        with patch.object(Match, "set", new=set_fields):
+        layouts = MagicMock(find=MagicMock(return_value=MagicMock(to_list=AsyncMock(return_value=[preset]))))
+        with patch.object(Match, "set", new=set_fields), patch.object(lifecycle_module, "BaseLayout", layouts):
             await match_lifecycle_module.confirm_match(self.bot, "TOKEN")
 
         self.assertTrue(self.persisted.participants[1].submit_bases)

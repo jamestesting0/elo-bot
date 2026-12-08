@@ -39,6 +39,7 @@ from elo_bot.features.bases.fingerprints.images import attachment_identity, down
 from elo_bot.features.bases.fingerprints.ingestion import replace_source
 from elo_bot.features.bases.fingerprints.types import FingerprintError
 from elo_bot.db.fingerprint_types import PIPELINE_ID, ExtractionState
+from elo_bot.features.bases.layouts.private import clear_base_presets
 from elo_bot.features.bases.layouts.queries import BaseAutocompleteRow, BaseExtractionAutocompleteRow
 from elo_bot.features.bases.layouts.ui import (
     _builder_choice_label,
@@ -333,6 +334,7 @@ class BaseManagementCommands:
             await used.edit_origin(content=f"{ERROR_EMOJI} This base changed after the confirmation opened. "
                                            "Nothing was removed.", components=[])
             return
+        await clear_base_presets(base)
 
         await used.edit_origin(content=f"{SUCCESS_EMOJI} You have successfully removed a base for `{base.district}`.",
                                components=[])

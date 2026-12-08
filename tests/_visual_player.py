@@ -9,7 +9,7 @@ from elo_bot.extensions.player import PlayerCommands
 from tests._visual import screen
 
 
-async def _profile(name):
+async def _profile(name, state):
     bot = MagicMock()
     bot.ext = {}
     bot.coc_client.get_player = AsyncMock(side_effect=coc.Maintenance(503))
@@ -33,15 +33,16 @@ async def _profile(name):
         players.elo.__gt__ = MagicMock(return_value=True)
         seasons.find_all.return_value.sort.return_value.project.return_value.to_list = AsyncMock(return_value=[])
         await cog.player_profile.callback.func(cog, ctx, user=None, hidden=False)
-    return screen("Player profile", "/player profile during API maintenance", call=ctx.send.await_args)
+    return screen(state, "/player profile during API maintenance", call=ctx.send.await_args,
+                  invoked={"user": "Example Player", "command": "/player profile"})
 
 
 def cached_profile():
-    return asyncio.run(_profile("Example"))
+    return asyncio.run(_profile("Example", "Name known from an earlier refresh"))
 
 
 def unknown_profile():
-    return asyncio.run(_profile(None))
+    return asyncio.run(_profile(None, "Name never fetched"))
 
 
 SCREENS = {"player_profile_cached_name": cached_profile, "player_profile_unknown_name": unknown_profile}

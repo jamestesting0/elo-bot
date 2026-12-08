@@ -78,6 +78,7 @@ def inventory() -> dict:
 def use_form() -> dict:
     """Picking an item opens its use form: the amount, plus the district for District Choice."""
     ctx = _ctx(custom_id=f"tokenitems|pick|{NOVA}|inventory|0|{KEY}", values=["district_choice"])
+    ctx.message = MagicMock(id=1, flags=0, edit=AsyncMock())
     _run(TokenCommands.token_item_control, ctx)
     return screen("Use form, District Choice", "/tokens inventory → Select an item to use",
                   modal=ctx.send_modal.await_args.args[0])

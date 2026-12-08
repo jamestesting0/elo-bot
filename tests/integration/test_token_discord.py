@@ -42,7 +42,7 @@ class TestTokenDiscord(FinalScenarioCase):
                               get_interaction_message=AsyncMock(return_value={"id": "9001"}))
         self.discord = MagicMock(http=self.http, user=MagicMock(id=42))
         self.discord.app.id = 42
-        message = MagicMock(id=9001, flags=ipy.MessageFlags.NONE)
+        message = MagicMock(id=9001, flags=ipy.MessageFlags.NONE, edit=AsyncMock())
         self.discord.cache.place_message_data.return_value = message
         self.discord.cache.get_message.return_value = message
         self.tokens = TokenCommands(ipy.Client())
@@ -735,8 +735,14 @@ class TestTokenDiscord(FinalScenarioCase):
         await self.click(inventory["components"][0]["components"][0], value="rank_protection", user="2")
         self.assertEqual(self.http.post_initial_response.await_args.args[0]["data"]["content"],
                          f"{ERROR_EMOJI} This view belongs to another player.")
+        self.http.edit_interaction_message.reset_mock()
         await self.click(inventory["components"][0]["components"][0], value="rank_protection")
         form = self.http.post_initial_response.await_args.args[0]
+        # The public panel is redrawn through the channel, never with the pick's token that opened the form.
+        reset = self.discord.cache.get_message.return_value.edit.await_args.kwargs
+        self.assertEqual(reset["components"][0].components[0].custom_id.split("|")[:3],
+                         ["tokenitems", "pick", "1"])
+        self.http.edit_interaction_message.assert_not_awaited()
         self.assertEqual(form["type"], ipy.CallbackType.MODAL)
         self.assertEqual((form["data"]["custom_id"], form["data"]["title"]),
                          ("tokenuse|rank_protection|1|0", "Use Rank Protection"))

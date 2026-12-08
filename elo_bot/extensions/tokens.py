@@ -6,12 +6,15 @@ from functools import partial
 from uuid import uuid4
 
 import interactions as ipy
+from interactions.models.discord.message import process_message_payload
 
 from elo_bot.config.presentation import FOOTER_TEXT
 from elo_bot.discord.embeds import add_line_fields, embed_color, footer_image, profile_author
 from elo_bot.config.ids import ELO_BLACKLIST_ROLE, GUILD_IDS, LVL1_ROLES
 from elo_bot.config.emojis import ERROR_EMOJI, LOADING_EMOJI, SUCCESS_EMOJI, TOKEN_EMOJI
 from elo_bot.discord.interactions import reply_privately
+from elo_bot.discord.message_edits import edit_channel_message
+from elo_bot.discord.panel_tokens import panel_token, remember_panel_token, remember_updated_panel
 from elo_bot.discord.pagination import (
     InvalidPageError, build_page_button, build_page_jump_modal, clamp_page, parse_page_number,
 )
@@ -98,7 +101,9 @@ class TokenCommands(ipy.Extension):
         except FinalError as error:
             await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
             return
-        await ctx.send(embed=embed, components=controls, ephemeral=hidden)
+        message = await ctx.send(embed=embed, components=controls, ephemeral=hidden)
+        if hidden and mode == "inventory":
+            remember_panel_token(message.id, ctx.token)
 
     @tokens.subcommand(sub_cmd_name="shop", sub_cmd_description="Browse items, or review one to buy")
     @ipy.slash_option(name="item", description="Review this item to buy", opt_type=ipy.OptionType.STRING,
@@ -138,6 +143,7 @@ class TokenCommands(ipy.Extension):
             await ctx.send(OTHER_PLAYERS_VIEW, ephemeral=True)
             return
         await ctx.defer(edit_origin=True)
+        remember_updated_panel(ctx)
         try:
             wallet = await self._wallet(ctx)
             hidden = ctx.message is not None and bool(ctx.message.flags & ipy.MessageFlags.EPHEMERAL)
@@ -169,6 +175,7 @@ class TokenCommands(ipy.Extension):
             await self._open_use_form(ctx, int(raw_page))
             return
         await ctx.defer(edit_origin=True)
+        remember_updated_panel(ctx)
         try:
             message = ctx.message
             hidden = message is not None and bool(message.flags & ipy.MessageFlags.EPHEMERAL)
@@ -214,14 +221,28 @@ class TokenCommands(ipy.Extension):
             return
         item = TokenItem(ctx.values[0])
         await ctx.send_modal(use_form(item, wallet.inventory.get(item, 0), str(ctx.author.id), page))
-        # Discord sends nothing when the option a dismissed form left selected is picked again. Needs a check on
-        # the beta bot that this edit is accepted after a modal; otherwise the next interaction redraws anyway.
+        # Discord sends nothing when the option a dismissed form left selected is picked again, so the panel is
+        # redrawn now. This select's own token answered with a modal and cannot be relied on to edit the panel.
         hidden = ctx.message is not None and bool(ctx.message.flags & ipy.MessageFlags.EPHEMERAL)
         embed, controls = await self._item_view(ctx, wallet, "inventory", page, hidden=hidden, user=ctx.author)
         try:
-            await ctx.edit(ctx.message, embed=embed, components=controls)
+            await self._reset_inventory(ctx, hidden, embed, controls)
         except ipy.errors.HTTPException as error:
             logging.warning("Token inventory redraw after the use form failed: %s", type(error).__name__)
+
+    async def _reset_inventory(self, ctx: ipy.ComponentContext, hidden: bool, embed: ipy.Embed,
+                               controls: list[ipy.ActionRow]) -> None:
+        if not hidden:
+            # A public panel is the bot's own message, which the bot token can always edit.
+            await edit_channel_message(ctx.message, embed=embed, components=controls)
+            return
+        if (token := panel_token(ctx.message.id)) is not None:
+            payload = process_message_payload(embeds=[embed], components=controls)
+            await ctx.client.http.edit_interaction_message(payload, ctx.client.app.id, token, "@original")
+            return
+        # After 15 minutes or a restart no token can edit the panel; the select's own token is the last chance.
+        logging.warning("No interaction token can redraw the hidden token inventory; trying the use form's.")
+        await ctx.edit(ctx.message, embed=embed, components=controls)
 
     @ipy.modal_callback(re.compile(r"^tokenuse\|[a-z_]+\|\d+\|\d+$"))
     async def token_use_form(self, ctx: ipy.ModalContext, amount: str, district: list[str] | str | None = None):
@@ -229,7 +250,9 @@ class TokenCommands(ipy.Extension):
         if owner != str(ctx.author.id):
             await ctx.send(OTHER_PLAYERS_VIEW, ephemeral=True)
             return
+        # A form opened from a component answers by updating that component's message, as the redraw below does.
         await ctx.defer(edit_origin=True)
+        remember_updated_panel(ctx)
         item, page = TokenItem(raw_item), int(raw_page)
         listing = ITEMS[item]
         if isinstance(district, list):

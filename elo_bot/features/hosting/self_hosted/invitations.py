@@ -163,6 +163,9 @@ async def invite_eligible_players(bot: ipy.Client, user_ids: Sequence[str], *, p
                         nonce=nonce,
                         enforce_nonce=True,
                     )
+                    if message is None:
+                        logging.warning("Discord did not confirm the self-host invitation for player %s", user_id)
+                        continue
                 await collection.update_one(
                     {"_id": player.id, "self_host_invitation_message_id": None},
                     {"$set": {"self_host_invitation_message_id": int(message.id)}},

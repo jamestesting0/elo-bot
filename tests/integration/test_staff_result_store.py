@@ -12,6 +12,7 @@ from elo_bot.config.ids import STAFF_ROLE
 from elo_bot.db import Clan, HelperTask, Match, Participant, Player
 from elo_bot.extensions.match import MatchCommands
 from elo_bot.extensions.match.result_store import _end_stored_side_message, side_result_revision
+from elo_bot.features.hosting.self_hosted import invitations
 from elo_bot.features.matches.messages import mark_match_message_ended
 from elo_bot.features.hosting.war.result_store_ui import notify_stored_result
 from elo_bot.features.matches.resources import free_clan, remove_helper_task_by_id
@@ -436,6 +437,32 @@ class TestOpeningPostResultStore(FinalMongoCase):
         self.assertEqual({}, await self.owed())
         for step in ("side_message", "clan", "helper", "autoqueue"):
             self.effects[step].assert_awaited_once()
+
+    async def test_an_unconfirmed_self_host_invitation_does_not_skip_store_result_completion(self):
+        await Player(id="111", user_id="111", tag="#P111", elo=1000, highest_elo=1000).insert()
+        await Match.get_pymongo_collection().update_one({"_id": self.match_id}, {"$set": {"old_msgs": [900, None]}})
+        self.invite.side_effect = invitations.invite_eligible_players
+        invitation_thread = MagicMock(send=AsyncMock(return_value=None))
+        message = MagicMock()
+        match_thread = MagicMock(fetch_message=AsyncMock(return_value=message))
+        self.bot.fetch_channel = AsyncMock(side_effect=[invitation_thread, match_thread])
+        self.bot.fetch_member = AsyncMock(return_value=MagicMock(has_role=MagicMock(return_value=False)))
+        self.bot.http.request = AsyncMock(side_effect=ipy.errors.NotFound(
+            SimpleNamespace(status=404, reason="Unknown Member"), discord_code=10007,
+        ))
+        self.side_message.side_effect = _end_stored_side_message
+
+        with patch.object(invitations, "has_two_completed_matches", new=AsyncMock(return_value=True)):
+            receipt = await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+
+        receipt.send.assert_awaited_once_with(self.kick_reply(), ephemeral=True)
+        self.assertEqual(["3.100", "2.90", "2.80"], (await self.raw())["participants"][0]["result"])
+        self.assertEqual({}, await self.owed())
+        self.assert_each_effect_ran_once()
+        self.ended.assert_awaited_once_with(message, require_confirmation=True)
+        player = await Player.get("111")
+        self.assertTrue(player.self_host_invitation_attempted)
+        self.assertIsNone(player.self_host_invitation_message_id)
 
     async def test_re_saving_a_complete_legacy_side_without_a_marker_ends_its_message_or_warns(self):
         # Regression: a side completed before the marker existed could keep showing Match Started; re-saving it no

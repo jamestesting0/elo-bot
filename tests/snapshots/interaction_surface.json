@@ -13614,6 +13614,41 @@
     "auto_defer": "Missing",
     "callback": {
      "closure": [
+      "bet_balance_open"
+     ],
+     "name": "bet_balance_open"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "FinalCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^tokenbet\\\\|\\\\d+$')]",
+    "nsfw": false,
+    "pattern": "^tokenbet\\|\\d+$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "closure": [
       "bet_cancel_review"
      ],
      "name": "bet_cancel_review"

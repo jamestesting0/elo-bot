@@ -189,7 +189,7 @@ class TestFinalRedesignCommands(FinalScenarioCase):
         self.assertEqual([field.name for field in embed.fields], ["__**Bets**__", "__**Open Bets**__"])
         self.assertIn(f"S7 QF2 · 1,000 {TOKEN_EMOJI}", embed.fields[1].value)
         self.assertIn("https://discordapp.com/users/4", embed.fields[1].value)
-        self.assertEqual(ctx.send.await_args.kwargs["components"][0].components[0].custom_id, "tokenhistory|9|9")
+        self.assertEqual(ctx.send.await_args.kwargs["components"][-1].components[0].custom_id, "tokenhistory|9|9")
         ctx.custom_id = "tokenhistory|9|9"
         await cog.token_balance_control.callback.func(cog, ctx)
         payload = ctx.edit_origin.await_args.kwargs

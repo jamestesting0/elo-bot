@@ -486,6 +486,9 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   on the Betting leaderboard (ranked by profit). Token history labels are inline code (`` `Bet switched` ``).
 - `/tokens balance` and `/tokens inventory` default to your wallet. Select `user` to view another
   player's wallet. The embed title names the player using their Discord handle.
+- While betting is open, your own `/tokens balance` has a "⚔️ Choose a match to bet on" select above History. It
+  lists the running Final's open matches except your own, labelled like the betting board (`QF2 · A vs. B`) and
+  described by your bet ("Your bet: 500 on A" or "No bet yet"). Picking one opens the board's private bet view.
 - Final and token buttons ignore double clicks: a second click while the first runs, or a click on a view the
   same user's earlier click already replaced, is acknowledged without a reply (`ignore_repeated_clicks`).
 - `/tokens add` and `/tokens remove` (level-1 roles) change a player's Available tokens and show as a Manager

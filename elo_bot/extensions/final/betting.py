@@ -176,6 +176,15 @@ class Betting:
             raise FinalError("Choose a match from this betting board.")
         await self._show_bet(ctx, ctx.values[0])
 
+    @ipy.component_callback(re.compile(r"^tokenbet\|\d+$"))
+    @final_action
+    async def bet_balance_open(self, ctx: ipy.ComponentContext):
+        """The ⚔️ select on `/tokens balance` opens the same bet view as the betting board."""
+        if ctx.custom_id.split("|")[1] != str(ctx.author.id):
+            raise FinalError("This view belongs to another player.")
+        await ctx.defer(ephemeral=True)
+        await self._show_bet(ctx, ctx.values[0])
+
     @ipy.component_callback(re.compile(r"^betback\|.+$"))
     @final_action
     async def bet_back(self, ctx: ipy.ComponentContext):

@@ -5,6 +5,7 @@ import interactions as ipy
 from beanie.odm.fields import ExpressionField
 
 from elo_bot.extensions.base import BaseCommands
+from elo_bot.config.emojis import IMPORTANT_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.ids import BASE_RENEWAL_LOGS_CHANNEL
 from elo_bot.discord.embeds import embed_color
 from elo_bot.features.base_submission.parsing import parse_base_district
@@ -77,6 +78,22 @@ class TestBaseRenewalCommands(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((reminder.fields[-1].name, reminder.fields[-1].value),
                          ("**New Base Link**", f"[Base Link]({new_link})"))
         ctx.client.http.post_followup.assert_not_awaited()
+
+    @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
+    async def test_renew_with_a_new_link_reports_success_when_the_log_fails(self, mock_base_layout) -> None:
+        old_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
+        new_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3ABBBBB"
+        base = self.stored_base(old_link, matched=1)
+        mock_base_layout.find_one = AsyncMock(return_value=base)
+        self.renewal_logs_channel.send.side_effect = ipy.errors.HTTPException(MagicMock(status=403), "Missing Access")
+        ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
+
+        await BaseCommands.base_renew.callback(self.cog, ctx, base_link=old_link, new_base_link=new_link)
+
+        base.get_pymongo_collection.return_value.update_one.assert_awaited_once()
+        ctx.send.assert_awaited_once_with(
+            f"{SUCCESS_EMOJI} You have successfully renewed a base for `Barbarian Camp`.\n"
+            f"{IMPORTANT_EMOJI} Renewed, but the log could not be posted.", ephemeral=True)
 
     async def test_renewal_modal_rejects_invalid_links_before_accessing_the_base(self) -> None:
         valid_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"

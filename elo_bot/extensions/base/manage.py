@@ -368,8 +368,14 @@ class BaseManagementCommands:
         if not await renew_base_link(base, new_link):
             await ctx.send(f"{ERROR_EMOJI} This base was already renewed. Nothing changed.", ephemeral=True)
             return
-        await self.send_base_renewal_log(base)
-        await ctx.send(f"{SUCCESS_EMOJI} You have successfully renewed a base for `{base.district}`.", ephemeral=True)
+        renewed = f"{SUCCESS_EMOJI} You have successfully renewed a base for `{base.district}`."
+        # The renewal is stored; a log that cannot be posted must not hide that.
+        try:
+            await self.send_base_renewal_log(base)
+        except ipy.errors.HTTPException:
+            logging.exception("Base %s was renewed but its renewal log was not posted", base.id)
+            renewed += f"\n{IMPORTANT_EMOJI} Renewed, but the log could not be posted."
+        await ctx.send(renewed, ephemeral=True)
 
     @base.subcommand(sub_cmd_name="edit", sub_cmd_description="Change a base's quality, builder, image or expiry")
     @ipy.check(has_any(ipy.has_any_role(*LVL1_ROLES), has_any_id(*WHITELISTED_STAFFS)))

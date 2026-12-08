@@ -36,16 +36,11 @@ class TestBaseRenewalCommands(unittest.IsolatedAsyncioTestCase):
 
         # When
         renew_command = BaseCommands.base_renew
-        set_link_command = BaseCommands.base_set_link
 
         # Then
         self.assertEqual(renew_command.resolved_name, "base renew")
-        self.assertEqual([str(option.name) for option in renew_command.options], ["base_link"])
-        self.assertEqual(set_link_command.resolved_name, "base set link")
-        self.assertEqual(
-            [str(option.name) for option in set_link_command.options],
-            ["old_base_link", "new_base_link"],
-        )
+        self.assertEqual([str(option.name) for option in renew_command.options], ["base_link", "new_base_link"])
+        self.assertNotIn("base set link", command_paths)
         self.assertNotIn("base autorenew", command_paths)
 
     @patch('elo_bot.extensions.base.manage.utils.misc_utils.disable_components', return_value=[])

@@ -210,11 +210,11 @@
    "auto_defer": "Missing",
    "autocomplete_callbacks": {
     "base_link": {
-     "name": "base_extract_autocomplete"
+     "name": "base_edit_autocomplete"
     }
    },
    "callback": {
-    "name": "base_extract"
+    "name": "base_edit"
    },
    "checks": [
     {
@@ -271,181 +271,31 @@
    "name": "<LocalisedName: default_locale=english_us, value='base'>",
    "nsfw": false,
    "options": [
+    "SlashCommandOption()",
+    "SlashCommandOption()",
+    "SlashCommandOption()",
+    "SlashCommandOption()",
+    "SlashCommandOption()",
     "SlashCommandOption()"
    ],
    "parameters": {
-    "base_link": "SlashCommandParameter(name='base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
+    "base_link": "SlashCommandParameter(name='base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
+    "builder": "SlashCommandParameter(name='builder', type=interactions.models.discord.user.User | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "expired": "SlashCommandParameter(name='expired', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=False, converter=None, _option_name=None)",
+    "image_link": "SlashCommandParameter(name='image_link', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "quality": "SlashCommandParameter(name='quality', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "recapture_image": "SlashCommandParameter(name='recapture_image', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=False, converter=None, _option_name=None)"
    },
    "post_run_callback": null,
    "pre_run_callback": null,
-   "resolved": "base extract",
+   "resolved": "base edit",
    "scope": "1033924790513311756",
    "scopes": [
     888075522536505394,
     1033924790513311756
    ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Regenerate one base fingerprint on CPU'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='extract'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "base_extract_all"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       {
-        "closure": [
-         [
-          1033926947312517252,
-          1033933093633007707,
-          1079148582579470397,
-          1339318723957489727
-         ]
-        ],
-        "factory": "has_any_role.<locals>.check",
-        "name": "check"
-       },
-       {
-        "closure": [
-         [
-          1279092301825704038,
-          1131862892841533460,
-          418247253807857664
-         ]
-        ],
-        "factory": "has_any_id.<locals>.check",
-        "name": "check"
-       }
-      ]
-     ],
-     "factory": "has_any.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "BaseCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "batch_size": "SlashCommandParameter(name='batch_size', type=<class int>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=1, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "base extract_all",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Extract non-private bases without saved fingerprints'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='extract_all'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "base_extract_status"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       {
-        "closure": [
-         [
-          1033926947312517252,
-          1033933093633007707,
-          1079148582579470397,
-          1339318723957489727
-         ]
-        ],
-        "factory": "has_any_role.<locals>.check",
-        "name": "check"
-       },
-       {
-        "closure": [
-         [
-          1279092301825704038,
-          1131862892841533460,
-          418247253807857664
-         ]
-        ],
-        "factory": "has_any_id.<locals>.check",
-        "name": "check"
-       }
-      ]
-     ],
-     "factory": "has_any.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "BaseCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "job_id": "SlashCommandParameter(name='job_id', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "base extract_status",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Check an extraction job or bulk run'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='extract_status'>",
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Change a base's quality, builder, image or expiry'>",
+   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='edit'>",
    "type": "SlashCommand"
   },
   {
@@ -536,6 +386,256 @@
    ],
    "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Find similar bases using a screenshot'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='find'>",
+   "type": "SlashCommand"
+  },
+  {
+   "_application_id": null,
+   "_uses_arg": false,
+   "auto_defer": "Missing",
+   "autocomplete_callbacks": {
+    "base_link": {
+     "name": "base_extract_autocomplete"
+    }
+   },
+   "callback": {
+    "name": "base_fingerprint_extract"
+   },
+   "checks": [
+    {
+     "closure": [
+      [
+       {
+        "closure": [
+         [
+          1033926947312517252,
+          1033933093633007707,
+          1079148582579470397,
+          1339318723957489727
+         ]
+        ],
+        "factory": "has_any_role.<locals>.check",
+        "name": "check"
+       },
+       {
+        "closure": [
+         [
+          1279092301825704038,
+          1131862892841533460,
+          418247253807857664
+         ]
+        ],
+        "factory": "has_any_id.<locals>.check",
+        "name": "check"
+       }
+      ]
+     ],
+     "factory": "has_any.<locals>.check",
+     "name": "check"
+    }
+   ],
+   "cmd_id": {},
+   "contexts": [
+    "ContextType.GUILD",
+    "ContextType.BOT_DM",
+    "ContextType.PRIVATE_CHANNEL"
+   ],
+   "cooldown": "Missing",
+   "default_member_permissions": null,
+   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
+   "dm_permission": true,
+   "enabled": true,
+   "error_callback": null,
+   "extension": "BaseCommands",
+   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
+   "group_name": "<LocalisedName: default_locale=english_us, value='fingerprint'>",
+   "integration_types": [
+    "IntegrationType.GUILD_INSTALL"
+   ],
+   "max_concurrency": "Missing",
+   "name": "<LocalisedName: default_locale=english_us, value='base'>",
+   "nsfw": false,
+   "options": [
+    "SlashCommandOption()",
+    "SlashCommandOption()"
+   ],
+   "parameters": {
+    "base_link": "SlashCommandParameter(name='base_link', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "batch_size": "SlashCommandParameter(name='batch_size', type=int | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)"
+   },
+   "post_run_callback": null,
+   "pre_run_callback": null,
+   "resolved": "base fingerprint extract",
+   "scope": "1033924790513311756",
+   "scopes": [
+    888075522536505394,
+    1033924790513311756
+   ],
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Regenerate one base fingerprint, or every missing one'>",
+   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='extract'>",
+   "type": "SlashCommand"
+  },
+  {
+   "_application_id": null,
+   "_uses_arg": false,
+   "auto_defer": "Missing",
+   "autocomplete_callbacks": {
+    "base_link": {
+     "name": "base_extract_autocomplete"
+    }
+   },
+   "callback": {
+    "name": "base_fingerprint_remove"
+   },
+   "checks": [
+    {
+     "closure": [
+      [
+       {
+        "closure": [
+         [
+          1033926947312517252,
+          1033933093633007707,
+          1079148582579470397,
+          1339318723957489727
+         ]
+        ],
+        "factory": "has_any_role.<locals>.check",
+        "name": "check"
+       },
+       {
+        "closure": [
+         [
+          1279092301825704038,
+          1131862892841533460,
+          418247253807857664
+         ]
+        ],
+        "factory": "has_any_id.<locals>.check",
+        "name": "check"
+       }
+      ]
+     ],
+     "factory": "has_any.<locals>.check",
+     "name": "check"
+    }
+   ],
+   "cmd_id": {},
+   "contexts": [
+    "ContextType.GUILD",
+    "ContextType.BOT_DM",
+    "ContextType.PRIVATE_CHANNEL"
+   ],
+   "cooldown": "Missing",
+   "default_member_permissions": null,
+   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
+   "dm_permission": true,
+   "enabled": true,
+   "error_callback": null,
+   "extension": "BaseCommands",
+   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
+   "group_name": "<LocalisedName: default_locale=english_us, value='fingerprint'>",
+   "integration_types": [
+    "IntegrationType.GUILD_INSTALL"
+   ],
+   "max_concurrency": "Missing",
+   "name": "<LocalisedName: default_locale=english_us, value='base'>",
+   "nsfw": false,
+   "options": [
+    "SlashCommandOption()"
+   ],
+   "parameters": {
+    "base_link": "SlashCommandParameter(name='base_link', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)"
+   },
+   "post_run_callback": null,
+   "pre_run_callback": null,
+   "resolved": "base fingerprint remove",
+   "scope": "1033924790513311756",
+   "scopes": [
+    888075522536505394,
+    1033924790513311756
+   ],
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Remove one base fingerprint, or all'>",
+   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='remove'>",
+   "type": "SlashCommand"
+  },
+  {
+   "_application_id": null,
+   "_uses_arg": false,
+   "auto_defer": "Missing",
+   "autocomplete_callbacks": {},
+   "callback": {
+    "name": "base_fingerprint_status"
+   },
+   "checks": [
+    {
+     "closure": [
+      [
+       {
+        "closure": [
+         [
+          1033926947312517252,
+          1033933093633007707,
+          1079148582579470397,
+          1339318723957489727
+         ]
+        ],
+        "factory": "has_any_role.<locals>.check",
+        "name": "check"
+       },
+       {
+        "closure": [
+         [
+          1279092301825704038,
+          1131862892841533460,
+          418247253807857664
+         ]
+        ],
+        "factory": "has_any_id.<locals>.check",
+        "name": "check"
+       }
+      ]
+     ],
+     "factory": "has_any.<locals>.check",
+     "name": "check"
+    }
+   ],
+   "cmd_id": {},
+   "contexts": [
+    "ContextType.GUILD",
+    "ContextType.BOT_DM",
+    "ContextType.PRIVATE_CHANNEL"
+   ],
+   "cooldown": "Missing",
+   "default_member_permissions": null,
+   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
+   "dm_permission": true,
+   "enabled": true,
+   "error_callback": null,
+   "extension": "BaseCommands",
+   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
+   "group_name": "<LocalisedName: default_locale=english_us, value='fingerprint'>",
+   "integration_types": [
+    "IntegrationType.GUILD_INSTALL"
+   ],
+   "max_concurrency": "Missing",
+   "name": "<LocalisedName: default_locale=english_us, value='base'>",
+   "nsfw": false,
+   "options": [
+    "SlashCommandOption()"
+   ],
+   "parameters": {
+    "job_id": "SlashCommandParameter(name='job_id', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
+   },
+   "post_run_callback": null,
+   "pre_run_callback": null,
+   "resolved": "base fingerprint status",
+   "scope": "1033924790513311756",
+   "scopes": [
+    888075522536505394,
+    1033924790513311756
+   ],
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Check an extraction job or bulk run'>",
+   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='status'>",
    "type": "SlashCommand"
   },
   {
@@ -996,10 +1096,12 @@
    "name": "<LocalisedName: default_locale=english_us, value='base'>",
    "nsfw": false,
    "options": [
+    "SlashCommandOption()",
     "SlashCommandOption()"
    ],
    "parameters": {
-    "base_link": "SlashCommandParameter(name='base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
+    "base_link": "SlashCommandParameter(name='base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
+    "new_base_link": "SlashCommandParameter(name='new_base_link', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)"
    },
    "post_run_callback": null,
    "pre_run_callback": null,
@@ -1009,416 +1111,8 @@
     888075522536505394,
     1033924790513311756
    ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Preserve a base link and renew its expiration'>",
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Renew a base's expiration, with Helper or a new link'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='renew'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "base_set_builder"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       {
-        "closure": [
-         [
-          1033926947312517252,
-          1033933093633007707,
-          1079148582579470397,
-          1339318723957489727
-         ]
-        ],
-        "factory": "has_any_role.<locals>.check",
-        "name": "check"
-       },
-       {
-        "closure": [
-         [
-          1279092301825704038,
-          1131862892841533460,
-          418247253807857664
-         ]
-        ],
-        "factory": "has_any_id.<locals>.check",
-        "name": "check"
-       }
-      ]
-     ],
-     "factory": "has_any.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "BaseCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='set'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()",
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "base_link": "SlashCommandParameter(name='base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "builder": "SlashCommandParameter(name='builder', type=<class User>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "base set builder",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Set the base builder for a base'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='builder'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "base_set_expired"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       {
-        "closure": [
-         [
-          1033926947312517252,
-          1033933093633007707,
-          1079148582579470397,
-          1339318723957489727
-         ]
-        ],
-        "factory": "has_any_role.<locals>.check",
-        "name": "check"
-       },
-       {
-        "closure": [
-         [
-          1279092301825704038,
-          1131862892841533460,
-          418247253807857664
-         ]
-        ],
-        "factory": "has_any_id.<locals>.check",
-        "name": "check"
-       }
-      ]
-     ],
-     "factory": "has_any.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "BaseCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='set'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "base_link": "SlashCommandParameter(name='base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "base set expired",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Set a base as expired'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='expired'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "base_set_image"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       {
-        "closure": [
-         [
-          1033926947312517252,
-          1033933093633007707,
-          1079148582579470397,
-          1339318723957489727
-         ]
-        ],
-        "factory": "has_any_role.<locals>.check",
-        "name": "check"
-       },
-       {
-        "closure": [
-         [
-          1279092301825704038,
-          1131862892841533460,
-          418247253807857664
-         ]
-        ],
-        "factory": "has_any_id.<locals>.check",
-        "name": "check"
-       }
-      ]
-     ],
-     "factory": "has_any.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "BaseCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='set'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()",
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "base_link": "SlashCommandParameter(name='base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "image_link": "SlashCommandParameter(name='image_link', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "base set image",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Set the image of a base'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='image'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "base_set_link"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       {
-        "closure": [
-         [
-          1033926947312517252,
-          1033933093633007707,
-          1079148582579470397,
-          1339318723957489727
-         ]
-        ],
-        "factory": "has_any_role.<locals>.check",
-        "name": "check"
-       },
-       {
-        "closure": [
-         [
-          1279092301825704038,
-          1131862892841533460,
-          418247253807857664
-         ]
-        ],
-        "factory": "has_any_id.<locals>.check",
-        "name": "check"
-       }
-      ]
-     ],
-     "factory": "has_any.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "BaseCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='set'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()",
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "new_base_link": "SlashCommandParameter(name='new_base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "old_base_link": "SlashCommandParameter(name='old_base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "base set link",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Set a renewed link for a base'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='link'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "base_set_quality"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       {
-        "closure": [
-         [
-          1033926947312517252,
-          1033933093633007707,
-          1079148582579470397,
-          1339318723957489727
-         ]
-        ],
-        "factory": "has_any_role.<locals>.check",
-        "name": "check"
-       },
-       {
-        "closure": [
-         [
-          1279092301825704038,
-          1131862892841533460,
-          418247253807857664
-         ]
-        ],
-        "factory": "has_any_id.<locals>.check",
-        "name": "check"
-       }
-      ]
-     ],
-     "factory": "has_any.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "BaseCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='set'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()",
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "base_link": "SlashCommandParameter(name='base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "base_quality": "SlashCommandParameter(name='base_quality', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "base set quality",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Set the base builder for a base'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='quality'>",
    "type": "SlashCommand"
   },
   {
@@ -1509,166 +1203,6 @@
    ],
    "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Submit a base for staff review'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='submit'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {
-    "base_link": {
-     "name": "base_extract_autocomplete"
-    }
-   },
-   "callback": {
-    "name": "base_unextract"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       {
-        "closure": [
-         [
-          1033926947312517252,
-          1033933093633007707,
-          1079148582579470397,
-          1339318723957489727
-         ]
-        ],
-        "factory": "has_any_role.<locals>.check",
-        "name": "check"
-       },
-       {
-        "closure": [
-         [
-          1279092301825704038,
-          1131862892841533460,
-          418247253807857664
-         ]
-        ],
-        "factory": "has_any_id.<locals>.check",
-        "name": "check"
-       }
-      ]
-     ],
-     "factory": "has_any.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "BaseCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "base_link": "SlashCommandParameter(name='base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "base unextract",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Remove one base fingerprint'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='unextract'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "base_unextract_all"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       {
-        "closure": [
-         [
-          1033926947312517252,
-          1033933093633007707,
-          1079148582579470397,
-          1339318723957489727
-         ]
-        ],
-        "factory": "has_any_role.<locals>.check",
-        "name": "check"
-       },
-       {
-        "closure": [
-         [
-          1279092301825704038,
-          1131862892841533460,
-          418247253807857664
-         ]
-        ],
-        "factory": "has_any_id.<locals>.check",
-        "name": "check"
-       }
-      ]
-     ],
-     "factory": "has_any.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "BaseCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "base unextract_all",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Remove all saved base fingerprints'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='unextract_all'>",
    "type": "SlashCommand"
   },
   {
@@ -5015,7 +4549,7 @@
     "SlashCommandOption()"
    ],
    "parameters": {
-    "district": "SlashCommandParameter(name='district', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
+    "district": "SlashCommandParameter(name='district', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)"
    },
    "post_run_callback": null,
    "pre_run_callback": null,
@@ -5025,7 +4559,7 @@
     888075522536505394,
     1033924790513311756
    ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Record base leaderboard of a district'>",
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Record the base leaderboards of the season'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='record'>",
    "type": "SlashCommand"
   },
@@ -6253,11 +5787,11 @@
    "auto_defer": "Missing",
    "autocomplete_callbacks": {
     "base_link": {
-     "name": "base_extract_autocomplete"
+     "name": "base_edit_autocomplete"
     }
    },
    "callback": {
-    "name": "base_extract"
+    "name": "base_edit"
    },
    "checks": [
     {
@@ -6314,181 +5848,31 @@
    "name": "<LocalisedName: default_locale=english_us, value='base'>",
    "nsfw": false,
    "options": [
+    "SlashCommandOption()",
+    "SlashCommandOption()",
+    "SlashCommandOption()",
+    "SlashCommandOption()",
+    "SlashCommandOption()",
     "SlashCommandOption()"
    ],
    "parameters": {
-    "base_link": "SlashCommandParameter(name='base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
+    "base_link": "SlashCommandParameter(name='base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
+    "builder": "SlashCommandParameter(name='builder', type=interactions.models.discord.user.User | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "expired": "SlashCommandParameter(name='expired', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=False, converter=None, _option_name=None)",
+    "image_link": "SlashCommandParameter(name='image_link', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "quality": "SlashCommandParameter(name='quality', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "recapture_image": "SlashCommandParameter(name='recapture_image', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=False, converter=None, _option_name=None)"
    },
    "post_run_callback": null,
    "pre_run_callback": null,
-   "resolved": "base extract",
+   "resolved": "base edit",
    "scope": "888075522536505394",
    "scopes": [
     888075522536505394,
     1033924790513311756
    ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Regenerate one base fingerprint on CPU'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='extract'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "base_extract_all"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       {
-        "closure": [
-         [
-          1033926947312517252,
-          1033933093633007707,
-          1079148582579470397,
-          1339318723957489727
-         ]
-        ],
-        "factory": "has_any_role.<locals>.check",
-        "name": "check"
-       },
-       {
-        "closure": [
-         [
-          1279092301825704038,
-          1131862892841533460,
-          418247253807857664
-         ]
-        ],
-        "factory": "has_any_id.<locals>.check",
-        "name": "check"
-       }
-      ]
-     ],
-     "factory": "has_any.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "BaseCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "batch_size": "SlashCommandParameter(name='batch_size', type=<class int>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=1, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "base extract_all",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Extract non-private bases without saved fingerprints'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='extract_all'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "base_extract_status"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       {
-        "closure": [
-         [
-          1033926947312517252,
-          1033933093633007707,
-          1079148582579470397,
-          1339318723957489727
-         ]
-        ],
-        "factory": "has_any_role.<locals>.check",
-        "name": "check"
-       },
-       {
-        "closure": [
-         [
-          1279092301825704038,
-          1131862892841533460,
-          418247253807857664
-         ]
-        ],
-        "factory": "has_any_id.<locals>.check",
-        "name": "check"
-       }
-      ]
-     ],
-     "factory": "has_any.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "BaseCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "job_id": "SlashCommandParameter(name='job_id', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "base extract_status",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Check an extraction job or bulk run'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='extract_status'>",
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Change a base's quality, builder, image or expiry'>",
+   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='edit'>",
    "type": "SlashCommand"
   },
   {
@@ -6579,6 +5963,256 @@
    ],
    "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Find similar bases using a screenshot'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='find'>",
+   "type": "SlashCommand"
+  },
+  {
+   "_application_id": null,
+   "_uses_arg": false,
+   "auto_defer": "Missing",
+   "autocomplete_callbacks": {
+    "base_link": {
+     "name": "base_extract_autocomplete"
+    }
+   },
+   "callback": {
+    "name": "base_fingerprint_extract"
+   },
+   "checks": [
+    {
+     "closure": [
+      [
+       {
+        "closure": [
+         [
+          1033926947312517252,
+          1033933093633007707,
+          1079148582579470397,
+          1339318723957489727
+         ]
+        ],
+        "factory": "has_any_role.<locals>.check",
+        "name": "check"
+       },
+       {
+        "closure": [
+         [
+          1279092301825704038,
+          1131862892841533460,
+          418247253807857664
+         ]
+        ],
+        "factory": "has_any_id.<locals>.check",
+        "name": "check"
+       }
+      ]
+     ],
+     "factory": "has_any.<locals>.check",
+     "name": "check"
+    }
+   ],
+   "cmd_id": {},
+   "contexts": [
+    "ContextType.GUILD",
+    "ContextType.BOT_DM",
+    "ContextType.PRIVATE_CHANNEL"
+   ],
+   "cooldown": "Missing",
+   "default_member_permissions": null,
+   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
+   "dm_permission": true,
+   "enabled": true,
+   "error_callback": null,
+   "extension": "BaseCommands",
+   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
+   "group_name": "<LocalisedName: default_locale=english_us, value='fingerprint'>",
+   "integration_types": [
+    "IntegrationType.GUILD_INSTALL"
+   ],
+   "max_concurrency": "Missing",
+   "name": "<LocalisedName: default_locale=english_us, value='base'>",
+   "nsfw": false,
+   "options": [
+    "SlashCommandOption()",
+    "SlashCommandOption()"
+   ],
+   "parameters": {
+    "base_link": "SlashCommandParameter(name='base_link', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "batch_size": "SlashCommandParameter(name='batch_size', type=int | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)"
+   },
+   "post_run_callback": null,
+   "pre_run_callback": null,
+   "resolved": "base fingerprint extract",
+   "scope": "888075522536505394",
+   "scopes": [
+    888075522536505394,
+    1033924790513311756
+   ],
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Regenerate one base fingerprint, or every missing one'>",
+   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='extract'>",
+   "type": "SlashCommand"
+  },
+  {
+   "_application_id": null,
+   "_uses_arg": false,
+   "auto_defer": "Missing",
+   "autocomplete_callbacks": {
+    "base_link": {
+     "name": "base_extract_autocomplete"
+    }
+   },
+   "callback": {
+    "name": "base_fingerprint_remove"
+   },
+   "checks": [
+    {
+     "closure": [
+      [
+       {
+        "closure": [
+         [
+          1033926947312517252,
+          1033933093633007707,
+          1079148582579470397,
+          1339318723957489727
+         ]
+        ],
+        "factory": "has_any_role.<locals>.check",
+        "name": "check"
+       },
+       {
+        "closure": [
+         [
+          1279092301825704038,
+          1131862892841533460,
+          418247253807857664
+         ]
+        ],
+        "factory": "has_any_id.<locals>.check",
+        "name": "check"
+       }
+      ]
+     ],
+     "factory": "has_any.<locals>.check",
+     "name": "check"
+    }
+   ],
+   "cmd_id": {},
+   "contexts": [
+    "ContextType.GUILD",
+    "ContextType.BOT_DM",
+    "ContextType.PRIVATE_CHANNEL"
+   ],
+   "cooldown": "Missing",
+   "default_member_permissions": null,
+   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
+   "dm_permission": true,
+   "enabled": true,
+   "error_callback": null,
+   "extension": "BaseCommands",
+   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
+   "group_name": "<LocalisedName: default_locale=english_us, value='fingerprint'>",
+   "integration_types": [
+    "IntegrationType.GUILD_INSTALL"
+   ],
+   "max_concurrency": "Missing",
+   "name": "<LocalisedName: default_locale=english_us, value='base'>",
+   "nsfw": false,
+   "options": [
+    "SlashCommandOption()"
+   ],
+   "parameters": {
+    "base_link": "SlashCommandParameter(name='base_link', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)"
+   },
+   "post_run_callback": null,
+   "pre_run_callback": null,
+   "resolved": "base fingerprint remove",
+   "scope": "888075522536505394",
+   "scopes": [
+    888075522536505394,
+    1033924790513311756
+   ],
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Remove one base fingerprint, or all'>",
+   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='remove'>",
+   "type": "SlashCommand"
+  },
+  {
+   "_application_id": null,
+   "_uses_arg": false,
+   "auto_defer": "Missing",
+   "autocomplete_callbacks": {},
+   "callback": {
+    "name": "base_fingerprint_status"
+   },
+   "checks": [
+    {
+     "closure": [
+      [
+       {
+        "closure": [
+         [
+          1033926947312517252,
+          1033933093633007707,
+          1079148582579470397,
+          1339318723957489727
+         ]
+        ],
+        "factory": "has_any_role.<locals>.check",
+        "name": "check"
+       },
+       {
+        "closure": [
+         [
+          1279092301825704038,
+          1131862892841533460,
+          418247253807857664
+         ]
+        ],
+        "factory": "has_any_id.<locals>.check",
+        "name": "check"
+       }
+      ]
+     ],
+     "factory": "has_any.<locals>.check",
+     "name": "check"
+    }
+   ],
+   "cmd_id": {},
+   "contexts": [
+    "ContextType.GUILD",
+    "ContextType.BOT_DM",
+    "ContextType.PRIVATE_CHANNEL"
+   ],
+   "cooldown": "Missing",
+   "default_member_permissions": null,
+   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
+   "dm_permission": true,
+   "enabled": true,
+   "error_callback": null,
+   "extension": "BaseCommands",
+   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
+   "group_name": "<LocalisedName: default_locale=english_us, value='fingerprint'>",
+   "integration_types": [
+    "IntegrationType.GUILD_INSTALL"
+   ],
+   "max_concurrency": "Missing",
+   "name": "<LocalisedName: default_locale=english_us, value='base'>",
+   "nsfw": false,
+   "options": [
+    "SlashCommandOption()"
+   ],
+   "parameters": {
+    "job_id": "SlashCommandParameter(name='job_id', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
+   },
+   "post_run_callback": null,
+   "pre_run_callback": null,
+   "resolved": "base fingerprint status",
+   "scope": "888075522536505394",
+   "scopes": [
+    888075522536505394,
+    1033924790513311756
+   ],
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Check an extraction job or bulk run'>",
+   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='status'>",
    "type": "SlashCommand"
   },
   {
@@ -7039,10 +6673,12 @@
    "name": "<LocalisedName: default_locale=english_us, value='base'>",
    "nsfw": false,
    "options": [
+    "SlashCommandOption()",
     "SlashCommandOption()"
    ],
    "parameters": {
-    "base_link": "SlashCommandParameter(name='base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
+    "base_link": "SlashCommandParameter(name='base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
+    "new_base_link": "SlashCommandParameter(name='new_base_link', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)"
    },
    "post_run_callback": null,
    "pre_run_callback": null,
@@ -7052,416 +6688,8 @@
     888075522536505394,
     1033924790513311756
    ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Preserve a base link and renew its expiration'>",
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Renew a base's expiration, with Helper or a new link'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='renew'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "base_set_builder"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       {
-        "closure": [
-         [
-          1033926947312517252,
-          1033933093633007707,
-          1079148582579470397,
-          1339318723957489727
-         ]
-        ],
-        "factory": "has_any_role.<locals>.check",
-        "name": "check"
-       },
-       {
-        "closure": [
-         [
-          1279092301825704038,
-          1131862892841533460,
-          418247253807857664
-         ]
-        ],
-        "factory": "has_any_id.<locals>.check",
-        "name": "check"
-       }
-      ]
-     ],
-     "factory": "has_any.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "BaseCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='set'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()",
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "base_link": "SlashCommandParameter(name='base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "builder": "SlashCommandParameter(name='builder', type=<class User>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "base set builder",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Set the base builder for a base'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='builder'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "base_set_expired"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       {
-        "closure": [
-         [
-          1033926947312517252,
-          1033933093633007707,
-          1079148582579470397,
-          1339318723957489727
-         ]
-        ],
-        "factory": "has_any_role.<locals>.check",
-        "name": "check"
-       },
-       {
-        "closure": [
-         [
-          1279092301825704038,
-          1131862892841533460,
-          418247253807857664
-         ]
-        ],
-        "factory": "has_any_id.<locals>.check",
-        "name": "check"
-       }
-      ]
-     ],
-     "factory": "has_any.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "BaseCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='set'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "base_link": "SlashCommandParameter(name='base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "base set expired",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Set a base as expired'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='expired'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "base_set_image"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       {
-        "closure": [
-         [
-          1033926947312517252,
-          1033933093633007707,
-          1079148582579470397,
-          1339318723957489727
-         ]
-        ],
-        "factory": "has_any_role.<locals>.check",
-        "name": "check"
-       },
-       {
-        "closure": [
-         [
-          1279092301825704038,
-          1131862892841533460,
-          418247253807857664
-         ]
-        ],
-        "factory": "has_any_id.<locals>.check",
-        "name": "check"
-       }
-      ]
-     ],
-     "factory": "has_any.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "BaseCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='set'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()",
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "base_link": "SlashCommandParameter(name='base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "image_link": "SlashCommandParameter(name='image_link', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "base set image",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Set the image of a base'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='image'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "base_set_link"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       {
-        "closure": [
-         [
-          1033926947312517252,
-          1033933093633007707,
-          1079148582579470397,
-          1339318723957489727
-         ]
-        ],
-        "factory": "has_any_role.<locals>.check",
-        "name": "check"
-       },
-       {
-        "closure": [
-         [
-          1279092301825704038,
-          1131862892841533460,
-          418247253807857664
-         ]
-        ],
-        "factory": "has_any_id.<locals>.check",
-        "name": "check"
-       }
-      ]
-     ],
-     "factory": "has_any.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "BaseCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='set'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()",
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "new_base_link": "SlashCommandParameter(name='new_base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "old_base_link": "SlashCommandParameter(name='old_base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "base set link",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Set a renewed link for a base'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='link'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "base_set_quality"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       {
-        "closure": [
-         [
-          1033926947312517252,
-          1033933093633007707,
-          1079148582579470397,
-          1339318723957489727
-         ]
-        ],
-        "factory": "has_any_role.<locals>.check",
-        "name": "check"
-       },
-       {
-        "closure": [
-         [
-          1279092301825704038,
-          1131862892841533460,
-          418247253807857664
-         ]
-        ],
-        "factory": "has_any_id.<locals>.check",
-        "name": "check"
-       }
-      ]
-     ],
-     "factory": "has_any.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "BaseCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='set'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()",
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "base_link": "SlashCommandParameter(name='base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "base_quality": "SlashCommandParameter(name='base_quality', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "base set quality",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Set the base builder for a base'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='quality'>",
    "type": "SlashCommand"
   },
   {
@@ -7552,166 +6780,6 @@
    ],
    "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Submit a base for staff review'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='submit'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {
-    "base_link": {
-     "name": "base_extract_autocomplete"
-    }
-   },
-   "callback": {
-    "name": "base_unextract"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       {
-        "closure": [
-         [
-          1033926947312517252,
-          1033933093633007707,
-          1079148582579470397,
-          1339318723957489727
-         ]
-        ],
-        "factory": "has_any_role.<locals>.check",
-        "name": "check"
-       },
-       {
-        "closure": [
-         [
-          1279092301825704038,
-          1131862892841533460,
-          418247253807857664
-         ]
-        ],
-        "factory": "has_any_id.<locals>.check",
-        "name": "check"
-       }
-      ]
-     ],
-     "factory": "has_any.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "BaseCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "base_link": "SlashCommandParameter(name='base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "base unextract",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Remove one base fingerprint'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='unextract'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "base_unextract_all"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       {
-        "closure": [
-         [
-          1033926947312517252,
-          1033933093633007707,
-          1079148582579470397,
-          1339318723957489727
-         ]
-        ],
-        "factory": "has_any_role.<locals>.check",
-        "name": "check"
-       },
-       {
-        "closure": [
-         [
-          1279092301825704038,
-          1131862892841533460,
-          418247253807857664
-         ]
-        ],
-        "factory": "has_any_id.<locals>.check",
-        "name": "check"
-       }
-      ]
-     ],
-     "factory": "has_any.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "BaseCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "base unextract_all",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Remove all saved base fingerprints'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='unextract_all'>",
    "type": "SlashCommand"
   },
   {
@@ -11058,7 +10126,7 @@
     "SlashCommandOption()"
    ],
    "parameters": {
-    "district": "SlashCommandParameter(name='district', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
+    "district": "SlashCommandParameter(name='district', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)"
    },
    "post_run_callback": null,
    "pre_run_callback": null,
@@ -11068,7 +10136,7 @@
     888075522536505394,
     1033924790513311756
    ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Record base leaderboard of a district'>",
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Record the base leaderboards of the season'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='record'>",
    "type": "SlashCommand"
   },
@@ -24155,6 +23223,126 @@
      {
       "description": "None",
       "description_localizations": null,
+      "name": "fingerprint",
+      "name_localizations": null,
+      "options": [
+       {
+        "contexts": [
+         0,
+         1,
+         2
+        ],
+        "description": "Regenerate one base fingerprint, or every missing one",
+        "description_localizations": null,
+        "integration_types": [
+         0
+        ],
+        "name": "extract",
+        "name_localizations": null,
+        "options": [
+         {
+          "autocomplete": true,
+          "channel_types": null,
+          "choices": [],
+          "description": "Select a base or paste its link; leave blank for every base without a fingerprint",
+          "description_localizations": null,
+          "max_length": null,
+          "max_value": null,
+          "min_length": null,
+          "min_value": null,
+          "name": "base_link",
+          "name_localizations": null,
+          "required": false,
+          "type": 3
+         },
+         {
+          "autocomplete": false,
+          "channel_types": null,
+          "choices": [],
+          "description": "Every base only: 1 uses CPU; 2-32 require CUDA",
+          "description_localizations": null,
+          "max_length": null,
+          "max_value": 32,
+          "min_length": null,
+          "min_value": 1,
+          "name": "batch_size",
+          "name_localizations": null,
+          "required": false,
+          "type": 4
+         }
+        ],
+        "type": 1
+       },
+       {
+        "contexts": [
+         0,
+         1,
+         2
+        ],
+        "description": "Remove one base fingerprint, or all",
+        "description_localizations": null,
+        "integration_types": [
+         0
+        ],
+        "name": "remove",
+        "name_localizations": null,
+        "options": [
+         {
+          "autocomplete": true,
+          "channel_types": null,
+          "choices": [],
+          "description": "Select a base or paste its link; leave blank to remove all",
+          "description_localizations": null,
+          "max_length": null,
+          "max_value": null,
+          "min_length": null,
+          "min_value": null,
+          "name": "base_link",
+          "name_localizations": null,
+          "required": false,
+          "type": 3
+         }
+        ],
+        "type": 1
+       },
+       {
+        "contexts": [
+         0,
+         1,
+         2
+        ],
+        "description": "Check an extraction job or bulk run",
+        "description_localizations": null,
+        "integration_types": [
+         0
+        ],
+        "name": "status",
+        "name_localizations": null,
+        "options": [
+         {
+          "autocomplete": false,
+          "channel_types": null,
+          "choices": [],
+          "description": "Job or run ID from /base fingerprint extract",
+          "description_localizations": null,
+          "max_length": null,
+          "max_value": null,
+          "min_length": null,
+          "min_value": null,
+          "name": "job_id",
+          "name_localizations": null,
+          "required": true,
+          "type": 3
+         }
+        ],
+        "type": 1
+       }
+      ],
+      "type": 2
+     },
+     {
+      "description": "None",
+      "description_localizations": null,
       "name": "private",
       "name_localizations": null,
       "options": [
@@ -24313,256 +23501,6 @@
       "type": 2
      },
      {
-      "description": "None",
-      "description_localizations": null,
-      "name": "set",
-      "name_localizations": null,
-      "options": [
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Set the base builder for a base",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "builder",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "The base link",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "base_link",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "Builder of the base",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "builder",
-          "name_localizations": null,
-          "required": true,
-          "type": 6
-         }
-        ],
-        "type": 1
-       },
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Set a base as expired",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "expired",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "The base link",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "base_link",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         }
-        ],
-        "type": 1
-       },
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Set the image of a base",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "image",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "The base link",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "base_link",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "The image link of the base",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "image_link",
-          "name_localizations": null,
-          "required": false,
-          "type": 3
-         }
-        ],
-        "type": 1
-       },
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Set a renewed link for a base",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "link",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "The old base link",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "old_base_link",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "The new base link",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "new_base_link",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         }
-        ],
-        "type": 1
-       },
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Set the base builder for a base",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "quality",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "The base link",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "base_link",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [
-           {
-            "name": "Average",
-            "name_localizations": null,
-            "value": "Average"
-           },
-           {
-            "name": "Good",
-            "name_localizations": null,
-            "value": "Good"
-           },
-           {
-            "name": "Great",
-            "name_localizations": null,
-            "value": "Great"
-           },
-           {
-            "name": "Excellent",
-            "name_localizations": null,
-            "value": "Excellent"
-           }
-          ],
-          "description": "Quality of the base",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "base_quality",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         }
-        ],
-        "type": 1
-       }
-      ],
-      "type": 2
-     },
-     {
       "contexts": [
        0,
        1,
@@ -24666,12 +23604,12 @@
        1,
        2
       ],
-      "description": "Regenerate one base fingerprint on CPU",
+      "description": "Change a base's quality, builder, image or expiry",
       "description_localizations": null,
       "integration_types": [
        0
       ],
-      "name": "extract",
+      "name": "edit",
       "name_localizations": null,
       "options": [
        {
@@ -24688,70 +23626,102 @@
         "name_localizations": null,
         "required": true,
         "type": 3
-       }
-      ],
-      "type": 1
-     },
-     {
-      "contexts": [
-       0,
-       1,
-       2
-      ],
-      "description": "Extract non-private bases without saved fingerprints",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "extract_all",
-      "name_localizations": null,
-      "options": [
+       },
        {
         "autocomplete": false,
         "channel_types": null,
-        "choices": [],
-        "description": "1 uses CPU; 2-32 require CUDA",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": 32,
-        "min_length": null,
-        "min_value": 1,
-        "name": "batch_size",
-        "name_localizations": null,
-        "required": false,
-        "type": 4
-       }
-      ],
-      "type": 1
-     },
-     {
-      "contexts": [
-       0,
-       1,
-       2
-      ],
-      "description": "Check an extraction job or bulk run",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "extract_status",
-      "name_localizations": null,
-      "options": [
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [],
-        "description": "Job ID from /base extract or run ID from /base extract_all",
+        "choices": [
+         {
+          "name": "Average",
+          "name_localizations": null,
+          "value": "Average"
+         },
+         {
+          "name": "Good",
+          "name_localizations": null,
+          "value": "Good"
+         },
+         {
+          "name": "Great",
+          "name_localizations": null,
+          "value": "Great"
+         },
+         {
+          "name": "Excellent",
+          "name_localizations": null,
+          "value": "Excellent"
+         }
+        ],
+        "description": "The quality of the base",
         "description_localizations": null,
         "max_length": null,
         "max_value": null,
         "min_length": null,
         "min_value": null,
-        "name": "job_id",
+        "name": "quality",
         "name_localizations": null,
-        "required": true,
+        "required": false,
         "type": 3
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [],
+        "description": "Builder of the base; choosing a bot clears the builder",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "builder",
+        "name_localizations": null,
+        "required": false,
+        "type": 6
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [],
+        "description": "A new image of the base",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "image_link",
+        "name_localizations": null,
+        "required": false,
+        "type": 3
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [],
+        "description": "Take a new screenshot of the base",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "recapture_image",
+        "name_localizations": null,
+        "required": false,
+        "type": 5
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [],
+        "description": "Mark the base as expired now",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "expired",
+        "name_localizations": null,
+        "required": false,
+        "type": 5
        }
       ],
       "type": 1
@@ -25355,7 +24325,7 @@
        1,
        2
       ],
-      "description": "Preserve a base link and renew its expiration",
+      "description": "Renew a base's expiration, with Helper or a new link",
       "description_localizations": null,
       "integration_types": [
        0
@@ -25376,6 +24346,21 @@
         "name": "base_link",
         "name_localizations": null,
         "required": true,
+        "type": 3
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [],
+        "description": "A renewed link to store instead; leave blank for Helper to preserve the current one",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "new_base_link",
+        "name_localizations": null,
+        "required": false,
         "type": 3
        }
       ],
@@ -25492,53 +24477,6 @@
         "type": 3
        }
       ],
-      "type": 1
-     },
-     {
-      "contexts": [
-       0,
-       1,
-       2
-      ],
-      "description": "Remove one base fingerprint",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "unextract",
-      "name_localizations": null,
-      "options": [
-       {
-        "autocomplete": true,
-        "channel_types": null,
-        "choices": [],
-        "description": "Select a base or paste its link",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "base_link",
-        "name_localizations": null,
-        "required": true,
-        "type": 3
-       }
-      ],
-      "type": 1
-     },
-     {
-      "contexts": [
-       0,
-       1,
-       2
-      ],
-      "description": "Remove all saved base fingerprints",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "unextract_all",
-      "name_localizations": null,
       "type": 1
      }
     ]
@@ -28498,7 +27436,7 @@
          1,
          2
         ],
-        "description": "Record base leaderboard of a district",
+        "description": "Record the base leaderboards of the season",
         "description_localizations": null,
         "integration_types": [
          0
@@ -28556,7 +27494,7 @@
             "value": "Goblin Mines"
            }
           ],
-          "description": "The district of the base",
+          "description": "The district to record; leave blank for all districts",
           "description_localizations": null,
           "max_length": null,
           "max_value": null,
@@ -28564,7 +27502,7 @@
           "min_value": null,
           "name": "district",
           "name_localizations": null,
-          "required": true,
+          "required": false,
           "type": 3
          }
         ],
@@ -29660,6 +28598,126 @@
      {
       "description": "None",
       "description_localizations": null,
+      "name": "fingerprint",
+      "name_localizations": null,
+      "options": [
+       {
+        "contexts": [
+         0,
+         1,
+         2
+        ],
+        "description": "Regenerate one base fingerprint, or every missing one",
+        "description_localizations": null,
+        "integration_types": [
+         0
+        ],
+        "name": "extract",
+        "name_localizations": null,
+        "options": [
+         {
+          "autocomplete": true,
+          "channel_types": null,
+          "choices": [],
+          "description": "Select a base or paste its link; leave blank for every base without a fingerprint",
+          "description_localizations": null,
+          "max_length": null,
+          "max_value": null,
+          "min_length": null,
+          "min_value": null,
+          "name": "base_link",
+          "name_localizations": null,
+          "required": false,
+          "type": 3
+         },
+         {
+          "autocomplete": false,
+          "channel_types": null,
+          "choices": [],
+          "description": "Every base only: 1 uses CPU; 2-32 require CUDA",
+          "description_localizations": null,
+          "max_length": null,
+          "max_value": 32,
+          "min_length": null,
+          "min_value": 1,
+          "name": "batch_size",
+          "name_localizations": null,
+          "required": false,
+          "type": 4
+         }
+        ],
+        "type": 1
+       },
+       {
+        "contexts": [
+         0,
+         1,
+         2
+        ],
+        "description": "Remove one base fingerprint, or all",
+        "description_localizations": null,
+        "integration_types": [
+         0
+        ],
+        "name": "remove",
+        "name_localizations": null,
+        "options": [
+         {
+          "autocomplete": true,
+          "channel_types": null,
+          "choices": [],
+          "description": "Select a base or paste its link; leave blank to remove all",
+          "description_localizations": null,
+          "max_length": null,
+          "max_value": null,
+          "min_length": null,
+          "min_value": null,
+          "name": "base_link",
+          "name_localizations": null,
+          "required": false,
+          "type": 3
+         }
+        ],
+        "type": 1
+       },
+       {
+        "contexts": [
+         0,
+         1,
+         2
+        ],
+        "description": "Check an extraction job or bulk run",
+        "description_localizations": null,
+        "integration_types": [
+         0
+        ],
+        "name": "status",
+        "name_localizations": null,
+        "options": [
+         {
+          "autocomplete": false,
+          "channel_types": null,
+          "choices": [],
+          "description": "Job or run ID from /base fingerprint extract",
+          "description_localizations": null,
+          "max_length": null,
+          "max_value": null,
+          "min_length": null,
+          "min_value": null,
+          "name": "job_id",
+          "name_localizations": null,
+          "required": true,
+          "type": 3
+         }
+        ],
+        "type": 1
+       }
+      ],
+      "type": 2
+     },
+     {
+      "description": "None",
+      "description_localizations": null,
       "name": "private",
       "name_localizations": null,
       "options": [
@@ -29818,256 +28876,6 @@
       "type": 2
      },
      {
-      "description": "None",
-      "description_localizations": null,
-      "name": "set",
-      "name_localizations": null,
-      "options": [
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Set the base builder for a base",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "builder",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "The base link",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "base_link",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "Builder of the base",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "builder",
-          "name_localizations": null,
-          "required": true,
-          "type": 6
-         }
-        ],
-        "type": 1
-       },
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Set a base as expired",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "expired",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "The base link",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "base_link",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         }
-        ],
-        "type": 1
-       },
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Set the image of a base",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "image",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "The base link",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "base_link",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "The image link of the base",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "image_link",
-          "name_localizations": null,
-          "required": false,
-          "type": 3
-         }
-        ],
-        "type": 1
-       },
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Set a renewed link for a base",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "link",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "The old base link",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "old_base_link",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "The new base link",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "new_base_link",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         }
-        ],
-        "type": 1
-       },
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Set the base builder for a base",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "quality",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "The base link",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "base_link",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [
-           {
-            "name": "Average",
-            "name_localizations": null,
-            "value": "Average"
-           },
-           {
-            "name": "Good",
-            "name_localizations": null,
-            "value": "Good"
-           },
-           {
-            "name": "Great",
-            "name_localizations": null,
-            "value": "Great"
-           },
-           {
-            "name": "Excellent",
-            "name_localizations": null,
-            "value": "Excellent"
-           }
-          ],
-          "description": "Quality of the base",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "base_quality",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         }
-        ],
-        "type": 1
-       }
-      ],
-      "type": 2
-     },
-     {
       "contexts": [
        0,
        1,
@@ -30171,12 +28979,12 @@
        1,
        2
       ],
-      "description": "Regenerate one base fingerprint on CPU",
+      "description": "Change a base's quality, builder, image or expiry",
       "description_localizations": null,
       "integration_types": [
        0
       ],
-      "name": "extract",
+      "name": "edit",
       "name_localizations": null,
       "options": [
        {
@@ -30193,70 +29001,102 @@
         "name_localizations": null,
         "required": true,
         "type": 3
-       }
-      ],
-      "type": 1
-     },
-     {
-      "contexts": [
-       0,
-       1,
-       2
-      ],
-      "description": "Extract non-private bases without saved fingerprints",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "extract_all",
-      "name_localizations": null,
-      "options": [
+       },
        {
         "autocomplete": false,
         "channel_types": null,
-        "choices": [],
-        "description": "1 uses CPU; 2-32 require CUDA",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": 32,
-        "min_length": null,
-        "min_value": 1,
-        "name": "batch_size",
-        "name_localizations": null,
-        "required": false,
-        "type": 4
-       }
-      ],
-      "type": 1
-     },
-     {
-      "contexts": [
-       0,
-       1,
-       2
-      ],
-      "description": "Check an extraction job or bulk run",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "extract_status",
-      "name_localizations": null,
-      "options": [
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [],
-        "description": "Job ID from /base extract or run ID from /base extract_all",
+        "choices": [
+         {
+          "name": "Average",
+          "name_localizations": null,
+          "value": "Average"
+         },
+         {
+          "name": "Good",
+          "name_localizations": null,
+          "value": "Good"
+         },
+         {
+          "name": "Great",
+          "name_localizations": null,
+          "value": "Great"
+         },
+         {
+          "name": "Excellent",
+          "name_localizations": null,
+          "value": "Excellent"
+         }
+        ],
+        "description": "The quality of the base",
         "description_localizations": null,
         "max_length": null,
         "max_value": null,
         "min_length": null,
         "min_value": null,
-        "name": "job_id",
+        "name": "quality",
         "name_localizations": null,
-        "required": true,
+        "required": false,
         "type": 3
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [],
+        "description": "Builder of the base; choosing a bot clears the builder",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "builder",
+        "name_localizations": null,
+        "required": false,
+        "type": 6
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [],
+        "description": "A new image of the base",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "image_link",
+        "name_localizations": null,
+        "required": false,
+        "type": 3
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [],
+        "description": "Take a new screenshot of the base",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "recapture_image",
+        "name_localizations": null,
+        "required": false,
+        "type": 5
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [],
+        "description": "Mark the base as expired now",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "expired",
+        "name_localizations": null,
+        "required": false,
+        "type": 5
        }
       ],
       "type": 1
@@ -30860,7 +29700,7 @@
        1,
        2
       ],
-      "description": "Preserve a base link and renew its expiration",
+      "description": "Renew a base's expiration, with Helper or a new link",
       "description_localizations": null,
       "integration_types": [
        0
@@ -30881,6 +29721,21 @@
         "name": "base_link",
         "name_localizations": null,
         "required": true,
+        "type": 3
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [],
+        "description": "A renewed link to store instead; leave blank for Helper to preserve the current one",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "new_base_link",
+        "name_localizations": null,
+        "required": false,
         "type": 3
        }
       ],
@@ -30997,53 +29852,6 @@
         "type": 3
        }
       ],
-      "type": 1
-     },
-     {
-      "contexts": [
-       0,
-       1,
-       2
-      ],
-      "description": "Remove one base fingerprint",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "unextract",
-      "name_localizations": null,
-      "options": [
-       {
-        "autocomplete": true,
-        "channel_types": null,
-        "choices": [],
-        "description": "Select a base or paste its link",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "base_link",
-        "name_localizations": null,
-        "required": true,
-        "type": 3
-       }
-      ],
-      "type": 1
-     },
-     {
-      "contexts": [
-       0,
-       1,
-       2
-      ],
-      "description": "Remove all saved base fingerprints",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "unextract_all",
-      "name_localizations": null,
       "type": 1
      }
     ]
@@ -34003,7 +32811,7 @@
          1,
          2
         ],
-        "description": "Record base leaderboard of a district",
+        "description": "Record the base leaderboards of the season",
         "description_localizations": null,
         "integration_types": [
          0
@@ -34061,7 +32869,7 @@
             "value": "Goblin Mines"
            }
           ],
-          "description": "The district of the base",
+          "description": "The district to record; leave blank for all districts",
           "description_localizations": null,
           "max_length": null,
           "max_value": null,
@@ -34069,7 +32877,7 @@
           "min_value": null,
           "name": "district",
           "name_localizations": null,
-          "required": true,
+          "required": false,
           "type": 3
          }
         ],

@@ -289,12 +289,12 @@ class TestPrivateBaseActionIdentity(unittest.IsolatedAsyncioTestCase):
     async def test_builder_edit_writes_only_builder_identity(self) -> None:
         # Given: this snapshot predates independent defense records and a renewal.
         self.base_model.find_one.return_value = self.shown
-        self.collection.find_one_and_update = AsyncMock(return_value=self.shown.model_dump(by_alias=True))
+        self.collection.update_one = AsyncMock(return_value=SimpleNamespace(matched_count=1))
         builder = SimpleNamespace(id=222, bot=False, mention="<@222>")
         # When: an operator changes only the builder.
-        await self.cog.base_set_builder.callback.func(self.cog, self.ctx, BASE_LINK, builder)
+        await self.cog.base_edit.callback.func(self.cog, self.ctx, BASE_LINK, builder=builder)
         # Then: neither records nor the expiration can be overwritten by that edit.
-        update = self.collection.find_one_and_update.await_args.args[1]
+        update = self.collection.update_one.await_args.args[1]
         self.assertEqual(update, {"$set": {"builder_id": "222"}})
 
     async def test_remove_and_delete_preserve_preset_replaced_at_write_boundary(self) -> None:

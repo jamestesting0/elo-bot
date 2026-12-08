@@ -8,6 +8,7 @@ from elo_bot.extensions.base import BaseCommands
 from elo_bot.config.presentation import LB_ENTRIES_PER_PAGE
 from elo_bot.extensions.base import leaderboard
 from elo_bot.features.bases.layouts.queries import BaseLeaderboardRow
+from elo_bot.features.bases.layouts.ui import _parse_base_lb_title
 from tests._contexts import track_acknowledgement
 from tests._patch_sites import patch_sites
 
@@ -82,7 +83,7 @@ class TestBaseLeaderboardPagination(unittest.IsolatedAsyncioTestCase):
         ctx.author.id = 123
         ctx.message.interaction.user.id = 123
         ctx.message.embeds = [SimpleNamespace(
-            title="**Best Performing Barbarian Camp Bases (Excellent)**",
+            title="**Best Barbarian Camp Bases (Excellent)**",
             description="first page",
         )]
         ctx.message.components = [district_row, quality_row, MagicMock()]
@@ -117,7 +118,7 @@ class TestBaseLeaderboardPagination(unittest.IsolatedAsyncioTestCase):
         ctx.author.id = 123
         ctx.message.interaction.user.id = 123
         ctx.message.embeds = [SimpleNamespace(
-            title="**Best Performing Barbarian Camp Bases (Excellent)**",
+            title="**Best Barbarian Camp Bases (Excellent)**",
             description="unchanged",
         )]
         ctx.message.components = [MagicMock(), MagicMock(), MagicMock()]
@@ -139,8 +140,14 @@ class TestBaseLeaderboardPagination(unittest.IsolatedAsyncioTestCase):
         ctx.edit.assert_not_awaited()
         ctx.message.edit.assert_not_awaited()
 
+    def test_title_parser_reads_the_short_and_the_old_title(self):
+        for title in ("**Best Barbarian Camp Bases (Excellent)**", "**Best Performing Barbarian Camp Bases (Excellent)**"):
+            with self.subTest(title=title):
+                self.assertEqual(_parse_base_lb_title(title), ("Barbarian Camp", "Excellent"))
+
     async def test_select_with_no_bases_shows_the_empty_board_and_marks_the_choice(self):
-        # A select that keeps the old board would show a district the board is not for.
+        # A select that keeps the old board would show a district the board is not for. This board was posted
+        # before the title was shortened, so the quality is read from the old form.
         ctx = MagicMock(spec=ipy.ComponentContext, edit_origin=AsyncMock(), send=AsyncMock(), defer=AsyncMock())
         ctx.author.id = ctx.message.interaction.user.id = 123
         ctx.message.embeds = [ipy.Embed(title="**Best Performing Barbarian Camp Bases (Excellent)**",
@@ -152,7 +159,7 @@ class TestBaseLeaderboardPagination(unittest.IsolatedAsyncioTestCase):
             await self.cog.district_type_select.callback.func(self.cog, ctx)
 
         payload = ctx.edit_origin.await_args.kwargs
-        self.assertEqual(payload["embeds"][0].title, "**Best Performing Goblin Mines Bases (Excellent)**")
+        self.assertEqual(payload["embeds"][0].title, "**Best Goblin Mines Bases (Excellent)**")
         self.assertEqual(payload["embeds"][0].description, "Not enough data.")
         district, quality = (row.components[0] for row in payload["components"][:2])
         self.assertEqual([option.value for option in district.options if option.default], ["Goblin Mines"])

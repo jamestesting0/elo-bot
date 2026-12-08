@@ -174,7 +174,7 @@ class TestBaseScreenshotValidation(unittest.IsolatedAsyncioTestCase):
             await self.cog.base_submit.callback.func(self.cog, self.ctx, BASE_LINK, self.screenshot, "Good")
         elif action == "replace":
             self.bases.find_one.return_value = self.base
-            await self.cog.base_set_image.callback.func(self.cog, self.ctx, BASE_LINK, self.screenshot.url)
+            await self.cog.base_edit.callback.func(self.cog, self.ctx, BASE_LINK, image_link=self.screenshot.url)
 
     async def test_renamed_animated_gif_is_rejected_before_upload_or_persistence(self):
         buffer = io.BytesIO()

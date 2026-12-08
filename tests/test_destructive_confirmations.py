@@ -58,7 +58,7 @@ class TestDestructiveConfirmations(unittest.IsolatedAsyncioTestCase):
             ("base remove", BaseCommands(bot).base_remove, {"base_link": BASE_LINK},
              lambda: patch.object(manage_module, "BaseLayout", find_one=AsyncMock(return_value=base)),
              lambda _layouts: base.delete.assert_not_awaited()),
-            ("base fingerprint remove all", BaseCommands(bot).base_unextract_all, {},
+            ("base fingerprint remove all", BaseCommands(bot).base_fingerprint_remove, {},
              lambda: patch.object(extraction_module, "remove_all_fingerprints", new=AsyncMock()),
              lambda remove: remove.assert_not_awaited()),
             ("giveaway end", GiveawayCommands(bot).giveaway_end, {"msg_id": "42"},

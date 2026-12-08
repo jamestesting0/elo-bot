@@ -140,7 +140,7 @@ requested job batch size does not change the measured one-tile prediction batch 
 
 ## Regeneration and recovery
 
-`/base extract base_link:<autocomplete selection or base link>` queues CPU extraction for one
+`/base fingerprint extract base_link:<autocomplete selection or base link>` queues CPU extraction for one
 stored base using the same staff checks as bulk regeneration. Autocomplete uses stable IDs
 and cached builder names. Staff can select public bases and their own private bases; the bot
 owner retains access to all bases. An already pending/running request for the current pipeline
@@ -149,7 +149,7 @@ Completed or failed requests can be regenerated without replacing the last valid
 The command confirms the saved request, not completed inference; the existing worker performs
 the extraction and saves its final status. Private bases remain excluded from similarity searches.
 
-Use `/base extract_status job_id:<returned ID>` to check that request without starting another
+Use `/base fingerprint status job_id:<returned ID>` to check that request without starting another
 extraction. It reports the saved state and failure reason, including requests still waiting to
 be picked up by the worker. Status is ephemeral and uses the same staff/private-base access
 checks; missing, deleted or inaccessible bases return an unavailable-job response.
@@ -164,8 +164,8 @@ an `unsupported_pipeline` error. They keep their IDs and membership.
 After deployment is separately authorized:
 
 1. Install the compatible reader/runtime and run the model check. Confirm the quality gate below.
-2. Existing valid fingerprints remain searchable. Use `/base extract` to refresh an individual
-   base, including a private base you are allowed to manage. Use `/base extract_all batch_size:1`
+2. Existing valid fingerprints remain searchable. Use `/base fingerprint extract` to refresh an individual
+   base, including a private base you are allowed to manage. Use `/base fingerprint extract batch_size:1`
    to backfill non-private bases that have no saved fingerprint. Existing fingerprints and private
    bases are skipped even if the base is expired; expiration itself does not exclude a base. Use a
    larger batch only after CUDA validation. The command uses `/base add` staff checks and
@@ -205,7 +205,7 @@ fresh Discord message fetch; expired legacy Discord URLs (HTTP 403/404) get one 
 Refreshing a signature does not change the base's image URL or revision. Downloads retain
 their timeout, size and public-host checks, and temporary files are removed on success,
 failure or cancellation. Deleted images or failed URL renewal still report `source_unavailable`;
-retry `/base extract` after recovery, or replace the screenshot if it is no longer available.
+retry `/base fingerprint extract` after recovery, or replace the screenshot if it is no longer available.
 
 ## Validation and upgrades
 

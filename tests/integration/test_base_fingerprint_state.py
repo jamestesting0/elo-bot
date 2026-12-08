@@ -179,9 +179,11 @@ class TestFingerprintPersistence(FingerprintPersistenceStateMixin, unittest.Isol
             self.assertNotEqual(changed.fingerprint_extraction.request_id, first_request)
             if name == "preset":
                 self.assertEqual(player.base_presets["Barbarian Camp"].id, saved.id)
-            await cog.base_set_image.callback.func(cog, ctx, link, "https://cdn.example/replaced.png")
-            self.assertEqual((await BaseLayout.get(saved.id)).image_revision, 2)
-            self.assertIn("Screenshot saved", ctx.send.await_args.args[0])
+            await cog.base_edit.callback.func(cog, ctx, link, quality="Great",
+                                              image_link="https://cdn.example/replaced.png")
+            edited = await BaseLayout.get(saved.id)
+            self.assertEqual((edited.image_revision, edited.quality), (2, "Great"))
+            self.assertIn("Fingerprint extraction pending", ctx.send.await_args.args[0])
 
     async def test_database_failure_before_commit_never_marks_success(self):
         task = await self.claim()

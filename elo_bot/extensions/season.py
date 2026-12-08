@@ -62,6 +62,33 @@ async def construct_season_leaderboard_string(bot, district_data_list, starting_
     return leaderboard_str
 
 
+
+SEASON_LB_TITLE = re.compile(r"Season (\d+) Best (?:Performing )?(.+) Bases")
+
+
+def _parse_season_lb_title(title: str) -> tuple[int, str]:
+    """Season number and district; messages posted before the title was shortened say "Best Performing"."""
+    season_num, district = SEASON_LB_TITLE.fullmatch(title.replace("**", "")).groups()
+    return int(season_num), district
+
+
+async def _district_season_data(district: str) -> list[DistrictSeasonData]:
+    """The top ten non-private bases of a district that have recorded attacks."""
+    query = BaseLayout.find(BaseLayout.district == district, BaseLayout.quality != "Private")
+    district_data_list = []
+    for base in (await sort_bases(query))[:10]:
+        entries = len(base.records)
+        if entries > 0:
+            avg_stars = sum(record[1] for record in base.records) / entries
+            avg_destruction = sum(record[2] for record in base.records) / entries
+            district_data_list.append(DistrictSeasonData(
+                builder_id=base.builder_id if base.builder_id else "Unknown",
+                attacks=entries,
+                average_stars=round(avg_stars, 2),
+                average_destruction=round(avg_destruction, 2)
+            ))
+    return district_data_list
+
 class SeasonCommands(ipy.Extension):
     def __init__(self, bot):
         self.bot: ipy.Client = bot
@@ -329,16 +356,15 @@ class SeasonCommands(ipy.Extension):
 
     base_group = base.group(name="base", description="")
 
-    @base_group.subcommand(sub_cmd_name="record", sub_cmd_description="Record base leaderboard of a district")
+    @base_group.subcommand(sub_cmd_name="record", sub_cmd_description="Record the base leaderboards of the season")
     @ipy.check(ipy.has_any_role(*LVL1_ROLES))
     @ipy.slash_option(
         name="district",
-        description="The district of the base",
+        description="The district to record; leave blank for all districts",
         opt_type=ipy.OptionType.STRING,
         choices=DISTRICT_CHOICES,
-        required=True
     )
-    async def season_base_record(self, ctx: ipy.SlashContext, district: str):
+    async def season_base_record(self, ctx: ipy.SlashContext, district: str | None = None):
         await ctx.defer(ephemeral=True)
         current_season = await Season.find_all().sort("-season_number").first_or_none()
         if not current_season:
@@ -346,34 +372,14 @@ class SeasonCommands(ipy.Extension):
 
             return
 
-        # fetch bases for the district, excluding Private ones
-        query = BaseLayout.find(BaseLayout.district == district, BaseLayout.quality != "Private")
-        bases_sorted = await sort_bases(query)
-
-        # calculate stats for top bases (e.g., top 10)
-        top_bases = bases_sorted[:10]
-        district_data_list = []
-
-        for base in top_bases:
-            entries = len(base.records)
-            if entries > 0:
-                avg_stars = sum(record[1] for record in base.records) / entries
-                avg_destruction = sum(record[2] for record in base.records) / entries
-
-                builder_id = base.builder_id if base.builder_id else "Unknown"
-
-                district_data_list.append(DistrictSeasonData(
-                    builder_id=builder_id,
-                    attacks=entries,
-                    average_stars=round(avg_stars, 2),
-                    average_destruction=round(avg_destruction, 2)
-                ))
-
-        current_season.districts[district] = district_data_list
-
+        districts = [district] if district else [choice.value for choice in DISTRICT_CHOICES]
+        for name in districts:
+            current_season.districts[name] = await _district_season_data(name)
+        # One save, so a failure never leaves the season with only some districts recorded.
         await current_season.save_changes()
 
-        await ctx.send(f"{SUCCESS_EMOJI} Successfully recorded the base leaderboard for **{district}**.",
+        recorded = f"**{district}**" if district else f"all {len(districts)} districts"
+        await ctx.send(f"{SUCCESS_EMOJI} Successfully recorded the base leaderboard for {recorded}.",
                        ephemeral=True)
 
     @base_group.subcommand(sub_cmd_name="leaderboard", sub_cmd_description="View the base leaderboards of a season")
@@ -421,7 +427,7 @@ class SeasonCommands(ipy.Extension):
         end_date = ipy.Timestamp.fromtimestamp(season_doc.end).format(style=ipy.TimestampStyles.LongDateTime)
 
         embed = ipy.Embed(
-            title=f"**Season {season_doc.season_number} Best Performing {district} Bases**",
+            title=f"**Season {season_doc.season_number} Best {district} Bases**",
             description=f"Start: {start_date}\n"
                         f"End: {end_date}\n\n"
                         f"{leaderboard_str or 'Not enough data.'}",
@@ -448,9 +454,7 @@ class SeasonCommands(ipy.Extension):
         await ctx.defer(edit_origin=True)
 
         embed = ctx.message.embeds[0]
-        district = embed.title.replace("**", "").replace(" Best Performing ", "|")
-        district = district.replace(" Bases", "").split("|")[1]
-        season_num = int(embed.title.split("Season ")[1].split(" ")[0])
+        season_num, district = _parse_season_lb_title(embed.title)
         _, requested_offset = ctx.custom_id.split("|")
         season_doc = await Season.find_one(Season.season_number == season_num)
         if not season_doc:
@@ -487,9 +491,7 @@ class SeasonCommands(ipy.Extension):
             return
         await ctx.defer(edit_origin=True)
 
-        district = message.embeds[0].title.replace("**", "").replace(" Best Performing ", "|")
-        district = district.replace(" Bases", "").split("|")[1]
-        season_num = int(message.embeds[0].title.split("Season ")[1].split(" ")[0])
+        season_num, district = _parse_season_lb_title(message.embeds[0].title)
         season_doc = await Season.find_one(Season.season_number == season_num)
         if not season_doc:
             await reply_privately(ctx, f"{ERROR_EMOJI} The season is no longer available.")

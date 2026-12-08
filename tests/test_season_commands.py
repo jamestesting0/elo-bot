@@ -1,3 +1,4 @@
+from itertools import product
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -20,12 +21,13 @@ class TestSeasonPagination(unittest.IsolatedAsyncioTestCase):
         ctx = MagicMock(spec=ipy.ComponentContext, edit_origin=AsyncMock(), send=AsyncMock())
         ctx.author.id = ctx.message.interaction.user.id = 123
         ctx.custom_id = f"season_lb_right|{LB_ENTRIES_PER_PAGE}"
-        ctx.message.embeds = [ipy.Embed(title="**Season 3 Best Performing Barbarian Camp Bases**",
-                                        description="Dates\n\nOld results")]
         ctx.message.components = [MagicMock()]
         row = SimpleNamespace(builder_id=None, attacks=6, average_stars=2, average_destruction=85)
-        for rows, expected in (([row], "2.00⭐ 85.00%"), ([], "Not enough data.")):
-            with self.subTest(rows=len(rows)):
+        # Messages posted before the title was shortened still say "Best Performing".
+        titles = ("**Season 3 Best Performing Barbarian Camp Bases**", "**Season 3 Best Barbarian Camp Bases**")
+        for title, (rows, expected) in product(titles, (([row], "2.00⭐ 85.00%"), ([], "Not enough data."))):
+            with self.subTest(title=title, rows=len(rows)):
+                ctx.message.embeds = [ipy.Embed(title=title, description="Dates\n\nOld results")]
                 seasons.find_one = AsyncMock(return_value=SimpleNamespace(districts={"Barbarian Camp": rows}))
                 await self.cog.season_lb_right_button.callback.func(self.cog, ctx)
 
@@ -85,6 +87,7 @@ class TestSeasonPagination(unittest.IsolatedAsyncioTestCase):
         )
 
         # Then: its 1/2 middle control is clickable and season-specific
+        self.assertEqual(ctx.send.await_args.kwargs["embed"].title, "**Season 3 Best Barbarian Camp Bases**")
         page_button = ctx.send.await_args.kwargs["components"][0].components[1]
         self.assertEqual(page_button.label, "1/2")
         self.assertEqual(page_button.custom_id, "season_lb_page")
@@ -102,7 +105,7 @@ class TestSeasonPagination(unittest.IsolatedAsyncioTestCase):
         ctx.custom_id = f"season_lb_right|{LB_ENTRIES_PER_PAGE}"
         ctx.message.interaction.user.id = 123
         ctx.message.embeds = [SimpleNamespace(
-            title="**Season 3 Best Performing Barbarian Camp Bases**",
+            title="**Season 3 Best Barbarian Camp Bases**",
             description="Start: old\nEnd: old\n\nfirst page",
         )]
         ctx.message.components = [MagicMock()]
@@ -148,7 +151,7 @@ class TestSeasonPagination(unittest.IsolatedAsyncioTestCase):
         ctx.author.id = 123
         ctx.message.interaction.user.id = 123
         ctx.message.embeds = [SimpleNamespace(
-            title="**Season 3 Best Performing Barbarian Camp Bases**",
+            title="**Season 3 Best Barbarian Camp Bases**",
             description=f"{header}\n\nfirst page",
         )]
         ctx.message.components = [MagicMock()]
@@ -182,7 +185,7 @@ class TestSeasonPagination(unittest.IsolatedAsyncioTestCase):
         ctx.author.id = 123
         ctx.message.interaction.user.id = 123
         ctx.message.embeds = [SimpleNamespace(
-            title="**Season 3 Best Performing Barbarian Camp Bases**",
+            title="**Season 3 Best Barbarian Camp Bases**",
             description="unchanged",
         )]
         ctx.message.components = [MagicMock()]

@@ -37,19 +37,20 @@ class TestBaseUnextract(unittest.IsolatedAsyncioTestCase):
             return_value=FingerprintRemoval(removed=7, cancelled=2))))
 
     async def invoke(self, ctx: ipy.SlashContext, selection: str | None = None) -> None:
-        await self.cog.base_unextract.callback.func(self.cog, ctx, selection or str(self.base.id))
+        await self.cog.base_fingerprint_remove.callback.func(self.cog, ctx, selection or str(self.base.id))
 
-    async def test_both_commands_require_staff_and_single_has_shared_autocomplete(self) -> None:
-        for command in (self.cog.base_unextract, self.cog.base_unextract_all):
-            self.assertFalse(await command.checks[0](self.context(staff=False)))
-            self.assertTrue(await command.checks[0](self.context()))
-        option = self.cog.base_unextract.options[0]
+    async def test_command_requires_staff_and_has_shared_autocomplete(self) -> None:
+        command = self.cog.base_fingerprint_remove
+        self.assertFalse(await command.checks[0](self.context(staff=False)))
+        self.assertTrue(await command.checks[0](self.context()))
+        option = self.cog.base_fingerprint_remove.options[0]
         self.assertEqual(str(option.name), "base_link")
-        self.assertTrue(option.required)
+        # Blank removes every fingerprint, behind a confirmation.
+        self.assertFalse(option.required)
         self.assertTrue(option.autocomplete)
-        self.assertIn("base_link", self.cog.base_unextract.autocomplete_callbacks)
+        self.assertIn("base_link", self.cog.base_fingerprint_remove.autocomplete_callbacks)
         ctx = self.context(input_text="wizard")
-        await self.cog.base_unextract.autocomplete_callbacks["base_link"](ctx)
+        await self.cog.base_fingerprint_remove.autocomplete_callbacks["base_link"](ctx)
         self.assertEqual(ctx.send.await_args.args[0][0]["value"], str(self.base.id))
 
     async def test_single_uses_access_filter_and_responds_after_committed_removal(self) -> None:
@@ -103,7 +104,7 @@ class TestBaseUnextract(unittest.IsolatedAsyncioTestCase):
     async def test_bulk_reports_confirmed_counts_changed_records_and_partial_failure(self) -> None:
         self.bulk.return_value = FingerprintRemoval(removed=7, cancelled=2, changed=1)
         prompt = self.bulk_context()
-        await self.cog.base_unextract_all.callback.func(self.cog, self.context())
+        await self.cog.base_fingerprint_remove.callback.func(self.cog, self.context())
         self.assertEqual(self.bulk.await_args.args[:2],
                          (self.bot.base_fingerprints.run_lock, self.bot.base_fingerprints.gpu.close))
         self.assertIn(str(base_extraction_module.LOADING_EMOJI), prompt.edit_origin.await_args.kwargs["content"])
@@ -114,7 +115,7 @@ class TestBaseUnextract(unittest.IsolatedAsyncioTestCase):
         prompt.edit_origin.assert_awaited_once()
         self.bulk.side_effect = BulkRemovalError(FingerprintRemoval(removed=3))
         prompt = self.bulk_context()
-        await self.cog.base_unextract_all.callback.func(self.cog, self.context())
+        await self.cog.base_fingerprint_remove.callback.func(self.cog, self.context())
         self.assertIn("incomplete", prompt.edit.await_args.kwargs["content"])
         self.assertIn("Confirmed removal of 3", prompt.edit.await_args.kwargs["content"])
         self.assertTrue(prompt.edit.await_args.kwargs["content"].startswith(str(base_extraction_module.ERROR_EMOJI)))
@@ -139,7 +140,7 @@ class TestBaseUnextract(unittest.IsolatedAsyncioTestCase):
 
         self.bulk.side_effect = remove
         with patch.object(base_extraction_module.time, "monotonic", side_effect=[10, 10.2, 11.1, 11.2]):
-            await self.cog.base_unextract_all.callback.func(self.cog, self.context())
+            await self.cog.base_fingerprint_remove.callback.func(self.cog, self.context())
         self.assertEqual(prompt.edit.await_count, 3)
         for call in prompt.edit.await_args_list:
             self.assertEqual(call.args[0], "@original")
@@ -159,7 +160,7 @@ class TestBaseUnextract(unittest.IsolatedAsyncioTestCase):
 
         self.bulk.side_effect = remove
         with self.assertLogs(level="WARNING"):
-            await self.cog.base_unextract_all.callback.func(self.cog, self.context())
+            await self.cog.base_fingerprint_remove.callback.func(self.cog, self.context())
         self.bulk.assert_awaited_once()
         self.assertEqual(prompt.edit.await_count, 2)
         self.assertIn("Removed 2 fingerprints", prompt.edit.await_args.kwargs["content"])
@@ -169,12 +170,12 @@ class TestBaseUnextract(unittest.IsolatedAsyncioTestCase):
         prompt = self.bulk_context()
         prompt.edit_origin.side_effect = RuntimeError("initial delivery failed")
         with self.assertRaisesRegex(RuntimeError, "initial delivery failed"):
-            await self.cog.base_unextract_all.callback.func(self.cog, self.context())
+            await self.cog.base_fingerprint_remove.callback.func(self.cog, self.context())
         self.bulk.assert_not_awaited()
         prompt = self.bulk_context()
         prompt.edit.side_effect = RuntimeError("final delivery failed")
         with self.assertRaisesRegex(RuntimeError, "final delivery failed"):
-            await self.cog.base_unextract_all.callback.func(self.cog, self.context())
+            await self.cog.base_fingerprint_remove.callback.func(self.cog, self.context())
         self.bulk.assert_awaited_once()
 
     async def test_discord_delivery_failure_does_not_repeat_or_reverse_removal(self) -> None:

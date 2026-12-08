@@ -12,5 +12,5 @@ BASE_QUALITY_CHOICES = [
 ]
 
 base = ipy.SlashCommand(name="base", description="", scopes=GUILD_IDS)
-set_group = base.group(name="set", description="")
 private_group = base.group(name="private", description="")
+fingerprint_group = base.group(name="fingerprint", description="")

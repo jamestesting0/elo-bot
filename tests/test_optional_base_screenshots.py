@@ -290,8 +290,9 @@ class TestOptionalBaseScreenshots(unittest.IsolatedAsyncioTestCase):
         elif self.action == "submit":
             await self.cog.base_submit.callback.func(self.cog, self.ctx, link, screenshot, "Good")
         else:
-            await self.cog.base_set_image.callback.func(
-                self.cog, self.ctx, link, self.attachment.url if provided else None,
+            await self.cog.base_edit.callback.func(
+                self.cog, self.ctx, link, image_link=self.attachment.url if provided else None,
+                recapture_image=not provided,
             )
 
     def assert_clean(self):
@@ -339,7 +340,7 @@ class TestOptionalBaseScreenshots(unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_base_image_reply_is_ephemeral_without_requesting_helper(self):
         self.reset_case("replace")
-        await self.cog.base_set_image.callback.func(self.cog, self.ctx, BASE_LINK)
+        await self.cog.base_edit.callback.func(self.cog, self.ctx, BASE_LINK, recapture_image=True)
         self.ctx.send.assert_awaited_once()
         self.assertIs(self.ctx.send.await_args.kwargs.get("ephemeral"), True)
         self.session.post.assert_not_called()
@@ -596,7 +597,7 @@ class TestOptionalBaseScreenshots(unittest.IsolatedAsyncioTestCase):
         for command, option_name in (
             (self.cog.base_add, "base_ss"), (self.cog.base_private_add, "base_ss"),
             (self.preset.preset_base_add, "base_ss"), (self.cog.base_submit, "base_ss"),
-            (self.cog.base_set_image, "image_link"),
+            (self.cog.base_edit, "image_link"), (self.cog.base_edit, "recapture_image"),
         ):
             with self.subTest(command=command.name):
                 options = {str(option.name): option for option in command.options}

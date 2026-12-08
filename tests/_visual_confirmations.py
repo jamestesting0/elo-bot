@@ -31,8 +31,8 @@ def data_reset_all() -> dict:
 
 def fingerprint_remove_all() -> dict:
     """Removing every base fingerprint asks first: `/base find` finds nothing until they are extracted again."""
-    return screen("Fingerprint removal of every base, confirmation", "/base unextract_all",
-                  call=_prompt(BaseCommands(MagicMock()).base_unextract_all))
+    return screen("Fingerprint removal of every base, confirmation", "/base fingerprint remove",
+                  call=_prompt(BaseCommands(MagicMock()).base_fingerprint_remove))
 
 
 def stored_bases_opponent() -> dict:

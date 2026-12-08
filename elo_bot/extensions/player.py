@@ -39,6 +39,7 @@ from elo_bot.features.players.preferences import (
     blocked_changes,
     blocked_page,
     blocked_version,
+    PRESET_FIELDS,
     district_changes,
     districts_view,
     fallback_changes,
@@ -262,18 +263,28 @@ class PlayerCommands(ipy.Extension):
         if not (player := await self._panel_player(ctx)):
             return
         target = ctx.custom_id.split("|")[1]
+        # The change is computed from the stored fields as they are, which may be missing or null on old documents.
+        collection = Player.get_pymongo_collection()
+        stored = await collection.find_one({"_id": player.id}, dict.fromkeys(PRESET_FIELDS, 1)) or {}
         if target.startswith("fallback"):
-            changes = fallback_changes(player, int(target.removeprefix("fallback")), ctx.values[0])
+            changes = fallback_changes(stored, int(target.removeprefix("fallback")), ctx.values[0])
         else:
-            changes = district_changes(player, int(target), ctx.values[0])
-        # A stale select (its district changed in another panel) writes nothing; the redraw shows the current state.
+            changes = district_changes(stored, int(target), ctx.values[0])
+        # A stale select (its district changed in another panel) writes nothing, and a change that lost a race with
+        # another one is not written over it: either way the redraw shows the current state. A null condition also
+        # matches a missing field.
+        saved = False
         if changes:
-            await player.set(changes)
+            result = await collection.update_one(
+                {"_id": player.id, **{field: stored.get(field) for field in PRESET_FIELDS}}, {"$set": changes},
+            )
+            saved = result.matched_count == 1
+            player = await Player.find_one({"_id": player.id}) or player
         embed, components = districts_view(player, ctx.author)
         try:
             await ctx.edit_origin(embed=embed, components=components)
         except ipy.errors.HTTPException as error:
-            if not changes:
+            if not saved:
                 raise
             logging.warning("District presets redraw after a saved change failed: %s", type(error).__name__)
             await reply_privately(ctx, f"{IMPORTANT_EMOJI} Your change was saved, but this panel could not refresh. "

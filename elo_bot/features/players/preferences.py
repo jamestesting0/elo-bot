@@ -153,21 +153,39 @@ def districts_view(player: Player, author: ipy.User | ipy.Member) -> tuple[ipy.E
     return _panel_embed("**District Presets**", author, "\n".join(lines) + "\n\n" + notes), rows
 
 
-def district_changes(player: Player, slot: int, value: str) -> dict[str, str | None] | None:
-    """The `$set` for choosing `value` in a slot, or None when the slot does not offer it."""
+# The stored fields a district change reads and replaces.
+PRESET_FIELDS = ("district_presets", "secondary_district_presets")
+
+
+def _stored_presets(stored: dict, field: str) -> list[str | None]:
+    """A stored preset list as three slots; a document without the field, or with null, has none set."""
+    return (list(stored.get(field) or []) + [None, None, None])[:3]
+
+
+def district_changes(stored: dict, slot: int, value: str) -> dict[str, list[str | None]] | None:
+    """The `$set` of both whole preset lists for choosing `value` in a slot, from the stored document's fields;
+    None when the slot does not offer it.
+
+    Whole lists, never `district_presets.0`: on a document without the field, Mongo would store `{"0": ...}`,
+    which no longer loads as a Player.
+    """
     district = None if value == NO_PRESET else value
     if district is not None and district not in DISTRICT_SLOTS[slot]:
         return None
-    changes = {f"district_presets.{slot}": district}
+    districts, fallbacks = (_stored_presets(stored, field) for field in PRESET_FIELDS)
     # A fallback belongs to the district it replaces; choosing another district drops it.
-    if district != _preset(player, slot):
-        changes[f"secondary_district_presets.{slot}"] = None
-    return changes
+    if district != districts[slot]:
+        fallbacks[slot] = None
+    districts[slot] = district
+    return dict(zip(PRESET_FIELDS, (districts, fallbacks)))
 
 
-def fallback_changes(player: Player, slot: int, value: str) -> dict[str, str] | None:
-    """The `$set` for a fallback, or None when the slot's district no longer takes one or does not offer it."""
+def fallback_changes(stored: dict, slot: int, value: str) -> dict[str, list[str | None]] | None:
+    """The `$set` of both whole preset lists for a fallback; None when the slot's district no longer takes one or
+    does not offer it."""
     source, options = FALLBACKS.get(slot, (None, ()))
-    if _preset(player, slot) != source or value not in options:
+    districts, fallbacks = (_stored_presets(stored, field) for field in PRESET_FIELDS)
+    if districts[slot] != source or value not in options:
         return None
-    return {f"secondary_district_presets.{slot}": value}
+    fallbacks[slot] = value
+    return dict(zip(PRESET_FIELDS, (districts, fallbacks)))

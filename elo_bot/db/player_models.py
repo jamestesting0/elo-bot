@@ -1,7 +1,7 @@
 from typing import Dict, List, Literal, Optional
 
 from beanie import Document, Link
-from pydantic import BaseModel, Field, conlist
+from pydantic import BaseModel, Field, conlist, field_validator
 from pymongo import IndexModel
 
 from elo_bot.db.fingerprint_types import BaseFingerprint, ExtractionState, ImageAttachment
@@ -105,6 +105,12 @@ class Player(Document):
     district_presets: List[Optional[str]] = Field(default_factory=lambda: [None, None, None])
     secondary_district_presets: List[Optional[str]] = Field(default_factory=lambda: [None, None, None])
     base_presets: Dict[str, Optional[Link[BaseLayout]]] = Field(default_factory=dict)
+
+    @field_validator("district_presets", "secondary_district_presets", mode="before")
+    @classmethod
+    def _null_presets_are_unset(cls, value):
+        """Some stored players have null preset lists; they load as three unset slots."""
+        return [None, None, None] if value is None else value
 
     class Settings:
         name = "players"

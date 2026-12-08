@@ -83,6 +83,8 @@ class PanelCase(unittest.IsolatedAsyncioTestCase):
         self.row = Player.model_construct(id=OWNER, user_id=OWNER, tag="#A", elo=1000, highest_elo=1000).model_dump(by_alias=True)
         self.updates = []
         self.failure = None
+        # Runs between the districts panel's read and its conditional write, as a concurrent change would.
+        self.before_write = None
         self.registered = True
         self.cog = PlayerCommands(MagicMock())
         # Blocked user -> display name; users not listed are members nobody can resolve.
@@ -122,8 +124,24 @@ class PanelCase(unittest.IsolatedAsyncioTestCase):
         def load(*_args):
             return Player.model_validate(deepcopy(self.row)) if self.registered else None
 
+        async def find_raw(query: dict, projection: dict) -> dict | None:
+            assert query == {"_id": OWNER}
+            return {field: deepcopy(self.row[field]) for field in projection if field in self.row}
+
+        async def update_one(query: dict, operation: dict) -> MagicMock:
+            self.updates.append(deepcopy(operation))
+            if self.before_write is not None:
+                self.before_write()
+            # Mongo's equality: null matches a missing field.
+            matched = all(self.row.get(field) == value for field, value in query.items() if field != "_id")
+            if matched:
+                _apply(self.row, operation)
+            return MagicMock(matched_count=int(matched))
+
         with patch("elo_bot.extensions.player.Player") as model, patch.object(Player, "update", new=update):
             model.find_one = AsyncMock(side_effect=load)
+            model.get_pymongo_collection.return_value = MagicMock(find_one=AsyncMock(side_effect=find_raw),
+                                                                  update_one=AsyncMock(side_effect=update_one))
             yield
 
     def click(self, custom_id: str, values=(), author: str = OWNER, *, roles=tuple(LVL3_ROLES), in_server=True):
@@ -460,6 +478,26 @@ class TestDistrictPresets(PanelCase):
                 embed, _ = await self.pick(target, value)
                 self.assertEqual(self.updates, [])
                 self.assertIn("1. ", embed.description)
+
+    async def test_whole_lists_are_written(self) -> None:
+        await self.pick("0", "Wizard Valley")
+
+        self.assertEqual(self.updates, [{"$set": {"district_presets": ["Wizard Valley", None, None],
+                                                  "secondary_district_presets": [None, None, None]}}])
+
+    async def test_a_change_that_loses_a_race_is_not_written_over_the_newer_one(self) -> None:
+        def concurrent_change():
+            self.row["district_presets"] = [None, None, "Capital Peak"]
+
+        self.before_write = concurrent_change
+        ctx = self.click(f"districts|0|{OWNER}", ["Skeleton Park"])
+        await self.cog.districts_select.callback.func(self.cog, ctx)
+
+        self.assertEqual(self.row["district_presets"], [None, None, "Capital Peak"])
+        first, second, third = self.redrawn(ctx)[0].description.splitlines()[:3]
+        self.assertEqual((first, second), ("1. Not set", "2. Not set"))
+        self.assertTrue(third.endswith(" Capital Peak"))
+        ctx.send.assert_not_awaited()
 
     async def test_another_users_click_changes_nothing(self) -> None:
         ctx = self.click(f"districts|0|{OWNER}", ["Skeleton Park"], author="999")

@@ -21,7 +21,7 @@ from elo_bot.core.finals import FinalError
 from elo_bot.features.finals.persistence import transaction
 from elo_bot.features.players.data_boundary import PLAYER_DATA_BOUNDARY, PlayerDataReset
 from elo_bot.db import BaseLayout, Season, Player, DistrictSeasonData, PlayerSeasonData
-from elo_bot.discord.interactions import reply_privately
+from elo_bot.discord.interactions import confirm_prompt, reply_privately
 from elo_bot.discord.pagination import (
     InvalidPageError, build_offset_pager, build_page_jump_modal, clamp_page_offset, parse_page_number,
 )
@@ -61,6 +61,33 @@ async def construct_season_leaderboard_string(bot, district_data_list, starting_
                             f"`{data.average_stars:.2f}⭐ {data.average_destruction:.2f}%`\n")
     return leaderboard_str
 
+
+
+SEASON_LB_TITLE = re.compile(r"Season (\d+) Best (?:Performing )?(.+) Bases")
+
+
+def _parse_season_lb_title(title: str) -> tuple[int, str]:
+    """Season number and district; messages posted before the title was shortened say "Best Performing"."""
+    season_num, district = SEASON_LB_TITLE.fullmatch(title.replace("**", "")).groups()
+    return int(season_num), district
+
+
+async def _district_season_data(district: str) -> list[DistrictSeasonData]:
+    """The top ten non-private bases of a district that have recorded attacks."""
+    query = BaseLayout.find(BaseLayout.district == district, BaseLayout.quality != "Private")
+    district_data_list = []
+    for base in (await sort_bases(query))[:10]:
+        entries = len(base.records)
+        if entries > 0:
+            avg_stars = sum(record[1] for record in base.records) / entries
+            avg_destruction = sum(record[2] for record in base.records) / entries
+            district_data_list.append(DistrictSeasonData(
+                builder_id=base.builder_id if base.builder_id else "Unknown",
+                attacks=entries,
+                average_stars=round(avg_stars, 2),
+                average_destruction=round(avg_destruction, 2)
+            ))
+    return district_data_list
 
 class SeasonCommands(ipy.Extension):
     def __init__(self, bot):
@@ -170,6 +197,12 @@ class SeasonCommands(ipy.Extension):
     async def season_stats_page_modal(self, ctx: ipy.ModalContext, **response: str) -> None:
         await self._stats_update(ctx, response.get("page", ""))
 
+    @staticmethod
+    async def _latest_season_number() -> int:
+        """The last archived season's number, or 0 before the first reset."""
+        latest = await Season.find_all().sort("-season_number").first_or_none()
+        return latest.season_number if latest else 0
+
     @base.subcommand(sub_cmd_name="reset", sub_cmd_description="Reset the season")
     @ipy.check(ipy.has_any_role(*LVL1_ROLES))
     @ipy.slash_option(
@@ -185,7 +218,17 @@ class SeasonCommands(ipy.Extension):
         required=False
     )
     async def season_reset(self, ctx: ipy.SlashContext, start_date: str = None, end_date: str = None):
-        await ctx.defer(ephemeral=True)
+        # The confirmation resets the season that was ongoing when it opened, never the one after it.
+        opened_after = await self._latest_season_number()
+        used = await confirm_prompt(
+            ctx, "Are you sure that you would like to **reset** the season? Every player's Elo is soft-reset "
+                 "and the season is archived.\n\n*Note: you cannot undo this action.*",
+        )
+        if used is None:
+            return
+
+        async def report(outcome: str) -> None:
+            await used.edit_origin(content=outcome, components=[])
 
         # A replay of the same Discord interaction can only find or create this one archive.
         archive_id = PydanticObjectId(sha256(f"season-reset:{ctx.id}".encode()).digest()[:12])
@@ -197,6 +240,8 @@ class SeasonCommands(ipy.Extension):
                 return archived.season_number, None
 
             last_season = await Season.find_all(session=session).sort("-season_number").first_or_none()
+            if (last_season.season_number if last_season else 0) != opened_after:
+                return None, "The season was already reset after this confirmation opened. Nothing was reset."
             start = extract_integer(start_date or (last_season.end if last_season else now))
             end = extract_integer(end_date or now)
             if not start or not end:
@@ -236,8 +281,8 @@ class SeasonCommands(ipy.Extension):
                 try:
                     new_season_number, error = await transaction(reset_ratings)
                 except FinalError:
-                    await ctx.send(f"{ERROR_EMOJI} Season reset requires a transaction-capable database. "
-                                   "No ratings were reset.", ephemeral=True)
+                    await report(f"{ERROR_EMOJI} Season reset requires a transaction-capable database. "
+                                   "No ratings were reset.")
                     return
                 except PyMongoError as failure:
                     uncertain = failure.has_error_label("UnknownTransactionCommitResult")
@@ -252,13 +297,13 @@ class SeasonCommands(ipy.Extension):
                     if archived is None:
                         if not uncertain:
                             raise
-                        await ctx.send(f"{IMPORTANT_EMOJI} The season reset could not be verified. "
-                                       "Check the latest season archive before trying again.", ephemeral=True)
+                        await report(f"{IMPORTANT_EMOJI} The season reset could not be verified. "
+                                       "Check the latest season archive before trying again.")
                         return
                     new_season_number, error = archived["season_number"], None
 
                 if error:
-                    await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+                    await report(f"{ERROR_EMOJI} {error}")
                     return
 
                 # Cache and interaction I/O must never repeat with the Mongo transaction body.
@@ -272,9 +317,9 @@ class SeasonCommands(ipy.Extension):
                         logging.exception("Season %s committed but its leaderboard cache refresh failed",
                                           new_season_number)
                         message += f"\n{IMPORTANT_EMOJI} The leaderboard could not be refreshed."
-                await ctx.send(message, ephemeral=True)
+                await report(message)
         except PlayerDataReset as error:
-            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+            await report(f"{ERROR_EMOJI} {error}")
 
     @ipy.global_autocomplete(option_name="season")
     async def season_autocomplete(self, ctx: ipy.AutocompleteContext):
@@ -311,16 +356,15 @@ class SeasonCommands(ipy.Extension):
 
     base_group = base.group(name="base", description="")
 
-    @base_group.subcommand(sub_cmd_name="record", sub_cmd_description="Record base leaderboard of a district")
+    @base_group.subcommand(sub_cmd_name="record", sub_cmd_description="Record the base leaderboards of the season")
     @ipy.check(ipy.has_any_role(*LVL1_ROLES))
     @ipy.slash_option(
         name="district",
-        description="The district of the base",
+        description="The district to record; leave blank for all districts",
         opt_type=ipy.OptionType.STRING,
         choices=DISTRICT_CHOICES,
-        required=True
     )
-    async def season_base_record(self, ctx: ipy.SlashContext, district: str):
+    async def season_base_record(self, ctx: ipy.SlashContext, district: str | None = None):
         await ctx.defer(ephemeral=True)
         current_season = await Season.find_all().sort("-season_number").first_or_none()
         if not current_season:
@@ -328,34 +372,14 @@ class SeasonCommands(ipy.Extension):
 
             return
 
-        # fetch bases for the district, excluding Private ones
-        query = BaseLayout.find(BaseLayout.district == district, BaseLayout.quality != "Private")
-        bases_sorted = await sort_bases(query)
-
-        # calculate stats for top bases (e.g., top 10)
-        top_bases = bases_sorted[:10]
-        district_data_list = []
-
-        for base in top_bases:
-            entries = len(base.records)
-            if entries > 0:
-                avg_stars = sum(record[1] for record in base.records) / entries
-                avg_destruction = sum(record[2] for record in base.records) / entries
-
-                builder_id = base.builder_id if base.builder_id else "Unknown"
-
-                district_data_list.append(DistrictSeasonData(
-                    builder_id=builder_id,
-                    attacks=entries,
-                    average_stars=round(avg_stars, 2),
-                    average_destruction=round(avg_destruction, 2)
-                ))
-
-        current_season.districts[district] = district_data_list
-
+        districts = [district] if district else [choice.value for choice in DISTRICT_CHOICES]
+        for name in districts:
+            current_season.districts[name] = await _district_season_data(name)
+        # One save, so a failure never leaves the season with only some districts recorded.
         await current_season.save_changes()
 
-        await ctx.send(f"{SUCCESS_EMOJI} Successfully recorded the base leaderboard for **{district}**.",
+        recorded = f"**{district}**" if district else f"all {len(districts)} districts"
+        await ctx.send(f"{SUCCESS_EMOJI} Successfully recorded the base leaderboard for {recorded}.",
                        ephemeral=True)
 
     @base_group.subcommand(sub_cmd_name="leaderboard", sub_cmd_description="View the base leaderboards of a season")
@@ -403,7 +427,7 @@ class SeasonCommands(ipy.Extension):
         end_date = ipy.Timestamp.fromtimestamp(season_doc.end).format(style=ipy.TimestampStyles.LongDateTime)
 
         embed = ipy.Embed(
-            title=f"**Season {season_doc.season_number} Best Performing {district} Bases**",
+            title=f"**Season {season_doc.season_number} Best {district} Bases**",
             description=f"Start: {start_date}\n"
                         f"End: {end_date}\n\n"
                         f"{leaderboard_str or 'Not enough data.'}",
@@ -430,9 +454,7 @@ class SeasonCommands(ipy.Extension):
         await ctx.defer(edit_origin=True)
 
         embed = ctx.message.embeds[0]
-        district = embed.title.replace("**", "").replace(" Best Performing ", "|")
-        district = district.replace(" Bases", "").split("|")[1]
-        season_num = int(embed.title.split("Season ")[1].split(" ")[0])
+        season_num, district = _parse_season_lb_title(embed.title)
         _, requested_offset = ctx.custom_id.split("|")
         season_doc = await Season.find_one(Season.season_number == season_num)
         if not season_doc:
@@ -469,9 +491,7 @@ class SeasonCommands(ipy.Extension):
             return
         await ctx.defer(edit_origin=True)
 
-        district = message.embeds[0].title.replace("**", "").replace(" Best Performing ", "|")
-        district = district.replace(" Bases", "").split("|")[1]
-        season_num = int(message.embeds[0].title.split("Season ")[1].split(" ")[0])
+        season_num, district = _parse_season_lb_title(message.embeds[0].title)
         season_doc = await Season.find_one(Season.season_number == season_num)
         if not season_doc:
             await reply_privately(ctx, f"{ERROR_EMOJI} The season is no longer available.")

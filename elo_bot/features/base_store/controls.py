@@ -32,6 +32,7 @@ from elo_bot.integrations.helper_api import (
     HelperTrackingFailure,
 )
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
+from elo_bot.config.ids import LVL2_ROLES
 from elo_bot.core.finals import is_final_match
 from elo_bot.features.matches.messages import MatchMessageState
 from elo_bot.core.match_results import is_match_finished
@@ -44,6 +45,28 @@ from elo_bot.features.matches.timing import hosting_started
 from elo_bot.core.finals import FinalError
 import elo_bot.features.hosting.war.war_start as war_start
 from elo_bot.features.finals.matches import require_ongoing_match
+
+
+def stored_base_control_refusal(
+        match: Match, player: int, author: ipy.Member, owner_id: int | str, *, side_player_may_act: bool,
+) -> str | None:
+    """Why `author` may not start or undo `player`'s stored bases, or None when they may.
+
+    Staff who are not players may always act. The side's own player may act only on the Helper controls
+    (`side_player_may_act`), which `/self store base` also posts; the opponent never may.
+    """
+    author_id = str(author.id)
+    if author_id == str(owner_id):
+        return None
+    if author_id == match.participants[player].user_id:
+        if side_player_may_act:
+            return None
+        return f"{ERROR_EMOJI} You cannot start or undo stored bases as one of the players."
+    if any(author_id == participant.user_id for participant in match.participants[:2]):
+        return f"{ERROR_EMOJI} You can only start or undo your own stored bases."
+    if any(author.has_role(role) for role in LVL2_ROLES):
+        return None
+    return f"{ERROR_EMOJI} You do not have permission to interact with this component!"
 
 
 async def resolve_stored_base_control(

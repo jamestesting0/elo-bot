@@ -97,7 +97,7 @@ class TestFinalCallbacks(FinalScenarioCase):
         ctx.custom_id = f"betamount|{market.id}|9|1|0"
         await self.cog.bet_amount.callback.func(self.cog, ctx, "1000")
         embed = ctx.send.await_args.kwargs["embed"]
-        self.assertEqual(embed.description, f"**[Player 1](<https://discordapp.com/users/1?tab=wishlist>)** · 1,000 {TOKEN_EMOJI}")
+        self.assertEqual(embed.description, f"**[Player 1](<https://discordapp.com/users/1>)** · 1,000 {TOKEN_EMOJI}")
         self.assertEqual([(field.name, field.value) for field in embed.fields],
                          [("**Estimated Profit**", f"0 {TOKEN_EMOJI}")])
         button = ctx.send.await_args.kwargs["components"][0]

@@ -96,7 +96,7 @@ class TestMatchStartPublication(MatchPublicationStateMixin, unittest.IsolatedAsy
         payload = self.bot.http.edit_message.await_args.args[0]
         self.assertEqual(payload["embeds"][0]["title"], "**Match Started**")
         self.assertEqual(payload["embeds"][0]["description"], "")
-        self.assertEqual(payload["embeds"][0]["fields"][1]["value"], "**[Host](<https://discordapp.com/users/999?tab=wishlist>)**")
+        self.assertEqual(payload["embeds"][0]["fields"][1]["value"], "**[Host](<https://discordapp.com/users/999>)**")
         self.assertEqual([component["custom_id"] for row in payload["components"] for component in row["components"]],
                          ["host_clan_select|TOKEN|0", "match_host|TOKEN|0", "match_result_store|TOKEN|0",
                           "war_spectate|TOKEN|0|1000", "match_abort|TOKEN|0"])

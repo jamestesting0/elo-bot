@@ -9,7 +9,7 @@ from elo_bot.extensions.match import MatchCommands
 class TestMatchAutomationConcurrency(unittest.IsolatedAsyncioTestCase):
     async def test_commands_key_single_concurrency_by_channel_and_user(self) -> None:
         for command in (
-                MatchCommands.match_war_autostart,
+                MatchCommands.match_autostart,
                 MatchCommands.match_result_autostore,
         ):
             with self.subTest(command=command.resolved_name):

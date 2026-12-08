@@ -156,6 +156,8 @@ class ResultFinalizationFixture(unittest.IsolatedAsyncioTestCase):
 from copy import deepcopy
 from pymongo.results import DeleteResult, InsertOneResult
 from elo_bot.extensions import data as data_commands
+from elo_bot.extensions import season as season_commands
+from tests._contexts import confirm_prompts
 from elo_bot.config.emojis import SUCCESS_EMOJI
 from elo_bot.features.players.data_boundary import PLAYER_DATA_BOUNDARY
 from elo_bot.features.results.manual import manual_result_key
@@ -183,17 +185,19 @@ class ResetFinalizationStateMixin:
         self.ctx = MagicMock(defer=AsyncMock(), send=AsyncMock(), message=None,
                              guild=self.fixture.state.bot.fetch_guild.return_value)
         self.reset_ctx = MagicMock(defer=AsyncMock(), send=AsyncMock())
+        # Resets ask first; the confirmed prompt shows their outcome.
+        self.reset_used = confirm_prompts(self, data_commands, season_commands)
         self.reset_cog = data_commands.DataCommands(self.fixture.state.bot)
         async def result_sent(message, **_kwargs) -> None:
             if message.startswith(str(SUCCESS_EMOJI)):
                 self.events.append("result:success")
 
-        async def reset_sent(message, **_kwargs) -> None:
-            if message.startswith(str(SUCCESS_EMOJI)):
+        async def reset_sent(*, content: str, **_kwargs) -> None:
+            if content.startswith(str(SUCCESS_EMOJI)):
                 self.events.append("reset:success")
 
         self.ctx.send.side_effect = result_sent
-        self.reset_ctx.send.side_effect = reset_sent
+        self.reset_used.edit_origin.side_effect = reset_sent
         match_collection = Match.get_pymongo_collection()
         original_match_update = match_collection.update_one.side_effect
 
@@ -332,7 +336,7 @@ class ResetFinalizationStateMixin:
                 tasks.start_soon(self.run_reset)
                 while PLAYER_DATA_BOUNDARY.generation == generation:
                     await anyio.lowlevel.checkpoint()
-                self.reset_ctx.send.assert_not_awaited()
+                self.reset_used.edit_origin.assert_not_awaited()
                 self.assertEqual(self.snapshot(), before_reset)
                 self.resume.set()
         after_reset = self.snapshot()
@@ -341,10 +345,10 @@ class ResetFinalizationStateMixin:
         for player in after_reset["players"].values():
             self.assertEqual(player, {"elo": 1000, "matches": [], "wins": 0})
         self.assertTrue(self.ctx.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
-        self.assertTrue(self.reset_ctx.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
+        self.assertTrue(self.reset_used.edit_origin.await_args.kwargs["content"].startswith(str(SUCCESS_EMOJI)))
         self.assertLess(self.events.index("result:success"), self.events.index("reset:delete-match"))
         return {"scenario": scenario, "before_reset": before_reset, "after_reset_success": after_reset,
-                "events": self.events, "reset_response": self.reset_ctx.send.await_args.args[0],
+                "events": self.events, "reset_response": self.reset_used.edit_origin.await_args.kwargs["content"],
                 "result_response": self.ctx.send.await_args.args[0], "reset_waited_for_result": True}
 
 

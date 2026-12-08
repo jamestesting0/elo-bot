@@ -18,13 +18,13 @@
 After you've completed two matches, the bot adds you to the automatic match thread when it finds your next queued match. Use `/self host war` or `/self host live` in the match thread.
 
 **Tokens**
-- Check `/tokens balance` or `/tokens history` for details.
+- Check `/tokens balance` for details.
 - Ranked matches award 200 <:token:1555865080711876660> for a win and 100 <:token:1555865080711876660> for a loss or draw.
 - Buy items with `/tokens shop` and use them with `/tokens inventory`.
 
 **Useful Commands**
-- `/match autoqueue`: queue again after each completed match
-- `/preset district add`: save preferred districts
+- `/player settings`: autoqueue, challenges and Capital Peak
+- `/player districts`: save preferred districts
 - `/leaderboard`: Elo, hitrate, winrate, tokens and other rankings
 - `/player profile`: Elo, rank, tokens and player stats
-- `/help`: all commands
+- `/help`: the commands you can use

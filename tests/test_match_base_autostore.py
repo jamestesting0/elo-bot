@@ -39,6 +39,14 @@ class TestMatchBaseAutostore(unittest.IsolatedAsyncioTestCase):
         self.pair = pair
         return store
 
+    async def test_storing_commands_require_a_level_two_role(self) -> None:
+        # Regression: any thread member who was not a player could reserve stored bases.
+        for command in (self.cog.match_base_store, self.cog.match_base_autostore):
+            for roles, allowed in (((), False), ((PLAYER_ROLE,), False), ((LVL2_ROLES[-1],), True)):
+                with self.subTest(command=command.resolved_name, roles=roles):
+                    self.ctx.author.has_role.side_effect = lambda role_id, roles=roles: role_id in roles
+                    self.assertEqual([await check(self.ctx) for check in command.checks], [allowed])
+
     async def test_level_two_helper_can_autostore_for_either_opponent(self) -> None:
         # Given: either participant has one of the configured level 2 roles.
         for author_index in (0, 1):
@@ -88,7 +96,7 @@ class TestMatchBaseAutostore(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_nonparticipant_can_still_autostore_selected_side(self) -> None:
-        # Given: the invoker is outside the match and has no level 2 role.
+        # Given: the invoker is outside the match (the command's role check admitted them).
         self.ctx.author.id = 333
 
         # When: they select the second participant.

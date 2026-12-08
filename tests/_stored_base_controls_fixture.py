@@ -35,7 +35,8 @@ class StoredBaseControlsStateMixin:
         self.cog = match_module.MatchCommands(self.bot)
         self.cog._base_store_try_reserve_side = AsyncMock(return_value=MagicMock())
         self.ctx = MagicMock(spec=ipy.ComponentContext)
-        self.ctx.author = MagicMock(id=111)
+        # Staff who are not players may use every stored-base control.
+        self.ctx.author = MagicMock(id=333)
         self.ctx.channel = MagicMock(id=123)
         self.ctx.message = MagicMock(spec=ipy.Message)
         self.ctx.message.id = 456

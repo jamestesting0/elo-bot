@@ -16,8 +16,7 @@ from beanie.odm.settings.document import DocumentSettings
 import interactions as ipy
 from pymongo.results import InsertOneResult, UpdateResult
 
-import elo_bot.extensions.preset as presets
-from elo_bot.config.emojis import SUCCESS_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from elo_bot.db import BaseLayout, PendingBaseSubmission
 from tests._patch_sites import patch_sites
 import elo_bot.extensions.base as base_module
@@ -36,8 +35,6 @@ class TestIssue25BaseCreation(unittest.IsolatedAsyncioTestCase):
         Path("temp").mkdir()
         clock = self.enterContext(patch_sites(('elo_bot.extensions.base.submissions.datetime', 'elo_bot.extensions.base.manage.datetime', 'elo_bot.extensions.base.private.datetime')))
         clock.now.return_value = NOW
-        preset_clock = self.enterContext(patch.object(presets, "datetime"))
-        preset_clock.now.return_value = NOW
 
         self.rows = {}
         self.pending_row = {
@@ -53,10 +50,14 @@ class TestIssue25BaseCreation(unittest.IsolatedAsyncioTestCase):
         for field in ("link", "builder_id", "quality"):
             self.enterContext(patch.object(BaseLayout, field, ExpressionField(field), create=True))
 
+        def matches(row, query) -> bool:
+            if "$and" in query:
+                return all(matches(row, part) for part in query["$and"])
+            return all(row.get(key) != value["$ne"] if isinstance(value, dict) else row.get(key) == value
+                       for key, value in query.items())
+
         async def load_base(*_args, **kwargs):
-            query = kwargs["filter"]
-            return next((deepcopy(row) for row in self.rows.values()
-                         if all(row.get(key) == value for key, value in query.items())), None)
+            return next((deepcopy(row) for row in self.rows.values() if matches(row, kwargs["filter"])), None)
 
         async def insert_base(row, **_kwargs):
             row.setdefault("_id", PydanticObjectId())
@@ -116,10 +117,6 @@ class TestIssue25BaseCreation(unittest.IsolatedAsyncioTestCase):
 
         self.enterContext(patch_sites(('elo_bot.extensions.base.submissions.download_base_screenshot', 'elo_bot.extensions.base.manage.download_base_screenshot', 'elo_bot.extensions.base.private.download_base_screenshot'), new=AsyncMock(side_effect=download)))
         self.enterContext(patch_sites(('elo_bot.extensions.base.submissions.capture_base_screenshot', 'elo_bot.extensions.base.manage.capture_base_screenshot', 'elo_bot.extensions.base.private.capture_base_screenshot'), new=AsyncMock(side_effect=AssertionError("Unexpected capture"))))
-        self.enterContext(patch.object(presets, "download_base_screenshot", new=AsyncMock(side_effect=download)))
-        self.enterContext(patch.object(
-            presets, "capture_base_screenshot", new=AsyncMock(side_effect=AssertionError("Unexpected capture")),
-        ))
         self.screenshot = SimpleNamespace(url="https://cdn.example/submitted.webp")
 
     def assert_created_base(self, quality: str, builder_id: str | None, *, receipt: bool = True) -> None:
@@ -169,19 +166,41 @@ class TestIssue25BaseCreation(unittest.IsolatedAsyncioTestCase):
 
         self.assert_created_base("Private", "789")
 
-    async def test_preset_add_persists_fifteen_day_expiration(self) -> None:
-        player = SimpleNamespace(elo=1000, base_presets={}, save_changes=AsyncMock())
-        player_model = MagicMock(user_id="user_id", find_one=AsyncMock(return_value=player))
+    async def test_private_add_refuses_another_players_private_base(self) -> None:
+        # Regression: knowing another player's private base link let you take it over.
+        other = {"_id": PydanticObjectId(), "link": BASE_LINK, "quality": "Private", "builder_id": "111",
+                 "district": "Barbarian Camp", "image_url": "https://cdn.example/old.webp",
+                 "expiration_date": 100, "records": []}
+        self.rows[other["_id"]] = deepcopy(other)
+        player = MagicMock(user_id="user_id", find_one=AsyncMock(return_value=SimpleNamespace(elo=1000)))
         query = MagicMock(count=AsyncMock(return_value=0))
-        cog = presets.PresetCommands(self.bot)
         with (
-            patch.object(presets, "Player", player_model),
+            patch_sites(('elo_bot.extensions.base.private.Player', 'elo_bot.features.bases.layouts.private.Player'), player),
             patch.object(BaseLayout, "find", return_value=query),
         ):
-            await cog.preset_base_add.callback.func(
-                cog, self.ctx, base_link=BASE_LINK, base_ss=self.screenshot,
+            await self.cog.base_private_add.callback.func(
+                self.cog, self.ctx, base_link=BASE_LINK, base_ss=self.screenshot,
             )
 
-        player.save_changes.assert_awaited_once()
-        self.assertEqual(player.base_presets["Barbarian Camp"].id, next(iter(self.rows)))
+        self.ctx.send.assert_awaited_once_with(f"{ERROR_EMOJI} This base belongs to another player.", ephemeral=True)
+        self.assertEqual(self.rows, {other["_id"]: other})
+        self.bot.owner.send.assert_not_awaited()
+        self.collection.update_one.assert_not_called()
+
+    async def test_preset_add_persists_fifteen_day_expiration(self) -> None:
+        player = SimpleNamespace(elo=1000, base_presets={}, set=AsyncMock())
+        player_model = MagicMock(user_id="user_id", find_one=AsyncMock(return_value=player))
+        query = MagicMock(count=AsyncMock(return_value=0))
+        cog = self.cog
+        with (
+            patch("elo_bot.extensions.base.private.Player", player_model),
+            patch.object(BaseLayout, "find", return_value=query),
+        ):
+            await cog.base_private_add.callback.func(
+                cog, self.ctx, base_link=BASE_LINK, base_ss=self.screenshot, preset=True,
+            )
+
+        (fields,), _ = player.set.await_args
+        self.assertEqual(list(fields), ["base_presets.Barbarian Camp"])
+        self.assertEqual(fields["base_presets.Barbarian Camp"].id, next(iter(self.rows)))
         self.assert_created_base("Private", "789")

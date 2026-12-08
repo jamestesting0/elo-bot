@@ -75,8 +75,8 @@ def _builder_choice_label(bot: ipy.Client, guild: ipy.Guild | None, builder_id: 
 
 def _parse_base_lb_title(title: str):
     """extract district and optional quality from embed title."""
-    cleaned = title.replace("**", "")  # "Best Performing X Bases" or "Best Performing X Bases (Quality)"
-    cleaned = cleaned.replace("Best Performing ", "")
+    # "Best X Bases (Quality)"; messages posted before the title was shortened say "Best Performing".
+    cleaned = title.replace("**", "").removeprefix("Best ").removeprefix("Performing ")
 
     quality = None
     if cleaned.endswith(")"):

@@ -12,6 +12,8 @@ from elo_bot.db import Helper, Match, Participant, Player
 from tests._result_retry_store import read_field, write_field
 from pymongo.results import DeleteResult
 from elo_bot.extensions import data as data_commands
+from elo_bot.extensions import season as season_commands
+from tests._contexts import confirm_prompts
 from elo_bot.config.emojis import SUCCESS_EMOJI
 from elo_bot.db import RecordedMatch
 from tests._result_retry_store import matches
@@ -171,6 +173,8 @@ class AutowinResetStateMixin:
             self.enterContext(patch.object(Player, field, ExpressionField(field), create=True))
         self.ctx = self.fixture.context()
         self.reset_ctx = MagicMock(defer=AsyncMock(), send=AsyncMock())
+        # Resets ask first; the confirmed prompt shows their outcome.
+        self.reset_used = confirm_prompts(self, data_commands, season_commands)
         self.reset_cog = data_commands.DataCommands(self.fixture.bot)
         self.events: list[str] = []
 
@@ -178,12 +182,12 @@ class AutowinResetStateMixin:
             if message.startswith(str(SUCCESS_EMOJI)):
                 self.events.append("autowin:success")
 
-        async def reset_sent(message, **_kwargs) -> None:
-            if message.startswith(str(SUCCESS_EMOJI)):
+        async def reset_sent(*, content: str, **_kwargs) -> None:
+            if content.startswith(str(SUCCESS_EMOJI)):
                 self.events.append("reset:success")
 
         self.ctx.send.side_effect = autowin_sent
-        self.reset_ctx.send.side_effect = reset_sent
+        self.reset_used.edit_origin.side_effect = reset_sent
 
         async def list_matches() -> list[Match]:
             return [Match.model_validate(deepcopy(row)) for row in self.fixture.rows[Match]]

@@ -4,10 +4,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
 
-from elo_bot.config.emojis import ERROR_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 
 import elo_bot.extensions.auditlog as auditlog_module
 from elo_bot.extensions.auditlog import AuditlogCommands, _load_auditlog_page
+from tests._contexts import answer_prompt
 
 
 def audit_entry(index: int) -> SimpleNamespace:
@@ -171,7 +172,7 @@ class TestAuditlogCommands(unittest.IsolatedAsyncioTestCase):
 
         ctx.edit.assert_awaited_once()
         self.assertIs(ctx.edit.await_args.args[0], ctx.message)
-        self.assertIn("[Member 14](<https://discordapp.com/users/14?tab=wishlist>)", ctx.edit.await_args.kwargs["embed"].description)
+        self.assertIn("[Member 14](<https://discordapp.com/users/14>)", ctx.edit.await_args.kwargs["embed"].description)
         action_row = ctx.edit.await_args.kwargs["components"][0]
         self.assertEqual(action_row.components[1].label, "3/3")
         self.assertTrue(action_row.components[2].disabled)
@@ -222,22 +223,17 @@ class TestAuditlogCommands(unittest.IsolatedAsyncioTestCase):
         query.limit.assert_called_once_with(7)
         self.assertEqual(right_ctx.edit_origin.await_args.kwargs["components"][0].components[1].label, "2/3")
 
-    async def test_clear_deletes_all_audit_documents(self) -> None:
+    async def test_clear_deletes_all_audit_documents_once_confirmed(self) -> None:
         cog = AuditlogCommands(MagicMock())
         ctx = MagicMock(spec=ipy.SlashContext)
-        ctx.send = AsyncMock()
+        click = answer_prompt(ctx, "confirm")
 
-        async def check_acknowledged():
-            ctx.defer.assert_awaited_once_with(ephemeral=True)
-            ctx.send.assert_not_awaited()
-
-        with patch("elo_bot.extensions.auditlog.AuditLogEntry.delete_all",
-                   new=AsyncMock(side_effect=check_acknowledged)) as delete_all:
+        with patch("elo_bot.extensions.auditlog.AuditLogEntry.delete_all", new=AsyncMock()) as delete_all:
             await cog.auditlog_clear.callback.func(cog, ctx)
 
         delete_all.assert_awaited_once_with()
-        ctx.send.assert_awaited_once()
-        self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
+        self.assertEqual(click.edit_origin.await_args.kwargs,
+                         {"content": f"{SUCCESS_EMOJI} The auditlog is now cleared.", "components": []})
 
 
 if __name__ == "__main__":

@@ -126,7 +126,7 @@ class Roster:
         edition = await self._ongoing_edition(ctx, final_id, access="manager")
         invitation = await withdraw_invitation(edition, ctx.values[0])
         await retire_outdated_invitations(self.bot)
-        names = await member_names(await member_guild(ctx), [invitation.user_id])
+        names = await member_names(await member_guild(ctx), [invitation.user_id], include_wishlist_tab=True)
         await self._show_dashboard(ctx, edition, edit=True,
                                    outcome=f"{SUCCESS_EMOJI} Withdrew the invitation for {names[invitation.user_id]}.")
 
@@ -198,7 +198,9 @@ class Roster:
             raise FinalError("The replacement is not in the server.")
         if members[joining].has_role(ELO_BLACKLIST_ROLE):
             raise FinalError("The replacement is banned from Elo.")
-        names = {user: final_player_link(edition, user, member) for user, member in members.items()}
+        # Every use of these names is message content, where the link opens the profile's wishlist tab.
+        names = {user: final_player_link(edition, user, member, include_wishlist_tab=True)
+                 for user, member in members.items()}
         replaced = await replace_entrant(edition, leaving, joining, members[joining].display_name)
         summary = f"🔁 {names[joining]} replaced {names[leaving]} in {replaced.node_id}"
         lines = [f"{SUCCESS_EMOJI} {names[joining]} replaced {names[leaving]} in {replaced.node_id}."]

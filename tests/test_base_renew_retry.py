@@ -48,4 +48,7 @@ class TestBaseRenewRetry(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(base.expiration_date, 100.0)
                 base.save_changes.assert_not_awaited()
                 runtime.send_base_renewal_log.assert_not_awaited()
+                # The failure is logged separately, after the caller reported it.
+                runtime.send_base_renewal_failure_log.assert_not_awaited()
+                await helper_preserve.log_renewal_outcome(runtime, base, result)
                 runtime.send_base_renewal_failure_log.assert_awaited_once()

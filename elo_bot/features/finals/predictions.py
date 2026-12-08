@@ -51,7 +51,7 @@ async def change_prediction_state(final: EloFinal, open_predictions: bool) -> El
         collection = EloFinal.get_pymongo_collection()
         current = await ongoing_final(final.id, session=session)
         if not current.active or not current.nodes or current.state in {"CANCELLING", "CANCELLED"}:
-            raise FinalError("Create and confirm the bracket with `/final bracket create` first.")
+            raise FinalError("Create and confirm the bracket from `/final dashboard` first.")
         if open_predictions:
             if current.prediction_state == "CLOSED" or current.first_actual_started_at or any(
                 not node.bye and node.result_id for node in current.nodes.values()

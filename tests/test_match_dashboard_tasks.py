@@ -36,7 +36,7 @@ class TestMatchCommands(MatchCommandsCase):
         timestamp = ipy.Timestamp.fromtimestamp(3000).format(ipy.TimestampStyles.RelativeTime)
         message.edit.assert_awaited_once()
         self.assertEqual(message.edit.await_args.kwargs["embed"]["description"],
-                         f"<#987> **[Player](<https://discordapp.com/users/111?tab=wishlist>)** {timestamp}\n")
+                         f"<#987> **[Player](<https://discordapp.com/users/111>)** {timestamp}\n")
 
     async def test_busy_queue_shows_complete_highest_priority_rows_and_discloses_overflow(self):
         message = MagicMock(embeds=[ipy.Embed(title="Hosting Queue")], edit=AsyncMock())
@@ -68,7 +68,7 @@ class TestMatchCommands(MatchCommandsCase):
         self.assertEqual(notice, f"*{len(tasks) - len(displayed)} more entries not shown.*")
         for line, task in zip(displayed, reversed(tasks)):
             self.assertTrue(line.startswith(f"<#{task.thread}>"))
-            self.assertIn(f"/users/{task.player_id}?tab=wishlist>)**", line)
+            self.assertIn(f"/users/{task.player_id}>)**", line)
             self.assertTrue(line.endswith(f"<t:{task.timestamp}:R>"))
 
     async def test_final_war_queue_keeps_confirmed_time_after_staff_ping(self):
@@ -116,8 +116,8 @@ class TestMatchCommands(MatchCommandsCase):
         self.assertEqual(match.scheduled_times, [4000, None])
         self.assertEqual(
             message.edit.await_args.kwargs["embed"]["description"],
-            "<#987> **[Player 111](<https://discordapp.com/users/111?tab=wishlist>)** <t:4000:R>\n"
-            "<#987> **[Player 222](<https://discordapp.com/users/222?tab=wishlist>)** <t:3500:R>\n",
+            "<#987> **[Player 111](<https://discordapp.com/users/111>)** <t:4000:R>\n"
+            "<#987> **[Player 222](<https://discordapp.com/users/222>)** <t:3500:R>\n",
         )
 
     @patch_sites(('elo_bot.extensions.match.dashboards.HelperTask', 'elo_bot.features.matches.resources.HelperTask'))

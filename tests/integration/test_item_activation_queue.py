@@ -1,6 +1,9 @@
 import asyncio
 from datetime import UTC, datetime
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import interactions as ipy
 
 from beanie import PydanticObjectId
 from pymongo import IndexModel
@@ -19,6 +22,8 @@ from elo_bot.features.tokens.item_view import active_item_panel
 from elo_bot.features.tokens.items import activate, activate_many, finish_use, release_expired_codes
 from elo_bot.features.tokens.queue_items import finish_district_items, insert_queued_match, release_queue_items, reserve_queue_items
 from elo_bot.features.tokens.ranked import protect_result
+import elo_bot.extensions.tokens as tokens_module
+from elo_bot.extensions.tokens import TokenCommands
 from tests.integration._final_fixture import FinalScenarioCase
 
 
@@ -193,6 +198,46 @@ class TestItemActivationQueue(FinalScenarioCase):
         self.assertIsNone(await owned_challenge_code("1", second.target))
         self.assertEqual((await owned_challenge_code("1", third.target)).id, third.id)
         self.assertEqual((await TokenWallet.get("1")).inventory[TokenItem.CHALLENGE], 1)
+
+    async def test_challenge_codes_stay_readable_when_their_private_receipt_cannot_be_sent(self):
+        wallet = await self.give(TokenItem.CHALLENGE, 3)
+        ctx = MagicMock(spec=ipy.ModalContext, id=4242)
+        lost = AsyncMock(side_effect=ipy.errors.HTTPException(SimpleNamespace(status=500, reason="failed")))
+        with patch.object(tokens_module, "reply_privately", new=lost):
+            status = await TokenCommands._use_items(MagicMock(), ctx, wallet, TokenItem.CHALLENGE, 3, None)
+
+        lost.assert_awaited_once()
+        self.assertIn("Activated `3`", status)
+        self.assertIn("Your codes could not be sent. Open **Active Items** in a hidden `/tokens inventory` to see them.",
+                      status)
+        codes = {use.target for use in await TokenItemUse.find({"item": TokenItem.CHALLENGE, "state": "armed"}).to_list()}
+        self.assertEqual(len(codes), 3)
+        embed, _ = await active_item_panel(await TokenWallet.get("1"), hidden=True)
+        shown = "\n".join(field.value for field in embed.fields)
+        self.assertEqual({code for code in codes if f"`{code}`" in shown}, codes)
+        public, _ = await active_item_panel(await TokenWallet.get("1"))
+        self.assertFalse(any(code in field.value for field in public.fields for code in codes))
+
+    async def test_any_number_of_live_codes_pages_within_embed_limits(self):
+        wallet = await self.give(TokenItem.CHALLENGE, 400)
+        for batch in range(4):
+            await activate_many(await TokenWallet.get("1"), TokenItem.CHALLENGE, f"codes:{batch}", amount=100)
+        codes = {use.target for use in await TokenItemUse.find({"item": TokenItem.CHALLENGE, "state": "armed"}).to_list()}
+        self.assertEqual(len(codes), 400)
+
+        seen, page, pages = [], 0, None
+        while pages is None or page < pages:
+            embed, rows = await active_item_panel(wallet, hidden=True, page=page)
+            # Discord's limits: 25 fields, 1,024 characters a field, 6,000 in the embed.
+            self.assertLessEqual(len(embed.fields), 25)
+            self.assertTrue(all(len(field.value) <= 1024 for field in embed.fields))
+            self.assertLessEqual(len(embed.title) + len(embed.description or "") + len(embed.footer.text)
+                                 + sum(len(field.name) + len(field.value) for field in embed.fields), 6000)
+            seen += [line.strip("`") for field in embed.fields for line in field.value.splitlines()]
+            pager = [button for button in rows[-1].components if "/" in (button.label or "")]
+            pages = int(pager[0].label.split("/")[1]) if pager else 1
+            page += 1
+        self.assertEqual(sorted(seen), sorted(codes))
 
     async def test_legacy_queued_challenge_codes_receive_a_fresh_lifetime_when_their_turn_starts(self):
         wallet = await self.give(TokenItem.CHALLENGE, 3)

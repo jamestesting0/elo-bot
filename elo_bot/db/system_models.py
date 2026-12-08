@@ -63,6 +63,18 @@ class ServerState(Document):
             raise RuntimeError("Migrated server state is missing")  # noqa: GENERIC_ERR_OK
 
     @classmethod
+    async def set_queue_disabled(cls, disabled: bool) -> bool:
+        """Turn match-making off or on from the opposite state only; False when it already was.
+
+        A state that was never stored counts as enabled, as the field's default does.
+        """
+        result = await cls.get_pymongo_collection().update_one(
+            {"_id": SERVER_STATE_ID, "queue_disabled": {"$ne": True} if disabled else True},
+            {"$set": {"queue_disabled": disabled}},
+        )
+        return result.matched_count == 1
+
+    @classmethod
     async def advance_tip_index(cls, tip_count: int) -> int:
         if tip_count <= 0:
             raise ValueError("tip_count must be positive")  # noqa: GENERIC_ERR_OK

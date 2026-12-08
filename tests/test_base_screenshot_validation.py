@@ -12,7 +12,6 @@ from PIL import Image
 
 from elo_bot.features.bases import screenshots
 from elo_bot.integrations.helper_api import HelperJob, HelperJobCreated
-import elo_bot.extensions.preset as presets
 from elo_bot.features.bases.fingerprints import images
 import elo_bot.extensions.base as base_module
 from tests._patch_sites import patch_sites
@@ -127,26 +126,21 @@ class TestBaseScreenshotValidation(unittest.IsolatedAsyncioTestCase):
             attachments=[SimpleNamespace(id=300, url="https://cdn.example/stored.webp")],
         ))
         self.cog = base_module.BaseCommands(self.bot)
-        self.preset = presets.PresetCommands(self.bot)
         self.ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
         self.ctx.author = SimpleNamespace(id=123, display_name="Builder")
         self.screenshot = SimpleNamespace(url="https://cdn.example/renamed.webp")
         self.base = MagicMock(image_revision=0, district="Barbarian Camp")
         self.base.get_pymongo_collection.return_value.update_one = AsyncMock(
             return_value=SimpleNamespace(matched_count=1))
-        self.player = SimpleNamespace(elo=1000, base_presets={}, save_changes=AsyncMock())
+        self.player = SimpleNamespace(elo=1000, base_presets={}, set=AsyncMock())
         self.bases = MagicMock(find_one=AsyncMock(return_value=None))
         self.bases.return_value.insert = AsyncMock()
         self.bases.find.return_value.count = AsyncMock(return_value=0)
         self.pending = MagicMock()
         self.pending.return_value.insert = AsyncMock()
         self.enterContext(patch_family(BASE_MODULE_FAMILY, "BaseLayout", self.bases))
-        self.enterContext(patch.object(presets, "BaseLayout", self.bases))
         self.enterContext(patch_sites(('elo_bot.extensions.base.search.PendingBaseSubmission', 'elo_bot.extensions.base.submissions.PendingBaseSubmission'), self.pending))
         self.enterContext(patch_family(BASE_MODULE_FAMILY, "Player", SimpleNamespace(
-            user_id="user_id", find_one=AsyncMock(return_value=self.player),
-        )))
-        self.enterContext(patch.object(presets, "Player", SimpleNamespace(
             user_id="user_id", find_one=AsyncMock(return_value=self.player),
         )))
         self.session = MagicMock()
@@ -169,12 +163,12 @@ class TestBaseScreenshotValidation(unittest.IsolatedAsyncioTestCase):
         elif action == "private":
             await self.cog.base_private_add.callback.func(self.cog, self.ctx, BASE_LINK, self.screenshot)
         elif action == "preset":
-            await self.preset.preset_base_add.callback.func(self.preset, self.ctx, BASE_LINK, self.screenshot)
+            await self.cog.base_private_add.callback.func(self.cog, self.ctx, BASE_LINK, self.screenshot, preset=True)
         elif action == "submit":
             await self.cog.base_submit.callback.func(self.cog, self.ctx, BASE_LINK, self.screenshot, "Good")
         elif action == "replace":
             self.bases.find_one.return_value = self.base
-            await self.cog.base_set_image.callback.func(self.cog, self.ctx, BASE_LINK, self.screenshot.url)
+            await self.cog.base_edit.callback.func(self.cog, self.ctx, BASE_LINK, image_link=self.screenshot.url)
 
     async def test_renamed_animated_gif_is_rejected_before_upload_or_persistence(self):
         buffer = io.BytesIO()
@@ -189,13 +183,13 @@ class TestBaseScreenshotValidation(unittest.IsolatedAsyncioTestCase):
                 self.bases.return_value.insert.reset_mock()
                 self.base.get_pymongo_collection.return_value.update_one.reset_mock()
                 self.pending.return_value.insert.reset_mock()
-                self.player.save_changes.reset_mock()
+                self.player.set.reset_mock()
                 await self.invoke(action)
                 self.bot.owner.send.assert_not_awaited()
                 self.bases.return_value.insert.assert_not_awaited()
                 self.base.get_pymongo_collection.return_value.update_one.assert_not_awaited()
                 self.pending.return_value.insert.assert_not_awaited()
-                self.player.save_changes.assert_not_awaited()
+                self.player.set.assert_not_awaited()
                 self.assertTrue(self.ctx.send.await_args.kwargs["ephemeral"])
                 self.assertIn("static PNG, JPEG or WebP", self.ctx.send.await_args.args[0])
                 self.assertNotIn("successfully", self.ctx.send.await_args.args[0])
@@ -203,7 +197,7 @@ class TestBaseScreenshotValidation(unittest.IsolatedAsyncioTestCase):
 
     async def test_failed_private_replacement_preserves_previous_screenshot_and_request(self):
         self.serve(b"not an image")
-        self.bases.find_one.side_effect = [None, self.base]
+        self.bases.find_one.side_effect = [None, None, self.base]
         await self.invoke("private")
         self.bot.owner.send.assert_not_awaited()
         self.base.get_pymongo_collection.return_value.update_one.assert_not_awaited()
@@ -239,7 +233,7 @@ class TestBaseScreenshotValidation(unittest.IsolatedAsyncioTestCase):
                     await self.invoke(action)
                 self.bases.return_value.insert.assert_not_awaited()
                 self.pending.return_value.insert.assert_not_awaited()
-                self.player.save_changes.assert_not_awaited()
+                self.player.set.assert_not_awaited()
                 self.ctx.send.assert_not_awaited()
                 self.assertEqual(list(self.directory.iterdir()), [])
 

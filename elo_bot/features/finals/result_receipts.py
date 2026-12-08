@@ -12,7 +12,7 @@ def result_receipt(final: EloFinal, result: FinalMatchResult, names: dict[str, s
         return f"{SUCCESS_EMOJI} Result saved. {IMPORTANT_EMOJI} Bracket and payout updates are pending and retry automatically."
     forfeit = result.snapshot.outcome == "Forfeit"
     content = f"{SUCCESS_EMOJI} {'Forfeit' if forfeit else 'Result'} saved. "
-    name = names.get(winner, mention_user(None, winner))
+    name = names.get(winner, mention_user(None, winner, include_wishlist_tab=True))
     target = next((node.id for node in final.nodes.values() if result.node_id in node.feeders), None)
     content += f"{name} advances to {target}." if target else f"Champion: {name}."
     if forfeit:

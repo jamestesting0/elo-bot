@@ -36,22 +36,6 @@ class Predictions:
     final = final
     predictions_group = predictions_group
 
-    @predictions_group.subcommand(sub_cmd_name="open", sub_cmd_description="Open bracket predictions before play")
-    @ipy.check(ipy.has_any_role(*LVL1_ROLES))
-    async def final_predictions_open(self, ctx: SlashContext):
-        await self._prediction_state(ctx, True)
-
-    @predictions_group.subcommand(sub_cmd_name="close", sub_cmd_description="Manually close prediction submissions")
-    @ipy.check(ipy.has_any_role(*LVL1_ROLES))
-    async def final_predictions_close(self, ctx: SlashContext):
-        await self._prediction_state(ctx, False)
-
-    @final_action
-    async def _prediction_state(self, ctx, open_predictions):
-        await ctx.defer(ephemeral=True)
-        edition = await self._ongoing_edition(ctx, access="manager")
-        await ctx.send(await self._set_predictions(edition, open_predictions), ephemeral=True)
-
     async def _set_predictions(self, edition, open_predictions):
         edition = await change_prediction_state(edition, open_predictions)
         content = f"{SUCCESS_EMOJI} Predictions {'opened' if open_predictions else 'closed'}."

@@ -15,11 +15,11 @@ from elo_bot.features.bases.fingerprints.types import ExtractionResult
 from elo_bot.db.fingerprint_types import ExtractionState, utcnow
 from elo_bot.features.bases.fingerprints.types import FingerprintError
 from elo_bot.db import BaseExtractionRun, BaseFingerprintTask, BaseLayout
+from elo_bot.config.emojis import SUCCESS_EMOJI
 from tests._base_fingerprint_fixture import fingerprint
 from tests._relative_geometry_fixture import layout
 from elo_bot.db.fingerprint_types import PIPELINE_ID
 from tests._patch_sites import BASE_MODULE_FAMILY, patch_family
-import elo_bot.extensions.preset as preset_commands
 from unittest.mock import MagicMock
 
 
@@ -148,40 +148,68 @@ class TestFingerprintPersistence(FingerprintPersistenceStateMixin, unittest.Isol
             attachments=[SimpleNamespace(id=103, url="https://cdn.example/upload.png")],
         ))
         cog = base_module.BaseCommands(bot)
-        preset = preset_commands.PresetCommands(bot)
-        player = SimpleNamespace(elo=1000, base_presets={}, save_changes=AsyncMock())
+        player = SimpleNamespace(elo=1000, base_presets={})
+
+        async def set_preset(fields):
+            player.base_presets.update({path.removeprefix("base_presets."): base for path, base in fields.items()})
+
+        player.set = AsyncMock(side_effect=set_preset)
         ctx = SimpleNamespace(defer=AsyncMock(), send=AsyncMock(),
                               author=SimpleNamespace(id=123), guild=SimpleNamespace(id=456))
         self.enterContext(patch_family(BASE_MODULE_FAMILY, "download_base_screenshot", new=AsyncMock(return_value=True)))
         self.enterContext(patch_family(BASE_MODULE_FAMILY, "delete_file", new=AsyncMock()))
         self.enterContext(patch_family(BASE_MODULE_FAMILY, "Player", SimpleNamespace(
             user_id="user_id", find_one=AsyncMock(return_value=player))))
-        self.enterContext(patch.object(preset_commands, "download_base_screenshot", new=AsyncMock(return_value=True)))
-        self.enterContext(patch.object(preset_commands, "delete_file", new=AsyncMock()))
-        self.enterContext(patch.object(preset_commands, "Player", SimpleNamespace(
-            user_id="user_id", find_one=AsyncMock(return_value=player))))
         attachment = SimpleNamespace(url="https://cdn.example/input.png")
         for name, command in (("staff", cog.base_add), ("private", cog.base_private_add),
-                              ("preset", preset.preset_base_add)):
+                              ("preset", cog.base_private_add)):
             link = f"https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3A{name}"
             ctx.send.reset_mock()
-            args = (link, attachment, "Good") if name == "staff" else (link, attachment)
-            owner = preset if name == "preset" else cog
-            await command.callback.func(owner, ctx, *args)
+            args = {"staff": (link, attachment, "Good"), "private": (link, attachment),
+                    "preset": (link, attachment, True)}[name]
+            await command.callback.func(cog, ctx, *args)
             saved = await BaseLayout.find_one({"link": link})
             self.assertEqual(saved.fingerprint_extraction.status, "pending")
             self.assertEqual(saved.image_attachment.message_id, "101")
             self.assertIn("pending", ctx.send.await_args.args[0])
             first_request = saved.fingerprint_extraction.request_id
-            await command.callback.func(owner, ctx, *args)
+            await command.callback.func(cog, ctx, *args)
             changed = await BaseLayout.find_one({"link": link})
             self.assertEqual(changed.image_revision, 1)
             self.assertNotEqual(changed.fingerprint_extraction.request_id, first_request)
             if name == "preset":
                 self.assertEqual(player.base_presets["Barbarian Camp"].id, saved.id)
-            await cog.base_set_image.callback.func(cog, ctx, link, "https://cdn.example/replaced.png")
-            self.assertEqual((await BaseLayout.get(saved.id)).image_revision, 2)
-            self.assertIn("Screenshot saved", ctx.send.await_args.args[0])
+            await cog.base_edit.callback.func(cog, ctx, link, quality="Great",
+                                              image_link="https://cdn.example/replaced.png")
+            edited = await BaseLayout.get(saved.id)
+            self.assertEqual((edited.image_revision, edited.quality), (2, "Great"))
+            self.assertIn("Fingerprint extraction pending", ctx.send.await_args.args[0])
+
+    async def test_autocompleted_edit_keeps_its_base_when_a_lower_id_base_is_deleted(self):
+        bases = [BaseLayout(id=ObjectId(), district=district, link=district, image_url="https://cdn.example/b.png",
+                            quality="Good", expiration_date=1, fingerprint_extraction=ExtractionState(source_revision=0))
+                 for district in ("Wizard Valley", "Goblin Mines")]
+        for base in bases:
+            await base.insert()
+        target, other = bases
+        bot = MagicMock(builder_names={})
+        bot.owner.id = 123
+        cog = base_module.BaseCommands(bot)
+        suggest = MagicMock(spec=ipy.AutocompleteContext, input_text="", send=AsyncMock())
+        suggest.author.id = 123
+        await cog.base_autocomplete(suggest)
+        [choice] = [choice for choice in suggest.send.await_args.args[0] if choice["name"].startswith("Wizard Valley")]
+
+        # A base suggested before it is deleted shifts every later base's position.
+        await self.base.delete()
+        ctx = SimpleNamespace(defer=AsyncMock(), send=AsyncMock(), author=SimpleNamespace(id=123))
+        # Discord sends the chosen value back as the option's string.
+        await cog.base_edit.callback.func(cog, ctx, str(choice["value"]), quality="Great")
+
+        self.assertEqual((await BaseLayout.get(target.id)).quality, "Great")
+        self.assertEqual((await BaseLayout.get(other.id)).quality, "Good")
+        self.assertEqual(ctx.send.await_args.args[0],
+                         f"{SUCCESS_EMOJI} The `Wizard Valley` base was updated.\n**Quality:** Good → Great")
 
     async def test_database_failure_before_commit_never_marks_success(self):
         task = await self.claim()

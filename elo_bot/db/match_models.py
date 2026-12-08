@@ -12,6 +12,10 @@ from .final_models import FinalResultOperation
 from elo_bot.core.finals import FINAL_DISTRICTS, MatchFormat
 
 
+# What a side owes once Store Result completes its scores, in order; `clan` and `helper` carry the identity they act on.
+RESULT_COMPLETION_STEPS: tuple[str, ...] = ("notice", "side_message", "clan", "helper", "autoqueue")
+UNBOUND_COMPLETION_STEPS: tuple[str, ...] = ("notice", "side_message", "autoqueue")
+
 class BaseLink(BaseModel):
     link: str
     image: str
@@ -143,6 +147,13 @@ class Match(Document):
     submitters: conlist(Optional[str], min_length=2, max_length=2) = Field(
         default_factory=lambda: [None, None]
     )
+    # Per side ("0", "1"), the completion steps Store Result still owes after completing the side's scores
+    # (RESULT_COMPLETION_STEPS), set with the completing score write; each key is removed once its step ran. A step
+    # that must not repeat is True while owed and a "claimed <id>" string while a run holds it (False in rows from an
+    # earlier build). `clan` holds the {"tag", "availability"} the side occupied and `helper` the Helper task id it
+    # owned, so a retry only touches those. Dicts, so the dotted paths are valid on rows stored before the field
+    # existed.
+    result_completion_pending: dict[str, dict[str, JsonValue]] = Field(default_factory=dict)
     hosts: conlist(Optional[str], min_length=2, max_length=2) = Field(
         default_factory=lambda: [None, None]
     )
@@ -178,6 +189,16 @@ class Match(Document):
         ):
             raise ValueError("A Final match needs its exact seven ordered districts and tournament identity.")
         return self
+
+    @field_validator("result_completion_pending", mode="before")
+    @classmethod
+    def normalize_result_completion_pending(cls, value: JsonValue) -> JsonValue:
+        """An earlier build stored one boolean per side. True owes every step that needs no recorded identity; the
+        clan and Helper task it would have released are unknown, so they are left alone."""
+        if not isinstance(value, dict):
+            return value
+        return {side: dict.fromkeys(UNBOUND_COMPLETION_STEPS, True) if steps is True else {} if steps in (False, None)
+                else steps for side, steps in value.items()}
 
     @field_validator("message_publications", mode="before")
     @classmethod
@@ -272,6 +293,14 @@ class Match(Document):
         )
         self.persistent_host_clans = list(persistent_host_clans)
         self.model_fields_set.add("persistent_host_clans")
+
+    async def ensure_submitters(self) -> None:
+        """Initialize legacy rows before a dotted write so MongoDB retains the two-slot array."""
+        if "submitters" not in self.model_fields_set:
+            await self.get_pymongo_collection().update_one(
+                {"_id": self.id, "submitters": {"$exists": False}},
+                {"$set": {"submitters": [None, None]}},
+            )
 
     async def ensure_final_hosting_times(self) -> None:
         """Atomically retain ambiguous legacy hosting evidence without creating a start commitment."""

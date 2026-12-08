@@ -33,4 +33,4 @@ class BaseExtractStateMixin:
                                defer=AsyncMock(), send=AsyncMock())
 
     async def invoke(self, ctx, selection=None):
-        await self.cog.base_extract.callback.func(self.cog, ctx, selection or str(self.base.id))
+        await self.cog.base_fingerprint_extract.callback.func(self.cog, ctx, selection or str(self.base.id))

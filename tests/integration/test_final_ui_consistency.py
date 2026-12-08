@@ -179,9 +179,9 @@ class TestFinalUIConsistency(FinalScenarioCase):
         self.assertEqual(embed.description.splitlines()[0], "[#P1](https://link.clashofclans.com/en?action=OpenPlayerProfile&tag=%23P1)")
         row = FinalBoardRow("9", 2, 1, "Season 7 Final", eligible=3)
         self.assertEqual(final_board_text([row], "Predictions"),
-                         "🥇 **[❌Invalid Player](<https://discordapp.com/users/9?tab=wishlist>)** `2/3` → `66.67%`")
+                         "🥇 **[❌Invalid Player](<https://discordapp.com/users/9>)** `2/3` → `66.67%`")
         self.assertEqual(final_board_text([FinalBoardRow("9", 5000, 1, "Lifetime")], "Tokens"),
-                         f"🥇 **[❌Invalid Player](<https://discordapp.com/users/9?tab=wishlist>)** `5,000` {TOKEN_EMOJI}")
+                         f"🥇 **[❌Invalid Player](<https://discordapp.com/users/9>)** `5,000` {TOKEN_EMOJI}")
         self.final.manual_draft = automatic_pairs(self.final)
         pairing, rows = editor_view(self.final, {})
         self.assertEqual(pairing.title, "**Bracket**")
@@ -280,7 +280,8 @@ class TestFinalUIConsistency(FinalScenarioCase):
         await cog.token_page.callback.func(cog, self.ctx)
         tokens = self.ctx.edit_origin.await_args.kwargs
         self.assertEqual(tokens["embed"].description, "No token activity.")
-        self.assertTrue(all(button.disabled for button in tokens["components"]))
+        self.assertTrue(all(button.disabled for button in tokens["components"][:3]))
+        self.assertEqual((tokens["components"][3].label, tokens["components"][3].disabled), ("Back", False))
 
     async def test_token_history_uses_standard_arrows_and_jump_without_wallet_changes(self):
         market = await open_market(self.final, "QF1")
@@ -290,22 +291,23 @@ class TestFinalUIConsistency(FinalScenarioCase):
         before = (await TokenWallet.get("9")).model_dump()
         ledger = [row.model_dump() for row in await TokenLedgerEntry.find_all().to_list()]
         cog = TokenCommands(self.bot)
-        await cog.tokens_history.callback.func(cog, self.ctx)
-        payload = self.ctx.send.await_args.kwargs
-        self.assertFalse(payload["ephemeral"])
+        self.ctx.custom_id = "tokenhistory|9|9"
+        await cog.token_balance_control.callback.func(cog, self.ctx)
+        payload = self.ctx.edit_origin.await_args.kwargs
         self.assertIn(f"-1 {TOKEN_EMOJI} · S7 QF1", payload["embed"].description)
         self.assertEqual(len(payload["embed"].description.splitlines()), 10)
         self.assertEqual(payload["embed"].description.count(":R>"), 10)
         self.assertNotIn(" tokens", payload["embed"].description)
-        self.assertEqual([button.label for button in payload["components"]], ["◀️️", "1/3", "▶️"])
+        self.assertEqual([button.label for button in payload["components"]], ["◀️️", "1/3", "▶️", "Back"])
         self.assertEqual([button.style for button in payload["components"]],
-                         [ipy.ButtonStyle.PRIMARY, ipy.ButtonStyle.SECONDARY, ipy.ButtonStyle.PRIMARY])
-        self.assertEqual([button.disabled for button in payload["components"]], [True, False, False])
+                         [ipy.ButtonStyle.PRIMARY, ipy.ButtonStyle.SECONDARY, ipy.ButtonStyle.PRIMARY,
+                          ipy.ButtonStyle.SECONDARY])
+        self.assertEqual([button.disabled for button in payload["components"]], [True, False, False, False])
         self.ctx.custom_id = payload["components"][2].custom_id
         await cog.token_page.callback.func(cog, self.ctx)
         middle = self.ctx.edit_origin.await_args.kwargs
-        self.assertEqual([button.label for button in middle["components"]], ["◀️️", "2/3", "▶️"])
-        self.assertEqual([button.disabled for button in middle["components"]], [False, False, False])
+        self.assertEqual([button.label for button in middle["components"]], ["◀️️", "2/3", "▶️", "Back"])
+        self.assertEqual([button.disabled for button in middle["components"]], [False, False, False, False])
         self.ctx.custom_id = middle["components"][1].custom_id
         await cog.token_jump.callback.func(cog, self.ctx)
         modal_ctx = self.context()
@@ -314,8 +316,8 @@ class TestFinalUIConsistency(FinalScenarioCase):
         modal_ctx.custom_id = self.ctx.send_modal.await_args.args[0].custom_id
         await cog.token_jump_modal.callback.func(cog, modal_ctx, "3")
         last = modal_ctx.edit.await_args.kwargs
-        self.assertEqual([button.label for button in last["components"]], ["◀️️", "3/3", "▶️"])
-        self.assertEqual([button.disabled for button in last["components"]], [False, False, True])
+        self.assertEqual([button.label for button in last["components"]], ["◀️️", "3/3", "▶️", "Back"])
+        self.assertEqual([button.disabled for button in last["components"]], [False, False, True, False])
         modal_ctx.edit.reset_mock()
         await cog.token_jump_modal.callback.func(cog, modal_ctx, "0")
         modal_ctx.edit.assert_not_awaited()
@@ -336,9 +338,10 @@ class TestFinalUIConsistency(FinalScenarioCase):
         self.ctx.author.has_role.side_effect = lambda _: False
         cog = TokenCommands(self.bot)
 
-        await cog.tokens_history.callback.func(cog, self.ctx, user=target, hidden=True)
-        first = self.ctx.send.await_args.kwargs
-        self.assertTrue(first["ephemeral"])
+        self.ctx.custom_id = "tokenhistory|9|7"
+        await cog.token_balance_control.callback.func(cog, self.ctx)
+        first = self.ctx.edit_origin.await_args.kwargs
+        self.assertEqual(first["components"][3].custom_id, "tokenbalance|9|7")
         self.assertEqual(first["embed"].title, "**Token History**")
         self.assertEqual(first["embed"].author.name, "nasa")
         self.assertEqual(first["embed"].author.url, "https://discord.com/users/7")
@@ -379,7 +382,7 @@ class TestFinalUIConsistency(FinalScenarioCase):
         before = (await FinalBet.find_one({"user_id": "9"})).model_dump()
         wallet = (await TokenWallet.get("9")).model_dump()
         embed, controls = await bet_review(market, "9", "1", 300, 1, guild=self.ctx.guild)
-        self.assertEqual(embed.description, f"**[❌Invalid Player](<https://discordapp.com/users/1?tab=wishlist>)** · 300 {TOKEN_EMOJI}")
+        self.assertEqual(embed.description, f"**[❌Invalid Player](<https://discordapp.com/users/1>)** · 300 {TOKEN_EMOJI}")
         self.assertEqual([(field.name, field.value) for field in embed.fields],
                          [("**Estimated Profit**", f"200 {TOKEN_EMOJI}")])
         self.assertEqual([button.label for button in controls], ["Confirm Bet", "Back"])
@@ -435,7 +438,7 @@ class TestFinalUIConsistency(FinalScenarioCase):
         recent = next(field for field in embed.fields if "Recent Matches" in field.name)
         self.assertEqual(recent.name, "__**Recent Matches**__")
         self.assertEqual(recent.value.count("vs."), 1)
-        self.assertIn(f"vs. **[❌Invalid Player](<https://discordapp.com/users/{opponent}?tab=wishlist>)**", recent.value)
+        self.assertIn(f"vs. **[❌Invalid Player](<https://discordapp.com/users/{opponent}>)**", recent.value)
         self.assertIn(f"({LOSS_EMOJI})", recent.value)
         self.assertNotIn("Loss", recent.value)
         self.assertIn("560% - 21", recent.value)

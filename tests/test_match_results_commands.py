@@ -4,6 +4,7 @@ from beanie import PydanticObjectId
 from elo_bot.config.presentation import RED_COLOR
 from elo_bot.config.ids import STAFF_ROLE
 from elo_bot.db import Match, Participant, Player
+from elo_bot.extensions.match.result_store import side_result_revision
 from tests._patch_sites import patch_sites
 from tests._match_commands_case import MatchCommandsCase
 
@@ -13,6 +14,7 @@ class TestMatchCommands(MatchCommandsCase):
         match = Match.model_construct(
             id=PydanticObjectId(), token="TOKEN", thread="12345", matched_time=1, is_war=False,
             hosts=["999", None], host_clans=["#CLAN", None], times=[100, None], old_msgs=[777, None],
+            submitters=[None, None],
             participants=[Participant(user_id="111", result=["2.80", "", ""]), Participant(user_id="222")],
         )
         message = MagicMock(id=777, embeds=[ipy.Embed(title="**Match Started**")], edit=AsyncMock())
@@ -192,64 +194,6 @@ class TestMatchCommands(MatchCommandsCase):
         )
 
     @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))
-    async def test_match_result_store_allows_finished_war_player_correction(self, mock_match):
-        ctx = MagicMock(spec=ipy.SlashContext)
-        ctx.author.id = 999
-        ctx.channel.id = 123
-        ctx.defer = AsyncMock()
-        ctx.send = AsyncMock()
-
-        match = MagicMock(spec=Match)
-        match.id = PydanticObjectId("000000000000000000000001")
-        match.result_operation = None
-        match.autowin_winner_id = None
-        match.autowin_completed = False
-        match.is_autowin = False
-        match.is_war = True
-        match.final_districts = ["Barbarian Camp", "Skeleton Park", "Dragon Cliffs"]
-        match.times = [100, 200]
-        match.hosts = [None, None]
-        match.host_clans = ["#FIRST", "#SECOND"]
-        match.old_msgs = [123, 456]
-        match.participants = [
-            MagicMock(user_id="111", result=["3.100", "2.90", "2.80"]),
-            MagicMock(user_id="222", result=[None, None, None]),
-        ]
-        match.set = AsyncMock()
-        collection = match.get_pymongo_collection.return_value
-        collection.update_one = AsyncMock(return_value=MagicMock(matched_count=1))
-        mock_match.find_one = AsyncMock(return_value=match)
-
-        await self.cog.match_result_store.callback(
-            ctx, player=0, district="Barbarian Camp", stars=2, destruction=88
-        )
-
-        collection.update_one.assert_awaited_once_with(
-            {"_id": match.id, "is_war": True, "participants.0.user_id": "111", "times.0": 100,
-             "hosts.0": None, "host_clans.0": "#FIRST", "old_msgs.0": 123, "result_operation": None,
-             "$or": [{"autowin_winner_id": None}, {"autowin_completed": True}],
-             "participants.0.result.0": "3.100"},
-            {"$set": {"participants.0.result.0": "2.88"}},
-        )
-        self.assertIn("recorded", ctx.send.call_args[0][0].lower())
-
-        ctx.send.reset_mock()
-        collection.update_one.reset_mock()
-        await self.cog.match_result_store.callback(
-            ctx, player=1, district="Barbarian Camp", stars=2, destruction=90
-        )
-
-        collection.update_one.assert_awaited_once_with(
-            {"_id": match.id, "is_war": True, "participants.1.user_id": "222", "times.1": 200,
-             "hosts.1": None, "host_clans.1": "#SECOND", "old_msgs.1": 456, "result_operation": None,
-             "$or": [{"autowin_winner_id": None}, {"autowin_completed": True}],
-             "participants.1.result.0": None},
-            {"$set": {"participants.1.result.0": "2.90"}},
-        )
-        match.set.assert_not_awaited()
-        self.assertIn("recorded", ctx.send.call_args[0][0].lower())
-
-    @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))
     async def test_result_store_button_allows_finished_war_player_correction(self, mock_match):
         ctx = MagicMock(spec=ipy.ComponentContext)
         ctx.custom_id = "match_result_store|token|0"
@@ -265,6 +209,7 @@ class TestMatchCommands(MatchCommandsCase):
         match.old_msgs = [123, None]
         match.final_districts = ["Barbarian Camp", "Skeleton Park", "Dragon Cliffs"]
         match.hosts = [None, None]
+        match.scheduled_times = [None, None]
         match.participants = [
             MagicMock(user_id="111", result=["3.100", "2.90", "2.80"]),
             MagicMock(user_id="222", result=[None, None, None]),
@@ -274,7 +219,8 @@ class TestMatchCommands(MatchCommandsCase):
         await self.cog.result_store_button.callback(ctx)
 
         ctx.send_modal.assert_awaited_once()
-        self.assertEqual("store_modal|token|0", ctx.send_modal.call_args.args[0].custom_id)
+        self.assertEqual(f"store_modal|token|0|{side_result_revision(['3.100', '2.90', '2.80'])}",
+                         ctx.send_modal.call_args.args[0].custom_id)
 
     @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))
     async def test_result_store_button_modal_title_stays_within_discord_limits(self, mock_match):
@@ -292,6 +238,7 @@ class TestMatchCommands(MatchCommandsCase):
         match.old_msgs = [123, None]
         match.final_districts = ["Barbarian Camp", "Skeleton Park", "Dragon Cliffs"]
         match.hosts = [None, None]
+        match.scheduled_times = [None, None]
         match.participants = [
             MagicMock(user_id="111", result=["3.100", None, None]),
             MagicMock(user_id="222", result=[None, None, None]),
@@ -336,7 +283,7 @@ class TestMatchCommands(MatchCommandsCase):
     @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))
     async def test_result_store_modal_allows_finished_war_player_correction(self, mock_match):
         ctx = MagicMock(spec=ipy.ModalContext)
-        ctx.custom_id = "store_modal|token|0"
+        ctx.custom_id = f"store_modal|token|0|{side_result_revision(['3.100', '2.90', '2.80'])}"
         ctx.author.id = 999
         ctx.message.id = 123
         ctx.defer = AsyncMock()
@@ -355,28 +302,34 @@ class TestMatchCommands(MatchCommandsCase):
         match.hosts = [None, None]
         match.host_clans = [None, None]
         match.submitters = [None, None]
+        match.result_completion_pending = {}
         match.participants = [
             MagicMock(user_id="111", result=["3.100", "2.90", "2.80"]),
             MagicMock(user_id="222", result=[None, None, None]),
         ]
         collection = match.get_pymongo_collection.return_value
         collection.update_one = AsyncMock(return_value=MagicMock(matched_count=1))
+        mock_match.get_pymongo_collection.return_value = collection
         mock_match.find_one = AsyncMock(return_value=match)
 
-        await self.cog.result_store_modal.callback.func(
-            self.cog,
-            ctx,
-            results="2.88\n2.90\n2.80",
-        )
+        with patch("elo_bot.extensions.match.result_store._end_stored_side_message",
+                   new=AsyncMock(return_value=True)) as end_side_message:
+            await self.cog.result_store_modal.callback.func(
+                self.cog,
+                ctx,
+                results="2.88\n2.90\n2.80",
+            )
 
-        collection.update_one.assert_awaited_once()
-        self.assertEqual(collection.update_one.await_args.args[0]["old_msgs.0"], 123)
-        self.assertEqual(collection.update_one.await_args.args[1], {"$set": {
+        score_write = collection.update_one.await_args_list[0]
+        self.assertEqual(score_write.args[0]["old_msgs.0"], 123)
+        self.assertEqual(score_write.args[1], {"$set": {
             "participants.0.result.0": "2.88",
             "participants.0.result.1": "2.90",
             "participants.0.result.2": "2.80",
             "submitters.0": "999",
         }})
+        # With no completion marker, the correction makes sure the side's message shows Match Ended.
+        end_side_message.assert_awaited_once_with(self.cog.bot, match, 0)
         self.assertIn("stored", ctx.send.call_args[0][0].lower())
 
     @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))

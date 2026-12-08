@@ -13,6 +13,7 @@ from elo_bot.extensions import data as data_commands
 from elo_bot.db import Match, RecordedMatch
 from tests import _result_retry_store as fixture
 from tests._result_retry_store import apply_operations, matches
+from tests._edit_card_deletion_fixture import EditCardDeletion
 
 
 class TestManualResultConsistency(unittest.IsolatedAsyncioTestCase):
@@ -194,24 +195,23 @@ class TestManualResultConsistency(unittest.IsolatedAsyncioTestCase):
             return snapshot
 
         self.enterContext(patch.object(RecordedMatch, "find_one", new=AsyncMock(side_effect=delay_initial_read)))
-        stale_ctx = MagicMock(defer=AsyncMock(), send=AsyncMock())
+        stale_ctx = MagicMock(defer=AsyncMock(), edit_origin=AsyncMock())
+        delete_from_card = EditCardDeletion(self, data)
 
         async def stale_delete():
             nonlocal stale_task
             stale_task = anyio.get_current_task().id
-            await data.data_delete_match.callback.func(data, stale_ctx, "11")
+            await delete_from_card(stale_ctx, original)
 
         with anyio.fail_after(2):
             async with anyio.create_task_group() as tasks:
                 tasks.start_soon(stale_delete)
                 await stale_read.wait()
-                await data.data_delete_match.callback.func(
-                    data, MagicMock(defer=AsyncMock(), send=AsyncMock()), "11",
-                )
+                await delete_from_card(MagicMock(defer=AsyncMock(), edit_origin=AsyncMock()), original)
                 await self.invoke()
                 replacement = self.state.state.records["11"]
                 self.assertEqual(replacement.manual_submission_key, original.manual_submission_key)
                 self.assertNotEqual(replacement.operation_key, original.operation_key)
                 release_read.set()
         self.assert_one_completed_record()
-        self.assertIn("already deleted or replaced", stale_ctx.send.await_args.args[0])
+        self.assertIn("already deleted or replaced", stale_ctx.edit_origin.await_args.kwargs["content"])

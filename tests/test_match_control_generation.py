@@ -10,8 +10,12 @@ from elo_bot.config.ids import STAFF_ROLE
 from elo_bot.config.emojis import SUCCESS_EMOJI
 from elo_bot.db import Match, Player
 from elo_bot.features.matches.message_lock import match_message_lock
+from elo_bot.extensions.match.result_store import side_result_revision
 from tests._contexts import private_reply, private_reply_context
 from tests._patch_sites import patch_sites
+
+
+OWED = {"notice": True, "side_message": True, "helper": "0" * 24, "autoqueue": True}
 
 
 class TestMatchControlGeneration(unittest.IsolatedAsyncioTestCase):
@@ -45,8 +49,8 @@ class TestMatchControlGeneration(unittest.IsolatedAsyncioTestCase):
                     mock.reset_mock()
                 with (
                     patch.object(Match, "set", new_callable=AsyncMock) as write,
-                    patch_sites(('elo_bot.extensions.match.base_store.try_reserve_resource_clan', 'elo_bot.extensions.match.hosting.try_reserve_resource_clan', 'elo_bot.extensions.match.settings.try_reserve_resource_clan', 'elo_bot.features.matches.resources.try_reserve_resource_clan'), new=AsyncMock(return_value=MagicMock())),
-                    patch_sites(('elo_bot.extensions.match.hosting.claim_resource_clan', 'elo_bot.extensions.match.settings.claim_resource_clan', 'elo_bot.features.matches.resources.claim_resource_clan'), new=AsyncMock(return_value=True)) as claim,
+                    patch_sites(('elo_bot.extensions.match.base_store.try_reserve_resource_clan', 'elo_bot.extensions.match.hosting.try_reserve_resource_clan', 'elo_bot.features.matches.resources.try_reserve_resource_clan'), new=AsyncMock(return_value=MagicMock())),
+                    patch_sites(('elo_bot.extensions.match.hosting.claim_resource_clan', 'elo_bot.features.matches.resources.claim_resource_clan'), new=AsyncMock(return_value=True)) as claim,
                 ):
                     await getattr(self.cog, name).callback.func(self.cog, self.ctx)
                 write.assert_not_awaited()
@@ -74,7 +78,7 @@ class TestMatchControlGeneration(unittest.IsolatedAsyncioTestCase):
                 self.ctx.defer.assert_awaited_once_with(edit_origin=True)
 
     async def test_already_open_old_result_modal_cannot_write_after_restart(self) -> None:
-        self.ctx.custom_id = "store_modal|TOKEN|0"
+        self.ctx.custom_id = f"store_modal|TOKEN|0|{side_result_revision([None, None, None])}"
         with patch.object(Match, "set", new_callable=AsyncMock) as write:
             await self.cog.result_store_modal.callback.func(
                 self.cog, self.ctx, results="3.100",
@@ -97,7 +101,7 @@ class TestMatchControlGeneration(unittest.IsolatedAsyncioTestCase):
 
     async def test_result_modal_commit_rejects_restart_during_user_lookup(self) -> None:
         self.ctx.message.id = 200
-        self.ctx.custom_id = "store_modal|TOKEN|0"
+        self.ctx.custom_id = f"store_modal|TOKEN|0|{side_result_revision([None, None, None])}"
         collection = MagicMock(update_one=AsyncMock(return_value=UpdateResult({"n": 0}, True)))
         with patch.object(Match, "get_pymongo_collection", return_value=collection):
             await self.cog.result_store_modal.callback.func(
@@ -112,16 +116,23 @@ class TestMatchControlGeneration(unittest.IsolatedAsyncioTestCase):
     async def test_current_result_modal_commits_results_and_submitter_together(self) -> None:
         self.ctx.message.id = 200
         self.ctx.message.embeds[0].title = "**Match Ended**"
-        self.ctx.custom_id = "store_modal|TOKEN|0"
+        self.ctx.custom_id = f"store_modal|TOKEN|0|{side_result_revision([None, None, None])}"
+        self.match.submitters = [None, None]
         collection = MagicMock(update_one=AsyncMock(return_value=UpdateResult({"n": 1}, True)))
         with (patch.object(Match, "get_pymongo_collection", return_value=collection),
-              patch.object(Player, "find_one", new=AsyncMock(return_value=None))):
+              patch.object(Player, "find_one", new=AsyncMock(return_value=None)),
+              patch("elo_bot.extensions.match.result_store._completion_steps",
+                    new=AsyncMock(return_value=OWED)),
+              patch.object(self.cog, "_complete_stored_side", new=AsyncMock()) as complete):
             await self.cog.result_store_modal.callback.func(
                 self.cog, self.ctx, results="3.100\n2.90\n1.80",
             )
+        # The score write also records every completion step the side now owes, and they run before the reply.
         collection.update_one.assert_awaited_once()
         _, update = collection.update_one.await_args.args
         self.assertEqual(update["$set"]["submitters.0"], "999")
+        self.assertEqual(update["$set"]["result_completion_pending.0"], OWED)
+        self.assertEqual(complete.await_args.args[3], OWED)
         self.assertEqual(self.match.participants[0].result, ["3.100", "2.90", "1.80"])
         self.assertIn(str(SUCCESS_EMOJI), self.ctx.send.await_args.args[0])
 
@@ -140,7 +151,7 @@ class TestMatchControlGeneration(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.match.hosts[0], "999")
         payload = self.ctx.message.edit.await_args.kwargs["embed"]
         self.assertEqual(payload["description"], "")
-        self.assertEqual(payload["fields"][1]["value"], "**[Host](<https://discordapp.com/users/999?tab=wishlist>)**")
+        self.assertEqual(payload["fields"][1]["value"], "**[Host](<https://discordapp.com/users/999>)**")
         # The Host field is the confirmation; no private receipt repeats it.
         self.ctx.send.assert_not_awaited()
         self.ctx.client.http.post_followup.assert_not_awaited()

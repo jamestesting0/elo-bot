@@ -183,7 +183,7 @@ async def recover_final(final: EloFinal, *, bot=None,
                     pending.append(f"{node.id} deleted-thread base cleanup is pending.")
                     continue
                 await mark_deleted_attempt(final, node, source)
-                pending.append(f"{node.id}: thread deleted; use `/final round start` or `/final match result`.")
+                pending.append(f"{node.id}: thread deleted; use the Start button on `/final dashboard` or `/final match result`.")
         if final.state not in {"CANCELLING", "CANCELLED"} and node.provisioning and node.match_id and not node.thread_id:
             source = await Match.get(node.match_id)
             if source and source.thread and source.final_contestant_revision == node.contestant_revision and source.final_attempt == node.attempt:

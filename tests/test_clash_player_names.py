@@ -1,11 +1,10 @@
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import coc
 
 from elo_bot.app.clash_client import PlayerNameCachingClient
-from elo_bot.extensions.data import DataCommands
 
 
 class TestClashPlayerNames(unittest.IsolatedAsyncioTestCase):
@@ -34,16 +33,3 @@ class TestClashPlayerNames(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(coc.Maintenance):
                 await client.get_player("#P1")
         collection.update_one.assert_not_awaited()
-
-    async def test_relink_replaces_the_name_with_the_new_accounts_name(self):
-        player = SimpleNamespace(tag="#OLD", last_known_name="Old", save_changes=AsyncMock())
-        account = SimpleNamespace(tag="#NEW", name="New")
-        bot = MagicMock(ext={}, coc_client=SimpleNamespace(get_player=AsyncMock(return_value=account)))
-        cog = DataCommands(bot)
-        ctx = SimpleNamespace(defer=AsyncMock(), send=AsyncMock())
-        user = SimpleNamespace(id=123)
-        with patch("elo_bot.extensions.data.Player") as players:
-            players.find_one = AsyncMock(side_effect=[player, None])
-            await cog.data_edit_tag.callback.func(cog, ctx, user=user, player_tag="#NEW")
-        self.assertEqual((player.tag, player.last_known_name), ("#NEW", "New"))
-        player.save_changes.assert_awaited_once()

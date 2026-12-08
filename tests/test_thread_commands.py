@@ -12,6 +12,7 @@ from elo_bot.features.matches.lifecycle import confirm_match
 from elo_bot.extensions.thread import ThreadCommands
 from elo_bot.config.ids import FINAL_CHANNEL, LVL1_ROLES, MATCH_CHANNEL, STAFF_ROLE
 from elo_bot.db import BaseStore, Participant
+from elo_bot.config.emojis import ERROR_EMOJI
 from tests._contexts import PROMPT_CANCEL, PROMPT_CONFIRM, prompt_context
 from tests._patch_sites import patch_sites
 from tests._thread_cleanup_fakes import stub_thread_cleanup_journal
@@ -26,7 +27,7 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
         self.cog = ThreadCommands(self.bot)
         self.match_cog = MatchCommands(self.bot)
 
-    async def test_initial_match_message_only_has_submit_result_control(self):
+    async def test_initial_match_message_offers_staff_store_and_submit_result(self):
         # Given a confirmed match ready for its private thread.
         first_participant = MagicMock(user_id="111", districts=["D1", "D2", "D3"], submit_bases=False)
         second_participant = MagicMock(user_id="222", districts=["D1", "D2", "D3"], submit_bases=False)
@@ -69,10 +70,16 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
             match_model.find_one = AsyncMock(return_value=match)
             await confirm_match(self.bot, "TOKEN")
 
-        # Then only result submission is offered before the match ends.
+        # Then staff may store either player's result above Submit Result, so a war played without a bot
+        # schedule or start can be stored side by side.
         action_rows = thread.send.await_args.kwargs["components"]
+        select = action_rows[0].components[0]
+        self.assertEqual("opening_store|TOKEN", select.custom_id)
+        self.assertEqual("📥 Store a player's result", select.placeholder)
+        self.assertEqual([("First Player", "0"), ("Second Player", "1")],
+                         [(option.label, option.value) for option in select.options])
         self.assertEqual(
-            [(button.label, button.custom_id) for button in action_rows[0].components],
+            [(button.label, button.custom_id) for button in action_rows[1].components],
             [("Submit Result", "submit_button|TOKEN")],
         )
         scheduling = next(field for field in thread.send.await_args.kwargs["embed"].fields
@@ -135,7 +142,10 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
                 patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match')) as match_model,
                 patch_sites(('elo_bot.features.hosting.war.war_start.Player', 'elo_bot.extensions.match.queue.Player', 'elo_bot.extensions.match.lifecycle.Player', 'elo_bot.extensions.match.results.Player', 'elo_bot.extensions.match.hosting.Player', 'elo_bot.features.queue.state.Player', 'elo_bot.features.queue.matching.Player', 'elo_bot.features.matches.lifecycle.Player', 'elo_bot.features.matches.attack_bases.Player', 'elo_bot.features.results.recording.Player')) as player_model,
                 patch.object(lifecycle_module.random, "choice", return_value=[0, 1, 0]),
+                patch.object(lifecycle_module, "BaseLayout") as layouts,
         ):
+            # Presets are used as their layouts are now, so both still exist.
+            layouts.find.return_value.to_list = AsyncMock(return_value=[valid_preset, expired_preset])
             match_model.find_one = AsyncMock(return_value=match)
             player_model.find_one = AsyncMock(side_effect=preset_players)
             await confirm_match(self.bot, "TOKEN")
@@ -143,7 +153,7 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
         # Then only the player whose preset was loaded is identified in Notes.
         embed = thread.send.await_args.kwargs["embed"]
         notes = next(field for field in embed.fields if field.name == "**Notes**")
-        self.assertEqual(notes.value, "- **[First Player](<https://discordapp.com/users/111?tab=wishlist>)** has preset bases.")
+        self.assertEqual(notes.value, "- **[First Player](<https://discordapp.com/users/111>)** has preset bases.")
         scheduling = next(field for field in embed.fields if field.name == "**Scheduling**")
         self.assertIn("`/timestamp`", scheduling.value)
         self.assertNotIn("</timestamp:", scheduling.value)
@@ -154,7 +164,7 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
                 ctx = MagicMock(spec=ipy.ComponentContext)
                 ctx.defer = AsyncMock()
                 ctx.send = AsyncMock(return_value=MagicMock(id=123))
-                ctx.author.roles = [MagicMock(id=role)]
+                ctx.payload_role_ids = frozenset({role})  # the roles the click's own payload carried
                 ctx.channel.name = channel_name
                 prompt_context(ctx, self.bot)
                 response = MagicMock(custom_id=PROMPT_CANCEL)
@@ -165,6 +175,29 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
 
                 self.bot.wait_for_component.assert_awaited_once()
                 response.edit_origin.assert_awaited_once()
+
+    async def test_delete_thread_needs_the_staff_role_in_both_clicks_payloads(self):
+        # The cached member can show a staff role the click's own payload did not carry; only payloads count.
+        for label, opened, confirmed in (("revoked before the click", frozenset(), frozenset({STAFF_ROLE})),
+                                         ("revoked before Confirm", frozenset({STAFF_ROLE}), frozenset())):
+            with self.subTest(label), patch("elo_bot.features.matches.thread_cleanup.asyncio.sleep", new=AsyncMock()):
+                ctx = MagicMock(spec=ipy.ComponentContext, custom_id="delete_thread|TOKEN")
+                ctx.defer = AsyncMock()
+                ctx.send = AsyncMock(return_value=MagicMock(id=123))
+                ctx.author.roles = [MagicMock(id=STAFF_ROLE)]
+                ctx.payload_role_ids = opened
+                ctx.channel.delete = AsyncMock()
+                prompt_context(ctx, self.bot)
+                confirm = MagicMock(custom_id=PROMPT_CONFIRM, payload_role_ids=confirmed, defer=AsyncMock(),
+                                    edit_origin=AsyncMock())
+                self.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=confirm))
+
+                await self.match_cog.delete_thread_button.callback.func(self.match_cog, ctx)
+
+                ctx.channel.delete.assert_not_awaited()
+                refusal = (ctx.send.await_args.args[0] if not opened
+                           else confirm.edit_origin.await_args.kwargs["content"])
+                self.assertTrue(refusal.startswith(str(ERROR_EMOJI)))
 
     async def test_thread_delete_check_is_lvl1_only(self):
         # Given separate level-1 and level-2-only callers.

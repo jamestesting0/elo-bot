@@ -37,8 +37,8 @@ class TestFinalActiveWrites(FinalScenarioCase):
         before = final.model_dump()
         cog = FinalCommands(MagicMock(ext={}))
         player = MagicMock(id=1)
-        actions = [("final_end", {}), ("final_cancel", {"reason": "Cancelled"}),
-                   ("final_player_add", {"player": player}),
+        actions = [("final_cancel", {"reason": "Cancelled"}),
+                   ("final_player_remove", {"player": player}),
                    ("final_player_nick", {"player": player, "nickname": "Changed"}),
                    ("final_recover", {})]
         for name, arguments in actions:

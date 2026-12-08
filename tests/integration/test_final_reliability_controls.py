@@ -97,23 +97,21 @@ class TestFinalReliabilityControls(FinalScenarioCase):
             await source.set({"thread": thread})
             return thread
 
-        ctx = self.context()
         with patch("elo_bot.extensions.final.rounds.lifecycle_module.confirm_match", new=AsyncMock(side_effect=confirm)):
-            await self.cog.final_round_start.callback.func(self.cog, ctx)
+            started = await self.press_dashboard(self.cog, self.context(), "round")
         current = await final_for_view()
         self.assertEqual(attempted, ["QF1", "QF3", "QF4"])
         self.assertIsNone(current.nodes["QF1"].thread_id)
         self.assertIsNone(current.nodes["QF2"].match_id)
         self.assertEqual(current.nodes["QF3"].thread_id, "777")
         self.assertEqual(current.nodes["QF4"].thread_id, "778")
-        response = ctx.send.await_args.args[0]
+        response = started["content"]
         self.assertIn(str(denied), response)
         self.assertIn(str(missing_player.exception), response)
         self.assertIn(f"`QF1` {ERROR_EMOJI}", response)
         self.assertIn(f"`QF2` {ERROR_EMOJI}", response)
         self.assertIn("`QF3` <#777>", response)
         self.assertIn("`QF4` <#778>", response)
-        self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
         self.assertEqual((await Match.get(ordinary.id)).model_dump(), ordinary.model_dump())
 
     async def test_final_pairing_does_not_block_ranked_queue_or_challenges(self):

@@ -14,6 +14,7 @@ from beanie.odm.settings.document import DocumentSettings
 from pymongo.errors import OperationFailure
 from interactions.api.http.http_client import HTTPClient
 
+from elo_bot.discord.interactions import RoleSnapshotComponentContext
 from elo_bot.extensions import match as commands
 from elo_bot.db import Match, Participant, Player, Queue, ServerState
 from elo_bot.db.player_models import QueueDistrictSelection
@@ -302,7 +303,7 @@ class TestQueuedDistrictSelection(unittest.IsolatedAsyncioTestCase):
 
         self.bot.cache.get_message.side_effect = get_message
         self.bot.cache.place_message_data.side_effect = place_message
-        ctx = ipy.ComponentContext(self.bot)
+        ctx = RoleSnapshotComponentContext(self.bot)
         ctx.id, ctx.token, ctx.author_id = 800, "offline-queue-click", 111
         ctx.channel_id, ctx.guild_id, ctx.message_id = 1234, 50, message_id
         ctx.custom_id, ctx.values = f"queued_{action}|111|{selection.attempt_id}", []
@@ -414,7 +415,7 @@ class TestQueuedDistrictSelection(unittest.IsolatedAsyncioTestCase):
                 ctx, messages = self.http_context(selection)
 
                 async def reply(**kwargs):
-                    response = ipy.ComponentContext(self.bot)
+                    response = RoleSnapshotComponentContext(self.bot)
                     response.id, response.token, response.author_id = 801, "offline-cancel-reply", 111
                     response.channel_id, response.guild_id, response.message_id = 1234, 50, int(kwargs["messages"])
                     response.custom_id = f"prompt_{choice}|{ctx.id}"
@@ -1187,7 +1188,7 @@ class TestQueuedDistrictSelection(unittest.IsolatedAsyncioTestCase):
         ctx.send.assert_not_awaited()
         self.bot.fetch_guild.assert_awaited_once_with(match_results_module.MAIN_GUILD)
         opponent = next(field for field in ctx.message.embeds[0].fields if field.name == "**Opponent**")
-        self.assertEqual(opponent.value, "**[Player 222](<https://discordapp.com/users/222?tab=wishlist>)**")
+        self.assertEqual(opponent.value, "**[Player 222](<https://discordapp.com/users/222>)**")
 
     async def test_reveal_opponent_in_dm_names_the_opponent_from_the_main_server(self):
         self.seed()
@@ -1197,7 +1198,7 @@ class TestQueuedDistrictSelection(unittest.IsolatedAsyncioTestCase):
         await self.invoke("reveal_opponent_button", ctx)
         self.bot.fetch_guild.assert_awaited_once_with(match_results_module.MAIN_GUILD)
         opponent = next(field for field in ctx.message.embeds[0].fields if field.name == "**Opponent**")
-        self.assertEqual(opponent.value, "**[Player 222](<https://discordapp.com/users/222?tab=wishlist>)**")
+        self.assertEqual(opponent.value, "**[Player 222](<https://discordapp.com/users/222>)**")
         self.assertIn("opponent is now revealed", self.shown(ctx))
         ctx.send.assert_not_awaited()
 

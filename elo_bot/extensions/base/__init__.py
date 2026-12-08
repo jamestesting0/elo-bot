@@ -21,8 +21,8 @@ from elo_bot.extensions.base.leaderboard import BaseLeaderboardCommands
 class BaseCommands(BaseExtractionCommands, BaseSearchCommands, BaseSubmissionCommands, BaseManagementCommands, BaseListCommands, PrivateBaseCommands, BaseLeaderboardCommands, ipy.Extension):
     # Class attributes so interactions.py registers the command and its groups with this extension.
     base = groups.base
-    set_group = groups.set_group
     private_group = groups.private_group
+    fingerprint_group = groups.fingerprint_group
 
     def __init__(self, bot):
         self.bot: ipy.Client = bot

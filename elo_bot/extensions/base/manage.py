@@ -8,6 +8,7 @@ from datetime import datetime
 import anyio
 import interactions as ipy
 import validators
+from beanie import PydanticObjectId
 from interactions import utils
 
 import elo_bot.extensions.base.groups as groups
@@ -18,7 +19,6 @@ from elo_bot.config.ids import (
     BASE_RENEWAL_LOGS_CHANNEL,
     BASE_RENEWAL_THREAD,
     LVL1_ROLES,
-    LVL2_ROLES,
     LVL3_ROLES,
     MAIN_GUILD,
     WHITELISTED_STAFFS,
@@ -31,14 +31,16 @@ from elo_bot.config.presentation import (
 from elo_bot.discord.embeds import embed_color, footer_image
 from elo_bot.db import BaseLayout
 from elo_bot.discord.checks import has_any, has_any_id
-from elo_bot.discord.interactions import reply_privately
+from elo_bot.discord.interactions import confirm_prompt, reply_privately
 from elo_bot.discord.members import member_guild
 from elo_bot.extensions.base.groups import BASE_QUALITY_CHOICES
 from elo_bot.features.base_submission.parsing import parse_base_district
 from elo_bot.features.bases.fingerprints.images import attachment_identity, download_base_screenshot
 from elo_bot.features.bases.fingerprints.ingestion import replace_source
+from elo_bot.features.bases.fingerprints.types import FingerprintError
 from elo_bot.db.fingerprint_types import PIPELINE_ID, ExtractionState
-from elo_bot.features.bases.layouts.queries import BaseAutocompleteRow
+from elo_bot.features.bases.layouts.private import clear_base_presets
+from elo_bot.features.bases.layouts.queries import BaseAutocompleteRow, BaseExtractionAutocompleteRow
 from elo_bot.features.bases.layouts.ui import (
     _builder_choice_label,
     _builder_names,
@@ -57,9 +59,53 @@ def missing_base_message(base_link: str) -> str:
     return f"{ERROR_EMOJI} This base is not stored in the helper's base bank."
 
 
+def renewal_link_error(old_link: str, new_link: str) -> str | None:
+    """Why `new_link` cannot replace `old_link`; the reminder's form and `/base renew` share these checks."""
+    new_district = parse_base_district(new_link)
+    if new_district is None:
+        return "The link you have provided does not look like a Clash of Clans base link."
+    old_district = parse_base_district(old_link)
+    if old_district is None:
+        return "The original base link is invalid. Reopen the base to renew it."
+    if old_district != new_district:
+        return (f"Your district of your renewed link is incorrect. The district of the link you provided is "
+                f"`{new_district}`, but the expected district is `{old_district}`.")
+    if old_link == new_link:
+        return "The new link you have entered is the same as the old link."
+    return None
+
+
+async def renew_base_link(base: BaseLayout, new_link: str | None) -> bool:
+    """Extend the expiry and optionally replace the link, conditioned on the state that was read.
+
+    Two staff renewing the same base cannot both apply; False means another renewal got there first.
+    """
+    changes = {"expiration_date": datetime.now().timestamp() + 15 * 86400}
+    if new_link:
+        changes["link"] = new_link
+    renewed = await base.get_pymongo_collection().update_one(
+        {"_id": base.id, "link": base.link, "expiration_date": base.expiration_date}, {"$set": changes},
+    )
+    if renewed.matched_count == 0:
+        return False
+    base.expiration_date = changes["expiration_date"]
+    base.link = changes.get("link", base.link)
+    return True
+
+
+def _mention(user_id: str | None) -> str:
+    return f"<@{user_id}>" if user_id else "None"
+
+
+async def find_base(base_link: str) -> BaseLayout | None:
+    """A pasted link, or the base ID `base_autocomplete` suggests, which stays the same when other bases change."""
+    if PydanticObjectId.is_valid(base_link):
+        return await BaseLayout.get(PydanticObjectId(base_link))
+    return await BaseLayout.find_one(BaseLayout.link == base_link)
+
+
 class BaseManagementCommands:
     base = groups.base
-    set_group = groups.set_group
 
     async def send_base_renewal_log(self, base: BaseLayout) -> None:
         embed = ipy.Embed(
@@ -108,21 +154,10 @@ class BaseManagementCommands:
                         hidden: bool = True):
         await ctx.defer(ephemeral=hidden)
 
-        if base_link.isdigit():
-            try:
-                index = int(base_link)
-                bases = await BaseLayout.find_all().sort("_id").to_list()
-                base = bases[index]
-            except (ValueError, IndexError):
-                await ctx.send(f"{ERROR_EMOJI} The provided base link is invalid.", ephemeral=hidden)
-                return
-        else:
-            base = await BaseLayout.find_one(BaseLayout.link == base_link)
-            if not base:
-                await ctx.send(f"{ERROR_EMOJI} The base is not part of the helper's bases.",
-                               ephemeral=hidden)
-
-                return
+        base = await find_base(base_link)
+        if not base:
+            await ctx.send(f"{ERROR_EMOJI} The base is not part of the helper's bases.", ephemeral=hidden)
+            return
 
         if base.builder_id != str(ctx.author.id) and str(ctx.author.id) != str(self.bot.owner.id):
             await ctx.send(f"{ERROR_EMOJI} You may not access bases built by others.",
@@ -137,18 +172,19 @@ class BaseManagementCommands:
 
     @base_info.autocomplete(option_name="base_link")
     async def base_autocomplete(self, ctx: ipy.AutocompleteContext):
-        bases = await BaseLayout.find_all().sort("_id").project(BaseAutocompleteRow).to_list()
+        bases = await BaseLayout.find_all().sort("_id").project(BaseExtractionAutocompleteRow).to_list()
         author_id = str(ctx.author.id)
         is_owner = author_id == str(self.bot.owner.id)
 
         choices = {}
-        for index, base in enumerate(bases, start=1):
+        for base in bases:
             if not is_owner and base.builder_id != author_id:
                 continue
             builder = _builder_choice_label(self.bot, ctx.guild, base.builder_id)
-            choices[f"{base.district} {builder} {index}".lower()] = {
-                "name": f"{base.district} by {builder} ({index})"[:100],
-                "value": index - 1,
+            short_id = str(base.id)[-6:]
+            choices[f"{base.district} {builder} {short_id}".lower()] = {
+                "name": f"{base.district} by {builder} ({short_id})"[:100],
+                "value": str(base.id),
             }
 
         if not choices:
@@ -284,212 +320,188 @@ class BaseManagementCommands:
             await ctx.send(missing_base_message(base_link), ephemeral=True)
             return
 
-        await base.delete()
+        used = await confirm_prompt(
+            ctx, f"Are you sure that you would like to **remove** this {base.district} base? Its performance "
+                 "stats are deleted.\n\n*Note: you cannot undo this action.*",
+        )
+        if used is None:
+            return
+        # Only the base the prompt named: a link changed while it was open means another base now owns it, and a
+        # renewal (which moves the expiration, with or without a new link) means staff kept it on purpose.
+        removed = await BaseLayout.get_pymongo_collection().delete_one(
+            {"_id": base.id, "link": base.link, "expiration_date": base.expiration_date})
+        if removed.deleted_count != 1:
+            await used.edit_origin(content=f"{ERROR_EMOJI} This base changed after the confirmation opened. "
+                                           "Nothing was removed.", components=[])
+            return
+        await clear_base_presets(base)
 
-        await ctx.send(f"{SUCCESS_EMOJI} You have successfully removed a base for `{base.district}`.")
+        await used.edit_origin(content=f"{SUCCESS_EMOJI} You have successfully removed a base for `{base.district}`.",
+                               components=[])
 
-    @base.subcommand(sub_cmd_name="renew", sub_cmd_description="Preserve a base link and renew its expiration")
+    @base.subcommand(sub_cmd_name="renew", sub_cmd_description="Renew a base's expiration, with Helper or a new link")
     @ipy.max_concurrency(ipy.Buckets.USER, 1)
-    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
+    @ipy.check(has_any(ipy.has_any_role(*LVL1_ROLES), has_any_id(*WHITELISTED_STAFFS)))
     @ipy.slash_option(
         name="base_link",
         description="The stored base link",
         opt_type=ipy.OptionType.STRING,
         required=True,
     )
-    async def base_renew(self, ctx: ipy.SlashContext, base_link: str) -> None:
-        await helper_preserve.autorenew_base(self, ctx, base_link)
-
-    @set_group.subcommand(sub_cmd_name="link", sub_cmd_description="Set a renewed link for a base")
-    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
-    @ipy.slash_option(
-        name="old_base_link",
-        description="The old base link",
-        opt_type=ipy.OptionType.STRING,
-        required=True
-    )
     @ipy.slash_option(
         name="new_base_link",
-        description="The new base link",
+        description="A renewed link to store instead; leave blank for Helper to preserve the current one",
         opt_type=ipy.OptionType.STRING,
-        required=True
+        required=False,
     )
-    async def base_set_link(self, ctx: ipy.SlashContext, old_base_link: str, new_base_link: str):
+    async def base_renew(self, ctx: ipy.SlashContext, base_link: str, new_base_link: str | None = None) -> None:
+        if new_base_link is None:
+            await helper_preserve.autorenew_base(self, ctx, base_link)
+            return
         await ctx.defer(ephemeral=True)
-
-        if not validators.url(new_base_link):
-            await ctx.send(f"{ERROR_EMOJI} The link you have provided is invalid.", ephemeral=True)
-
-            return
-
-        if parse_base_district(new_base_link) is None:
-            await ctx.send(f"{ERROR_EMOJI} The link you have provided does not look like a Clash of "
-                           f"Clans base link.", ephemeral=True)
-            return
-
-        base = await BaseLayout.find_one(BaseLayout.link == old_base_link)
-        if not base:
-            await ctx.send(missing_base_message(old_base_link), ephemeral=True)
-            return
-
-        base.link = new_base_link
-        base.expiration_date = datetime.now().timestamp() + 15 * 86400
-        await base.save_changes()
-        await self.send_base_renewal_log(base)
-
-        await ctx.send(f"{SUCCESS_EMOJI} You have successfully renewed a base for `{base.district}`.")
-
-    @set_group.subcommand(sub_cmd_name="expired", sub_cmd_description="Set a base as expired")
-    @ipy.check(has_any(ipy.has_any_role(*LVL1_ROLES), has_any_id(*WHITELISTED_STAFFS)))
-    @ipy.slash_option(
-        name="base_link",
-        description="The base link",
-        opt_type=ipy.OptionType.STRING,
-        required=True
-    )
-    async def base_set_expired(self, ctx: ipy.SlashContext, base_link: str):
-        await ctx.defer(ephemeral=True)
-
-        if not validators.url(base_link):
-            await ctx.send(f"{ERROR_EMOJI} The link you have provided is invalid.", ephemeral=True)
-
-            return
-
-        base = await BaseLayout.find_one(BaseLayout.link == base_link)
-        if not base:
-            await ctx.send(missing_base_message(base_link))
-
-            return
-
-        base.expiration_date = datetime.now().timestamp()
-        await base.save_changes()
-
-        await ctx.send(f"{SUCCESS_EMOJI} This is base is now marked as expired.")
-
-    @set_group.subcommand(sub_cmd_name="quality", sub_cmd_description="Set the base builder for a base")
-    @ipy.check(has_any(ipy.has_any_role(*LVL1_ROLES), has_any_id(*WHITELISTED_STAFFS)))
-    @ipy.slash_option(
-        name="base_link",
-        description="The base link",
-        opt_type=ipy.OptionType.STRING,
-        required=True
-    )
-    @ipy.slash_option(
-        name="base_quality",
-        description="Quality of the base",
-        opt_type=ipy.OptionType.STRING,
-        choices=BASE_QUALITY_CHOICES,
-        required=True
-    )
-    async def base_set_quality(self, ctx: ipy.SlashContext, base_link: str, base_quality: str):
-        await ctx.defer(ephemeral=True)
-
-        if not validators.url(base_link):
-            await ctx.send(f"{ERROR_EMOJI} The link you have provided is invalid.", ephemeral=True)
-
-            return
-
-        base = await BaseLayout.find_one(BaseLayout.link == base_link)
-        if not base:
-            await ctx.send(missing_base_message(base_link))
-            return
-
-        base.quality = base_quality
-        await base.save_changes()
-
-        await ctx.send(f"{SUCCESS_EMOJI} You have successfully set the quality of the base as **{base_quality}**.")
-
-    @set_group.subcommand(sub_cmd_name="builder", sub_cmd_description="Set the base builder for a base")
-    @ipy.check(has_any(ipy.has_any_role(*LVL1_ROLES), has_any_id(*WHITELISTED_STAFFS)))
-    @ipy.slash_option(
-        name="base_link",
-        description="The base link",
-        opt_type=ipy.OptionType.STRING,
-        required=True
-    )
-    @ipy.slash_option(
-        name="builder",
-        description="Builder of the base",
-        opt_type=ipy.OptionType.USER,
-        required=True
-    )
-    async def base_set_builder(self, ctx: ipy.SlashContext, base_link: str, builder: ipy.User):
-        await ctx.defer(ephemeral=True)
-
-        if not validators.url(base_link):
-            await ctx.send(f"{ERROR_EMOJI} The link you have provided is invalid.", ephemeral=True)
-
-            return
-
-        base = await BaseLayout.find_one(BaseLayout.link == base_link)
-        if not base:
-            await ctx.send(missing_base_message(base_link))
-            return
-
-        await base.set({"builder_id": str(builder.id) if not builder.bot else None})
-
-        await ctx.send(f"{SUCCESS_EMOJI} You have successfully set {builder.mention} as the builder.")
-
-    @set_group.subcommand(sub_cmd_name="image", sub_cmd_description="Set the image of a base")
-    @ipy.check(has_any(ipy.has_any_role(*LVL1_ROLES), has_any_id(*WHITELISTED_STAFFS)))
-    @ipy.slash_option(
-        name="base_link",
-        description="The base link",
-        opt_type=ipy.OptionType.STRING,
-        required=True
-    )
-    @ipy.slash_option(
-        name="image_link",
-        description="The image link of the base",
-        opt_type=ipy.OptionType.STRING,
-        required=False
-    )
-    async def base_set_image(self, ctx: ipy.SlashContext, base_link: str, image_link: str | None = None):
-        await ctx.defer(ephemeral=True)
-
-        if not validators.url(base_link):
-            await ctx.send(f"{ERROR_EMOJI} The link you have provided is invalid.", ephemeral=True)
-
-            return
-
+        new_link = new_base_link.strip()
         base = await BaseLayout.find_one(BaseLayout.link == base_link)
         if not base:
             await ctx.send(missing_base_message(base_link), ephemeral=True)
             return
+        if error := renewal_link_error(base_link, new_link):
+            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+            return
+        if not await renew_base_link(base, new_link):
+            await ctx.send(f"{ERROR_EMOJI} This base was already renewed. Nothing changed.", ephemeral=True)
+            return
+        renewed = f"{SUCCESS_EMOJI} You have successfully renewed a base for `{base.district}`."
+        # The renewal is stored; a log that cannot be posted must not hide that.
+        try:
+            await self.send_base_renewal_log(base)
+        except ipy.errors.HTTPException:
+            logging.exception("Base %s was renewed but its renewal log was not posted", base.id)
+            renewed += f"\n{IMPORTANT_EMOJI} Renewed, but the log could not be posted."
+        await ctx.send(renewed, ephemeral=True)
 
+    @base.subcommand(sub_cmd_name="edit", sub_cmd_description="Change a base's quality, builder, image or expiry")
+    @ipy.check(has_any(ipy.has_any_role(*LVL1_ROLES), has_any_id(*WHITELISTED_STAFFS)))
+    @ipy.slash_option(
+        name="base_link",
+        description="Select a base or paste its link",
+        opt_type=ipy.OptionType.STRING,
+        autocomplete=True,
+        required=True
+    )
+    @ipy.slash_option(
+        name="quality",
+        description="The quality of the base",
+        opt_type=ipy.OptionType.STRING,
+        choices=BASE_QUALITY_CHOICES,
+    )
+    @ipy.slash_option(
+        name="builder",
+        description="Builder of the base; choosing a bot clears the builder",
+        opt_type=ipy.OptionType.USER,
+    )
+    @ipy.slash_option(
+        name="image_link",
+        description="A new image of the base",
+        opt_type=ipy.OptionType.STRING,
+    )
+    @ipy.slash_option(
+        name="recapture_image",
+        description="Take a new screenshot of the base",
+        opt_type=ipy.OptionType.BOOLEAN,
+    )
+    @ipy.slash_option(
+        name="expired",
+        description="Mark the base as expired now",
+        opt_type=ipy.OptionType.BOOLEAN,
+    )
+    async def base_edit(self, ctx: ipy.SlashContext, base_link: str, quality: str | None = None,
+                        builder: ipy.User | None = None, image_link: str | None = None,
+                        recapture_image: bool = False, expired: bool = False):
+        await ctx.defer(ephemeral=True)
+
+        if quality is None and builder is None and image_link is None and not recapture_image and not expired:
+            await ctx.send(f"{ERROR_EMOJI} Choose at least one field to change.", ephemeral=True)
+            return
+        if image_link is not None and recapture_image:
+            await ctx.send(f"{ERROR_EMOJI} Choose either `image_link` or `recapture_image`, not both.", ephemeral=True)
+            return
         if image_link is not None and "ephemeral-attachments" in image_link.split("/"):
             await ctx.send(f"{ERROR_EMOJI} The attachment link is marked as ephemeral.", ephemeral=True)
             return
+        base = await find_base(base_link)
+        if not base:
+            await ctx.send(missing_base_message(base_link), ephemeral=True)
+            return
 
+        changes: dict[str, object] = {}
+        lines = []
+        if quality is not None:
+            changes["quality"] = quality
+            lines.append(f"**Quality:** {base.quality} → {quality}")
+        if builder is not None:
+            builder_id = None if builder.bot else str(builder.id)
+            changes["builder_id"] = builder_id
+            lines.append(f"**Builder:** {_mention(base.builder_id)} → {_mention(builder_id)}")
+        if expired:
+            changes["expiration_date"] = datetime.now().timestamp()
+            lines.append(f"**Expires:** <t:{int(base.expiration_date)}:R> → now")
+
+        if image_link is not None or recapture_image:
+            file_msg = await self._upload_base_image(ctx, base, image_link)
+            if file_msg is None:
+                return
+            try:
+                # One conditional write, so the fields never land without the image or the image without them.
+                await replace_source(base, file_msg.attachments[0].url, base.district,
+                                     attachment=attachment_identity(file_msg), metadata=changes)
+            except FingerprintError as error:
+                await ctx.send(f"{ERROR_EMOJI} {error} Nothing was changed.", ephemeral=True)
+                return
+            lines.append("**Image:** replaced. Fingerprint extraction pending.")
+        else:
+            updated = await base.get_pymongo_collection().update_one(
+                {"_id": base.id, "link": base.link}, {"$set": changes},
+            )
+            if updated.matched_count == 0:
+                await ctx.send(f"{ERROR_EMOJI} This base changed or was removed. Nothing was changed.",
+                               ephemeral=True)
+                return
+
+        await ctx.send(f"{SUCCESS_EMOJI} The `{base.district}` base was updated.\n" + "\n".join(lines),
+                       ephemeral=True)
+
+    @base_edit.autocomplete(option_name="base_link")
+    async def base_edit_autocomplete(self, ctx: ipy.AutocompleteContext):
+        await self.base_autocomplete(ctx)
+
+    async def _upload_base_image(self, ctx: ipy.SlashContext, base: BaseLayout,
+                                 image_link: str | None) -> ipy.Message | None:
+        """Download `image_link` or recapture the base, then keep it in the owner's DMs; None once replied."""
         with tempfile.TemporaryDirectory(prefix="base-screenshot-") as directory:
             temp_path = os.path.join(directory, "image")
             if image_link is not None:
                 downloaded = await download_base_screenshot(self.bot, ctx, image_link, temp_path)
             else:
                 downloaded = await capture_base_screenshot(
-                    base_link, str(ctx.author.id), temp_path, ctx=ctx, keep_secret=base.quality == "Private",
+                    base.link, str(ctx.author.id), temp_path, ctx=ctx, keep_secret=base.quality == "Private",
                 )
                 if not downloaded:
-                    await ctx.send(f"{ERROR_EMOJI} Screenshot unavailable. Your previous image was kept.",
-                                   ephemeral=True)
+                    await ctx.send(f"{ERROR_EMOJI} Screenshot unavailable. Nothing was changed.", ephemeral=True)
             if not downloaded:
-                return
+                return None
             try:
                 file_msg = await self.bot.owner.send(file=ipy.File(temp_path), silent=True)
             except ipy.errors.HTTPException:
                 if image_link is not None:
                     raise
-                await ctx.send(f"{ERROR_EMOJI} The screenshot could not be uploaded. Your previous image was kept.",
+                await ctx.send(f"{ERROR_EMOJI} The screenshot could not be uploaded. Nothing was changed.",
                                ephemeral=True)
-                return
-            if not file_msg.attachments:
-                await ctx.send(f"{ERROR_EMOJI} Something went wrong when uploading the image.", ephemeral=True)
-                return
-
-        await replace_source(base, file_msg.attachments[0].url, base.district,
-                             attachment=attachment_identity(file_msg))
-
-        await ctx.send(f"{SUCCESS_EMOJI} Screenshot saved. Fingerprint extraction pending.", ephemeral=True)
+                return None
+        if not file_msg.attachments:
+            await ctx.send(f"{ERROR_EMOJI} Something went wrong when uploading the image. Nothing was changed.",
+                           ephemeral=True)
+            return None
+        return file_msg
 
     @ipy.Task.create(ipy.IntervalTrigger(hours=24))
     async def base_expiration_warning(self):
@@ -560,6 +572,7 @@ class BaseManagementCommands:
         await ctx.send_modal(modal)
 
     @ipy.modal_callback("renew_base_modal")
+    @ipy.check(has_any(ipy.has_any_role(*LVL1_ROLES), has_any_id(*WHITELISTED_STAFFS)))
     async def base_renew_modal(self, ctx: ipy.ModalContext, **response):
         # The form is opened from the public reminder, and the reminder shows the outcome.
         await ctx.defer(edit_origin=True)
@@ -567,46 +580,18 @@ class BaseManagementCommands:
         old_link = extract_base_link(ctx.message.embeds[0].fields[0].value)
         new_link = response.get("renewed_link", "").strip()
         # An empty field extends the expiry and keeps the current link.
-        if new_link:
-            new_district = parse_base_district(new_link)
-            if new_district is None:
-                await reply_privately(ctx, f"{ERROR_EMOJI} The link you have provided does not look like a Clash of "
-                                           f"Clans base link.")
-                return
-
-            old_district = parse_base_district(old_link)
-            if old_district is None:
-                await reply_privately(ctx, f"{ERROR_EMOJI} The original base link is invalid. "
-                                           f"Reopen the base to renew it.")
-                return
-            if old_district != new_district:
-                await reply_privately(ctx, f"{ERROR_EMOJI} Your district of your renewed link is incorrect. The "
-                                           f"district of the link you provided is `{new_district}`, but the "
-                                           f"expected district is `{old_district}`.")
-                return
-
-            if old_link == new_link:
-                await reply_privately(ctx, f"{ERROR_EMOJI} The new link you have entered is the same as the old link.")
-                return
+        if new_link and (error := renewal_link_error(old_link, new_link)):
+            await reply_privately(ctx, f"{ERROR_EMOJI} {error}")
+            return
 
         base = await BaseLayout.find_one(BaseLayout.link == old_link)
         if not base:
             await reply_privately(ctx, f"{ERROR_EMOJI} The original base could not be found "
                                        f"(it may have been deleted).")
             return
-
-        changes = {"expiration_date": datetime.now().timestamp() + 15 * 86400}
-        if new_link:
-            changes["link"] = new_link
-        # Conditioned on the state this form read, so two staff renewing the same reminder cannot both apply.
-        renewed = await base.get_pymongo_collection().update_one(
-            {"_id": base.id, "link": old_link, "expiration_date": base.expiration_date}, {"$set": changes},
-        )
-        if renewed.matched_count == 0:
+        if not await renew_base_link(base, new_link or None):
             await reply_privately(ctx, f"{ERROR_EMOJI} This base was already renewed. Nothing changed.")
             return
-        base.expiration_date = changes["expiration_date"]
-        base.link = changes.get("link", base.link)
 
         embed = ctx.message.embeds[0]
         expires = ipy.Timestamp.fromtimestamp(base.expiration_date).format(ipy.TimestampStyles.RelativeTime)

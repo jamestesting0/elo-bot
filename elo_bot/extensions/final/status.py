@@ -77,14 +77,6 @@ class Status:
         await ctx.send(f"{IMPORTANT_EMOJI} " + "\n".join(pending) if pending else
                        f"{SUCCESS_EMOJI} Final updates are complete.", ephemeral=True)
 
-    @final.subcommand(sub_cmd_name="end", sub_cmd_description="Archive the completed Final")
-    @ipy.check(ipy.has_any_role(*LVL1_ROLES))
-    @final_action
-    async def final_end(self, ctx: SlashContext):
-        await ctx.defer(ephemeral=True)
-        edition = await self._ongoing_edition(ctx, access="manager")
-        await self._confirm_final_action(ctx, edition, "end")
-
     @final.subcommand(sub_cmd_name="cancel", sub_cmd_description="Cancel new work and refund undecided markets")
     @slash_option(name="reason", description="Cancellation reason", opt_type=OptionType.STRING, required=True, max_length=300)
     @ipy.check(ipy.has_any_role(*LVL1_ROLES))

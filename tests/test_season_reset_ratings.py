@@ -1,6 +1,6 @@
 import unittest
 from copy import deepcopy
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import interactions as ipy
 from types import SimpleNamespace
@@ -8,7 +8,9 @@ from beanie.odm.settings.document import DocumentSettings
 from pymongo.errors import OperationFailure
 from pymongo.read_concern import ReadConcern
 
+from elo_bot.extensions import season as season_commands
 from elo_bot.extensions.season import SeasonCommands
+from tests._contexts import confirm_prompts, prompt_outcome
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from elo_bot.core.finals import FinalError
 from elo_bot.db import Player, Season
@@ -107,7 +109,9 @@ class TestSeasonResetRatings(unittest.IsolatedAsyncioTestCase):
         season_query = MagicMock()
         season_query.sort.return_value.first_or_none = AsyncMock(return_value=None)
         collection = MagicMock(find_one_and_update=AsyncMock(side_effect=write))
-        ctx = MagicMock(spec=ipy.SlashContext, id=123, defer=AsyncMock(), send=AsyncMock(side_effect=send))
+        ctx = MagicMock(spec=ipy.SlashContext, id=123, defer=AsyncMock(), send=AsyncMock())
+        used = confirm_prompts(self, season_commands)
+        used.edit_origin.side_effect = send
         cog = SeasonCommands(MagicMock(ext={}, get_ext=MagicMock(return_value=None)))
 
         async def transaction(action):
@@ -126,7 +130,8 @@ class TestSeasonResetRatings(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(get_archive.await_args.kwargs["session"], session)
         find_players.assert_called_once_with(session=session)
-        find_seasons.assert_called_once_with(session=session)
+        # Once before the prompt for the season it confirms, then inside the transaction.
+        self.assertEqual(find_seasons.call_args_list, [call(), call(session=session)])
 
         # Then: committed ratings obey the ceiling without rewriting peaks or historical ratings.
         for index, (elo, peak, expected) in enumerate(cases):
@@ -139,8 +144,8 @@ class TestSeasonResetRatings(unittest.IsolatedAsyncioTestCase):
             {str(index): elo for index, (elo, _, _) in enumerate(cases)},
         )
         self.assertEqual(events[-2:], ["archive", "success"])
-        ctx.send.assert_awaited_once()
-        self.assertTrue(ctx.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
+        used.edit_origin.assert_awaited_once()
+        self.assertTrue(prompt_outcome(used).startswith(str(SUCCESS_EMOJI)))
 
 
 class TestSeasonResetFeedback(unittest.IsolatedAsyncioTestCase):
@@ -148,6 +153,8 @@ class TestSeasonResetFeedback(unittest.IsolatedAsyncioTestCase):
         self.leaderboard = SimpleNamespace(refresh_cache=AsyncMock())
         self.cog = SeasonCommands(MagicMock(ext={}, get_ext=MagicMock(return_value=self.leaderboard)))
         self.ctx = MagicMock(spec=ipy.SlashContext, id=123, defer=AsyncMock(), send=AsyncMock())
+        self.used = confirm_prompts(self, season_commands)
+        self.enterContext(patch.object(SeasonCommands, "_latest_season_number", new=AsyncMock(return_value=0)))
 
     async def invoke(self):
         await self.cog.season_reset.callback.func(self.cog, self.ctx, start_date="1", end_date="2")
@@ -162,14 +169,14 @@ class TestSeasonResetFeedback(unittest.IsolatedAsyncioTestCase):
 
         players.assert_not_called()
         self.leaderboard.refresh_cache.assert_not_awaited()
-        self.assertTrue(self.ctx.send.await_args.args[0].startswith(str(ERROR_EMOJI)))
-        self.assertIn("No ratings were reset", self.ctx.send.await_args.args[0])
+        self.assertTrue(prompt_outcome(self.used).startswith(str(ERROR_EMOJI)))
+        self.assertIn("No ratings were reset", prompt_outcome(self.used))
 
     async def test_exhausted_commit_retries_require_majority_receipt(self):
         failure = OperationFailure("commit unknown", details={"errorLabels": ["UnknownTransactionCommitResult"]})
         for archive in (None, {"season_number": 1}):
             with self.subTest(archived=archive is not None):
-                self.ctx.send.reset_mock()
+                self.used.edit_origin.reset_mock()
                 self.leaderboard.refresh_cache.reset_mock()
                 find_one = AsyncMock(return_value=archive)
                 collection = MagicMock()
@@ -183,7 +190,7 @@ class TestSeasonResetFeedback(unittest.IsolatedAsyncioTestCase):
                 find_one.assert_awaited_once()
                 if archive is None:
                     self.leaderboard.refresh_cache.assert_not_awaited()
-                    self.assertIn("Check the latest season archive", self.ctx.send.await_args.args[0])
+                    self.assertIn("Check the latest season archive", prompt_outcome(self.used))
                 else:
                     self.leaderboard.refresh_cache.assert_awaited_once()
-                    self.assertIn("season 1 is recorded", self.ctx.send.await_args.args[0])
+                    self.assertIn("season 1 is recorded", prompt_outcome(self.used))

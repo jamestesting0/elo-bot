@@ -8,7 +8,6 @@ from beanie import Document, PydanticObjectId
 from beanie.odm.settings.document import DocumentSettings
 from pymongo.results import DeleteResult, UpdateResult
 
-import elo_bot.extensions.preset as preset_commands
 import elo_bot.features.bases.layouts.private as layouts_private
 import elo_bot.features.bases.layouts.queries as layouts_queries
 from elo_bot.config.emojis import SUCCESS_EMOJI
@@ -47,7 +46,7 @@ class TestPrivateBaseActionIdentity(unittest.IsolatedAsyncioTestCase):
             return_value=SimpleNamespace(id=111, display_name="Builder"),
         )
         self.ctx.message.embeds = [base_manage_module.construct_base_embed(
-            self.shown, names={"111": "**[Builder](<https://discordapp.com/users/111?tab=wishlist>)**"},
+            self.shown, names={"111": "**[Builder](<https://discordapp.com/users/111>)**"},
         )]
         self.ctx.message.components = [ipy.ActionRow(ipy.Button(
             style=ipy.ButtonStyle.SUCCESS, label="Preset Add", custom_id="p_base_preset|Any|0",
@@ -61,8 +60,7 @@ class TestPrivateBaseActionIdentity(unittest.IsolatedAsyncioTestCase):
         self.player_model.find_one = AsyncMock(return_value=self.player)
         for module, name, value in ((layouts_queries, "BaseLayout", self.base_model),
                                     (layouts_private, "BaseLayout", self.base_model),
-                                    (layouts_private, "Player", self.player_model),
-                                    (preset_commands, "Player", self.player_model)):
+                                    (layouts_private, "Player", self.player_model)):
             self.enterContext(patch.object(module, name, value))
         self.enterContext(patch_family(BASE_MODULE_FAMILY, "BaseLayout", self.base_model))
         self.enterContext(patch_family(BASE_MODULE_FAMILY, "Player", self.player_model))
@@ -276,25 +274,15 @@ class TestPrivateBaseActionIdentity(unittest.IsolatedAsyncioTestCase):
         # Then: it shows the remaining base and leaves a usable bound control.
         self.assertIn(self.shown.link, self.ctx.edit.await_args.kwargs["embed"].description)
 
-    async def test_remove_all_presets_explicitly_writes_empty_mapping(self) -> None:
-        # Given: the player has a persisted base preset.
-        self.player.base_presets = {self.shown.district: self.shown}
-        self.player._save_state()
-        cog = preset_commands.PresetCommands(MagicMock())
-        # When: the command removes all presets.
-        await cog.preset_base_remove_all.callback.func(cog, self.ctx)
-        # Then: Mongo receives an explicit clear, even though Beanie ignores removed dict keys.
-        self.assertEqual(self.player_set.await_args.args[0], {"base_presets": {}})
-
     async def test_builder_edit_writes_only_builder_identity(self) -> None:
         # Given: this snapshot predates independent defense records and a renewal.
         self.base_model.find_one.return_value = self.shown
-        self.collection.find_one_and_update = AsyncMock(return_value=self.shown.model_dump(by_alias=True))
+        self.collection.update_one = AsyncMock(return_value=SimpleNamespace(matched_count=1))
         builder = SimpleNamespace(id=222, bot=False, mention="<@222>")
         # When: an operator changes only the builder.
-        await self.cog.base_set_builder.callback.func(self.cog, self.ctx, BASE_LINK, builder)
+        await self.cog.base_edit.callback.func(self.cog, self.ctx, BASE_LINK, builder=builder)
         # Then: neither records nor the expiration can be overwritten by that edit.
-        update = self.collection.find_one_and_update.await_args.args[1]
+        update = self.collection.update_one.await_args.args[1]
         self.assertEqual(update, {"$set": {"builder_id": "222"}})
 
     async def test_remove_and_delete_preserve_preset_replaced_at_write_boundary(self) -> None:

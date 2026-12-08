@@ -5,6 +5,7 @@ import interactions as ipy
 from interactions.models.discord.enums import EmbedType
 
 from elo_bot.discord import runtime
+from elo_bot.discord.interactions import RoleSnapshotComponentContext
 from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.config.ids import ELO_BLACKLIST_ROLE
 from elo_bot.config.settings import TOKENS
@@ -73,6 +74,7 @@ def create_client(version: str) -> ipy.Client:
         send_not_ready_messages=True,
         show_ratelimit_tracebacks=True,
         delete_unused_application_cmds=runtime.VERSION == "main",
+        component_context=RoleSnapshotComponentContext,
         activity=ipy.Activity(
             name="DM your feedback to @jamestesting",
             type=ipy.ActivityType.PLAYING,

@@ -70,7 +70,7 @@ class TestDistrictAutostartCommands(unittest.IsolatedAsyncioTestCase):
                       new_callable=AsyncMock) as host_district,
         ):
             match_model.find_one = AsyncMock(return_value=match)
-            await self.match_cog.match_war_autostart.callback.func(
+            await self.match_cog.match_autostart.callback.func(
                 self.match_cog,
                 ctx,
                 player=0,
@@ -92,7 +92,7 @@ class TestDistrictAutostartCommands(unittest.IsolatedAsyncioTestCase):
                       new_callable=AsyncMock) as host_district,
         ):
             match_model.find_one = AsyncMock(return_value=match)
-            await self.match_cog.match_war_autostart.callback.func(
+            await self.match_cog.match_autostart.callback.func(
                 self.match_cog,
                 ctx,
                 player=0,
@@ -113,7 +113,7 @@ class TestDistrictAutostartCommands(unittest.IsolatedAsyncioTestCase):
                 patch_sites(('elo_bot.features.hosting.live.helper_live.is_match_finished', 'elo_bot.features.hosting.live.live_start.is_match_finished', 'elo_bot.features.hosting.war.helper_host.is_match_finished', 'elo_bot.extensions.match.bases.is_match_finished', 'elo_bot.extensions.match.base_store.is_match_finished', 'elo_bot.extensions.match.hosting.is_match_finished', 'elo_bot.extensions.match.settings.is_match_finished', 'elo_bot.features.matches.occupancy.is_match_finished'), return_value=False),
                 patch_sites(('elo_bot.extensions.match.base_store.try_reserve_resource_match_side', 'elo_bot.extensions.match.hosting.try_reserve_resource_match_side', 'elo_bot.features.matches.resources.try_reserve_resource_match_side'),
                       new=AsyncMock(return_value=side)),
-                patch_sites(('elo_bot.extensions.match.base_store.try_reserve_resource_clan', 'elo_bot.extensions.match.hosting.try_reserve_resource_clan', 'elo_bot.extensions.match.settings.try_reserve_resource_clan', 'elo_bot.features.matches.resources.try_reserve_resource_clan'),
+                patch_sites(('elo_bot.extensions.match.base_store.try_reserve_resource_clan', 'elo_bot.extensions.match.hosting.try_reserve_resource_clan', 'elo_bot.features.matches.resources.try_reserve_resource_clan'),
                       new_callable=AsyncMock) as reserve_clan,
                 patch_sites(('elo_bot.extensions.match.base_store.confirm_pending_opponent_bases', 'elo_bot.extensions.match.hosting.confirm_pending_opponent_bases'),
                       new_callable=AsyncMock) as confirm_bases,
@@ -121,7 +121,7 @@ class TestDistrictAutostartCommands(unittest.IsolatedAsyncioTestCase):
                       new_callable=AsyncMock) as host_district,
         ):
             match_model.find_one = AsyncMock(return_value=match)
-            await self.match_cog.match_war_autostart.callback.func(
+            await self.match_cog.match_autostart.callback.func(
                 self.match_cog,
                 ctx,
                 player=0,
@@ -204,7 +204,7 @@ class TestDistrictAutostartCommands(unittest.IsolatedAsyncioTestCase):
                 ):
                     match_model.find_one = AsyncMock(return_value=match)
                     if is_war:
-                        await self.match_cog.match_war_autostart.callback.func(
+                        await self.match_cog.match_autostart.callback.func(
                             self.match_cog,
                             ctx,
                             **kwargs,
@@ -236,7 +236,7 @@ class TestDistrictAutostartCommands(unittest.IsolatedAsyncioTestCase):
                 patch_sites(('elo_bot.features.hosting.live.helper_live.is_match_finished', 'elo_bot.features.hosting.live.live_start.is_match_finished', 'elo_bot.features.hosting.war.helper_host.is_match_finished', 'elo_bot.extensions.match.bases.is_match_finished', 'elo_bot.extensions.match.base_store.is_match_finished', 'elo_bot.extensions.match.hosting.is_match_finished', 'elo_bot.extensions.match.settings.is_match_finished', 'elo_bot.features.matches.occupancy.is_match_finished'), return_value=False),
                 patch_sites(('elo_bot.extensions.match.base_store.try_reserve_resource_match_side', 'elo_bot.extensions.match.hosting.try_reserve_resource_match_side', 'elo_bot.features.matches.resources.try_reserve_resource_match_side'),
                       new=AsyncMock(side_effect=[side0, side1])),
-                patch_sites(('elo_bot.extensions.match.base_store.try_reserve_resource_clan', 'elo_bot.extensions.match.hosting.try_reserve_resource_clan', 'elo_bot.extensions.match.settings.try_reserve_resource_clan', 'elo_bot.features.matches.resources.try_reserve_resource_clan'),
+                patch_sites(('elo_bot.extensions.match.base_store.try_reserve_resource_clan', 'elo_bot.extensions.match.hosting.try_reserve_resource_clan', 'elo_bot.features.matches.resources.try_reserve_resource_clan'),
                       new_callable=AsyncMock) as reserve_clan,
                 patch('elo_bot.extensions.match.hosting.live_start.start_live_match',
                       new_callable=AsyncMock) as start_live,

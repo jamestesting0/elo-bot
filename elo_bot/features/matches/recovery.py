@@ -1,18 +1,23 @@
 from elo_bot.discord.message_edits import MessageEditUnconfirmed, edit_channel_message
 from elo_bot.core.finals import is_final_match
 from copy import deepcopy
+from datetime import datetime
 import logging
 
 import interactions as ipy
 from pymongo.errors import PyMongoError
 
 from elo_bot.config.ids import MATCH_CHANNEL
+from elo_bot.config.presentation import FOOTER_TEXT
+from elo_bot.discord.embeds import embed_color, footer_image
+from elo_bot.features.hosting.start_ui import SCHEDULED_START, start_components
 from elo_bot.features.matches.message_lock import match_message_lock
 from elo_bot.features.matches.messages import (
     _PUBLICATION_PLACEHOLDERS, has_match_controls, link_rows, mark_match_message_ended, match_message_embeds,
     match_title, match_title_parts, reason_description,
 )
 from elo_bot.features.matches.publication_state import restore_match_publication
+from elo_bot.features.matches.timing import awaiting_scheduled_start, hosting_started
 from elo_bot.core.match_results import is_match_decided, is_valid_match_result_entry
 from elo_bot.db import Match
 from elo_bot.db.final_models import FinalMatchResult
@@ -89,8 +94,55 @@ async def _attempt_repair_message(message: ipy.Message, *, bound: bool, ended: b
             return
         await _repair_message(message, bound=bound, ended=ended, active=active, clear_controls=clear_controls,
                               description=description)
+        if bound and not ended and match is not None and player is not None and _lacks_store_result(message, match,
+                                                                                                     player):
+            await edit_channel_message(
+                message, components=start_components(match, player, show_clan_select=True, scheduled=True))
     except (ipy.errors.HTTPException, PyMongoError, MessageEditUnconfirmed):
         logging.exception("Unable to repair match message %s; retrying on the next sweep", message.id)
+
+
+def _lacks_store_result(message: ipy.Message, match: Match, player: int) -> bool:
+    """A war schedule posted before scheduled war sides offered Store Result, which staff need there."""
+    if not match.is_war or not awaiting_scheduled_start(match, player):
+        return False
+    custom_ids = {getattr(component, "custom_id", None) for row in message.components
+                  for component in getattr(row, "components", ())}
+    return (f"{SCHEDULED_START}|{match.token}|{player}" in custom_ids
+            and f"match_result_store|{match.token}|{player}" not in custom_ids)
+
+
+# A live start publishes its thread message right after it commits; give it that long before repairing it.
+UNBOUND_START_GRACE_SECONDS = 120
+
+
+async def _publish_unbound_live_start(channel: ipy.GuildText, match: Match) -> None:
+    """Post the controls, Abort among them, for a live start that committed without a bound thread message."""
+    started = match.times[0]
+    time = (f"{ipy.Timestamp.fromtimestamp(started).format(ipy.TimestampStyles.LongDateTime)}\n"
+            f"{ipy.Timestamp.fromtimestamp(started).format(ipy.TimestampStyles.RelativeTime)}")
+    fields = [ipy.EmbedField(name="**Time**", value=time)]
+    if match.hosts[0]:
+        fields.append(ipy.EmbedField(name="**Host**", value=f"<@{match.hosts[0]}>"))
+    if match.host_clans[0]:
+        fields.append(ipy.EmbedField(name="**Host Clan**", value=match.host_clans[0]))
+    embed = ipy.Embed(title=match_title("**Match Started**", match.final_node_id), fields=fields,
+                      color=embed_color(), footer=ipy.EmbedFooter(text=FOOTER_TEXT, icon_url=footer_image()))
+    message = await channel.send(embed=embed, components=start_components(match, 0, show_clan_select=True))
+    # The whole list is written, conditioned on the list that was read (or on its absence, which reads as the
+    # default): a dotted index into a missing list would store an object instead.
+    old_msgs = [int(message.id), *match.old_msgs[1:]]
+    bound = await match.get_pymongo_collection().update_one(
+        {"_id": match.id, "is_war": False, "times.0": started,
+         "$or": [{"old_msgs": match.old_msgs}, {"old_msgs": {"$exists": False}}]},
+        {"$set": {"old_msgs": old_msgs}},
+    )
+    if bound.matched_count != 1:
+        await message.delete()
+        return
+    match.old_msgs = old_msgs
+    logging.warning("Posted the missing thread message %s for live match %s", message.id, match.token)
+    await message.pin()
 
 
 async def _repair_match(bot: ipy.Client, match: Match) -> None:
@@ -107,6 +159,10 @@ async def _repair_match(bot: ipy.Client, match: Match) -> None:
     channel = await bot.fetch_channel(int(match.thread))
     if channel is None:
         return
+    # Only a started live match: a scheduled one keeps its schedule post until it starts.
+    if (not match.is_war and match.times[0] and hosting_started(match, 0) and not ended and not match.old_msgs[0]
+            and datetime.now().timestamp() - match.times[0] > UNBOUND_START_GRACE_SECONDS):
+        await _publish_unbound_live_start(channel, match)
     bound = {int(message_id): player for player, message_id in enumerate(match.old_msgs) if message_id}
     seen: set[int] = set()
     async for message in channel.history(limit=0):

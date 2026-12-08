@@ -208,7 +208,7 @@ class TestMatchEdit(unittest.IsolatedAsyncioTestCase):
                 with patch.object(Match, "get", AsyncMock(return_value=resubmitting)), \
                         patch.object(Match, "find_one", AsyncMock(
                             side_effect=lambda query, *_a, **_k: resubmitting if "$or" in query else None)) as by_id:
-                    message = await cog._delete_match("7", PLAYER_DATA_BOUNDARY.generation)
+                    message = await cog._delete_match("7", PLAYER_DATA_BOUNDARY.generation, draft.original)
                     with self.assertRaisesRegex(MatchEditError, "being recorded"):
                         await save_match_edit(draft, PLAYER_DATA_BOUNDARY.generation)
 

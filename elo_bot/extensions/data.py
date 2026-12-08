@@ -1,3 +1,4 @@
+import logging
 import anyio
 from beanie.odm.operators.update.general import Set
 
@@ -20,10 +21,12 @@ from weakref import WeakValueDictionary
 from datetime import datetime
 
 import coc
+from pymongo import ReturnDocument
 import json
 from elo_bot.core.match_results import is_valid_match_result_entry
 from elo_bot.core.parsing import past_timestamp
 from elo_bot.discord.files import memory_file
+from elo_bot.discord.interactions import confirm_prompt
 from elo_bot.discord.members import fetch_member_otherwise_user
 from elo_bot.features.results.edit_ui import (
     DELETE_PROMPT,
@@ -100,39 +103,8 @@ class DataCommands(ipy.Extension):
 
     edit_group = base.group(name="edit", description="")
 
-    @edit_group.subcommand(sub_cmd_name="highest-elo", sub_cmd_description="Edit the player's highest elo")
-    @ipy.check(ipy.has_any_role(*LVL1_ROLES))
-    @ipy.slash_option(
-        name="user",
-        description="A user registered in the elo system",
-        opt_type=ipy.OptionType.USER,
-        required=True
-    )
-    @ipy.slash_option(
-        name="highest_elo",
-        description="The new highest elo of the user",
-        opt_type=ipy.OptionType.INTEGER,
-        min_value=0,
-        required=True
-    )
-    async def data_edit_highest_elo(self, ctx: ipy.SlashContext, user: ipy.User, highest_elo: int):
-        await ctx.defer(ephemeral=True)
-
-        player = await Player.find_one(Player.user_id == str(user.id))
-        if not player:
-            await ctx.send(f"{ERROR_EMOJI} The user is not registered in the elo system.", ephemeral=True)
-
-            return
-
-        old_highest_elo = player.highest_elo
-        player.highest_elo = highest_elo
-        await player.save_changes()
-
-        await ctx.send(f"{SUCCESS_EMOJI} **{user}**'s highest elo is now changed: "
-                       f"`{old_highest_elo}` → `{player.highest_elo}`", ephemeral=True)
-
-    @edit_group.subcommand(sub_cmd_name="elo", sub_cmd_description="Edit the player's elo")
-    @ipy.check(ipy.has_any_role(*LVL1_ROLES))
+    @edit_group.subcommand(sub_cmd_name="player", sub_cmd_description="Edit a player's Elo, priority or tag")
+    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
     @ipy.slash_option(
         name="user",
         description="A user registered in the elo system",
@@ -144,107 +116,86 @@ class DataCommands(ipy.Extension):
         description="The new elo of the user",
         opt_type=ipy.OptionType.INTEGER,
         min_value=0,
-        required=True
     )
-    async def data_edit_elo(self, ctx: ipy.SlashContext, user: ipy.User, elo: int):
-        await ctx.defer(ephemeral=True)
-
-        player = await Player.find_one(Player.user_id == str(user.id))
-        if not player:
-            await ctx.send(f"{ERROR_EMOJI} The user is not registered in the elo system.", ephemeral=True)
-
-            return
-
-        old_elo = player.elo
-        player.elo = elo
-        if player.elo > player.highest_elo:
-            player.highest_elo = player.elo
-        await player.save_changes()
-
-        await ctx.send(f"{SUCCESS_EMOJI} **{user}**'s elo is now changed: "
-                       f"`{old_elo}` → `{player.elo}`", ephemeral=True)
-
-    @edit_group.subcommand(sub_cmd_name="priority", sub_cmd_description="Edit player's ability to enter priority queue")
-    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
     @ipy.slash_option(
-        name="user",
-        description="A user registered in the elo system",
-        opt_type=ipy.OptionType.USER,
-        required=True
+        name="highest_elo",
+        description="The new highest elo of the user",
+        opt_type=ipy.OptionType.INTEGER,
+        min_value=0,
     )
     @ipy.slash_option(
         name="priority",
-        description="Change the player's priority status",
+        description="Whether the player can enter the priority queue",
         opt_type=ipy.OptionType.BOOLEAN,
-        required=True
-    )
-    async def data_edit_priority(self, ctx: ipy.SlashContext, user: ipy.User, priority: bool):
-        await ctx.defer(ephemeral=True)
-
-        player = await Player.find_one(Player.user_id == str(user.id))
-        if not player:
-            await ctx.send(f"{ERROR_EMOJI} The user is not registered in the elo system.", ephemeral=True)
-
-            return
-
-        player.priority = priority
-        await player.save_changes()
-
-        await ctx.send(f"{SUCCESS_EMOJI} **{user}**'s priority status is now changed to `{priority}`",
-                       ephemeral=True)
-
-    @edit_group.subcommand(sub_cmd_name="tag", sub_cmd_description="Edit a player's in-game tag")
-    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
-    @ipy.slash_option(
-        name="user",
-        description="A user registered in the elo system",
-        opt_type=ipy.OptionType.USER,
-        required=True
     )
     @ipy.slash_option(
         name="player_tag",
         description="The player's new in-game tag",
         opt_type=ipy.OptionType.STRING,
-        required=True
     )
-    async def data_edit_tag(self, ctx: ipy.SlashContext, user: ipy.User, player_tag: str):
+    async def data_edit_player(self, ctx: ipy.SlashContext, user: ipy.User, elo: int | None = None,
+                               highest_elo: int | None = None, priority: bool | None = None,
+                               player_tag: str | None = None):
         await ctx.defer(ephemeral=True)
 
-        player_doc = await Player.find_one(Player.user_id == str(user.id))
-        if not player_doc:
+        if elo is None and highest_elo is None and priority is None and player_tag is None:
+            await ctx.send(f"{ERROR_EMOJI} Choose at least one field to change.", ephemeral=True)
+            return
+        # Elo edits stay with the staff who could make them before the commands merged.
+        if (elo is not None or highest_elo is not None) and not await ipy.has_any_role(*LVL1_ROLES)(ctx):
+            await ctx.send(f"{ERROR_EMOJI} You do not have permission to run this command!", ephemeral=True)
+            return
+
+        player = await Player.find_one(Player.user_id == str(user.id))
+        if not player:
             await ctx.send(f"{ERROR_EMOJI} The user is not registered in the elo system.", ephemeral=True)
-
             return
 
-        try:
-            coc_player: coc.Player = await self.coc_client.get_player(player_tag)
-        except coc.errors.NotFound:
-            await ctx.send(f"{ERROR_EMOJI} The player tag you have provided is invalid.", ephemeral=True)
+        changes = {}
+        if player_tag is not None:
+            try:
+                coc_player: coc.Player = await self.coc_client.get_player(player_tag)
+            except coc.errors.NotFound:
+                await ctx.send(f"{ERROR_EMOJI} The player tag you have provided is invalid.", ephemeral=True)
+                return
+            except coc.errors.Maintenance:
+                await ctx.send(f"{ERROR_EMOJI} Please try again after the maintenance break has ended.",
+                               ephemeral=True)
+                return
+            if coc_player.tag == player.tag:
+                await ctx.send(f"{ERROR_EMOJI} The player tag is already linked to the chosen user.",
+                               ephemeral=True)
+                return
+            if await Player.find_one(Player.tag == coc_player.tag):
+                await ctx.send(f"{ERROR_EMOJI} The player tag is already linked to another player.",
+                               ephemeral=True)
+                return
+            changes["tag"] = coc_player.tag
+            changes["last_known_name"] = coc_player.name
+        if elo is not None:
+            changes["elo"] = elo
+        if highest_elo is not None:
+            # A chosen Elo above the chosen highest Elo lifts it to the Elo.
+            changes["highest_elo"] = max(highest_elo, elo) if elo is not None else highest_elo
+        if priority is not None:
+            changes["priority"] = priority
+        update = {"$set": changes}
+        if elo is not None and highest_elo is None:
+            # Raising the Elo lifts the stored highest Elo, which another write may have raised since it was read.
+            update["$max"] = {"highest_elo": elo}
+        stored = await Player.get_pymongo_collection().find_one_and_update(
+            {"_id": player.id}, update, return_document=ReturnDocument.AFTER)
+        if stored is None:
+            await ctx.send(f"{ERROR_EMOJI} The user is no longer registered. Nothing was changed.", ephemeral=True)
             return
-        except coc.errors.Maintenance:
-            await ctx.send(f"{ERROR_EMOJI} Please try again after the maintenance break has ended.",
-                           ephemeral=True)
-            return
 
-        if coc_player.tag == player_doc.tag:
-            await ctx.send(f"{ERROR_EMOJI} The player tag is already linked to the chosen user.",
-                           ephemeral=True)
-
-            return
-
-        existing_player = await Player.find_one(Player.tag == coc_player.tag)
-        if existing_player:
-            await ctx.send(f"{ERROR_EMOJI} The player tag is already linked to another player.",
-                           ephemeral=True)
-
-            return
-
-        player_doc.tag = coc_player.tag
-        player_doc.last_known_name = coc_player.name
-        await player_doc.save_changes()
-
-        await ctx.send(f"{SUCCESS_EMOJI} The **{user}**'s in-game tag is now changed to "
-                       f"`{coc_player.tag}`.", ephemeral=True)
+        labels = {"tag": "Tag", "elo": "Elo", "highest_elo": "Highest Elo", "priority": "Priority"}
+        # A highest Elo the Elo did not lift is not listed as changed, even if another write raised it.
+        lifted = "$max" in update and stored.get("highest_elo") == elo != player.highest_elo
+        lines = [f"**{label}:** `{getattr(player, field)}` → `{stored.get(field)}`" for field, label in labels.items()
+                 if field in changes or field == "highest_elo" and lifted]
+        await ctx.send(f"{SUCCESS_EMOJI} **{user}**'s player data is now changed.\n" + "\n".join(lines),
+                       ephemeral=True)
 
     @edit_group.subcommand(sub_cmd_name="match", sub_cmd_description="Edit a recorded match")
     @ipy.check(ipy.has_any_role(*LVL1_ROLES))
@@ -423,7 +374,7 @@ class DataCommands(ipy.Extension):
         exported = json.dumps(recorded_match.model_dump(mode="json"), indent=4).encode()
         await ctx.send(file=memory_file(exported, f"{recorded_match.id}.json"), ephemeral=True)
 
-    @edit_group.subcommand(sub_cmd_name="player", sub_cmd_description="Edit a player's user ID")
+    @edit_group.subcommand(sub_cmd_name="user-id", sub_cmd_description="Move a player to another user ID")
     @ipy.check(ipy.has_any_role(*LVL1_ROLES))
     @ipy.slash_option(
         name="old_user_id",
@@ -437,7 +388,7 @@ class DataCommands(ipy.Extension):
         opt_type=ipy.OptionType.STRING,
         required=True
     )
-    async def data_edit_player(self, ctx: ipy.SlashContext, old_user_id: str, new_user_id: str):
+    async def data_edit_user_id(self, ctx: ipy.SlashContext, old_user_id: str, new_user_id: str):
         await ctx.defer(ephemeral=True)
 
         old_user_id = old_user_id.strip()
@@ -581,24 +532,7 @@ class DataCommands(ipy.Extension):
         )
         request_leaderboard_player_reload(self.bot)
 
-    export_group = base.group(name="delete", description="")
-
-    @export_group.subcommand(sub_cmd_name="match", sub_cmd_description="Delete a player's match")
-    @ipy.check(ipy.has_any_role(*LVL1_ROLES))
-    @ipy.slash_option(
-        name="match_id",
-        description="The ID of the match to delete",
-        opt_type=ipy.OptionType.STRING,
-        autocomplete=True,
-        required=True
-    )
-    async def data_delete_match(self, ctx: ipy.SlashContext, match_id: str):
-        data_generation = PLAYER_DATA_BOUNDARY.generation
-        await ctx.defer(ephemeral=True)
-        await ctx.send(await self._delete_match(match_id, data_generation), ephemeral=True)
-
-    async def _delete_match(self, match_id: str, data_generation: int,
-                            expected: ResultRecordSnapshot | None = None) -> str:
+    async def _delete_match(self, match_id: str, data_generation: int, expected: ResultRecordSnapshot) -> str:
         """`expected` is the record an editor showed; a match that changed since then is not deleted."""
         try:
             await guard_result_deletion(match_id)
@@ -629,7 +563,7 @@ class DataCommands(ipy.Extension):
             if not current or current.operation_key != recorded_match.operation_key:
                 return replaced
             # Saving an edit takes this lock too, so the record's contents cannot change after this check.
-            if expected is not None and ResultRecordSnapshot.model_validate(current.model_dump()) != expected:
+            if ResultRecordSnapshot.model_validate(current.model_dump()) != expected:
                 return f"{ERROR_EMOJI} {MATCH_CHANGED}"
             recorded_match = current
             association = {
@@ -687,42 +621,77 @@ class DataCommands(ipy.Extension):
         min_value=0
     )
     async def data_reset_elo(self, ctx: ipy.SlashContext, elo: int = 1000):
-        await ctx.defer(ephemeral=True)
+        used = await confirm_prompt(
+            ctx, f"Are you sure that you would like to set **every** player's Elo to `{elo}`?"
+                 "\n\n*Note: you cannot undo this action.*",
+        )
+        if used is None:
+            return
 
         try:
             async with PLAYER_DATA_BOUNDARY.reset():
                 await Player.find_all().update(Set({Player.elo: elo}))
 
-                await ctx.send(f"{SUCCESS_EMOJI} All players' elo is now set to `{elo}`.", ephemeral=True)
+                await used.edit_origin(content=f"{SUCCESS_EMOJI} All players' elo is now set to `{elo}`.",
+                                       components=[])
         except PlayerDataReset as error:
-            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+            await used.edit_origin(content=f"{ERROR_EMOJI} {error}", components=[])
 
     @reset_group.subcommand(sub_cmd_name="all", sub_cmd_description="Reset all data of the players")
     @ipy.check(ipy.has_any_role(*LVL1_ROLES))
     async def data_reset_all(self, ctx: ipy.SlashContext):
-        await ctx.defer(ephemeral=True)
+        used = await confirm_prompt(
+            ctx, "Are you sure that you would like to **reset** every player's data and delete every match?"
+                 "\n\n*Note: you cannot undo this action.*",
+        )
+        if used is None:
+            return
+
+        async def report(outcome: str) -> None:
+            await used.edit_origin(content=outcome, components=[])
+
+        matches: list[Match] = []
+        deleted = freed = 0
+        # Each flag is set as soon as its step completes; the receipt is built from them.
+        players_reset = records_deleted = finished = False
+
+        def completed() -> str:
+            """What the reset already did; the matches before a failure stay deleted."""
+            if not deleted:
+                done = "No match was deleted"
+            elif freed == deleted:
+                done = f"{deleted} of {len(matches)} matches were already deleted and their clans freed"
+            else:
+                done = (f"{deleted} of {len(matches)} matches were already deleted; the clans of "
+                        f"{deleted - freed} of them may still be held")
+            if records_deleted:
+                return done + (". Player data was reset and recorded matches were deleted, but match ID "
+                               "suggestions were not cleared")
+            return done + (". Player data was reset, but recorded matches were not deleted" if players_reset
+                           else ". Player data and recorded matches were not reset")
+
         try:
             async with PLAYER_DATA_BOUNDARY.reset():
                 await guard_full_reset()
                 matches = await Match.find_all().to_list()
                 for match in matches:
                     if has_reserved_match_slots(match):
-                        await ctx.send(
+                        await report(
                             f"{ERROR_EMOJI} Match `{match.token}` still has reserved stored bases. "
                             "Use **Undo** on its stored-base message before retrying `/data reset all`. "
                             "Player data was not reset.",
-                            ephemeral=True,
                         )
                         return
                 for match in matches:
                     if not await delete_unreserved_match(match, allow_pending_operations=True):
-                        await ctx.send(
-                            f"{ERROR_EMOJI} Match <#{match.thread}> changed during reset. "
-                            "Player data was not reset. Use **Undo** on any stored bases before trying again.",
-                            ephemeral=True,
+                        await report(
+                            f"{ERROR_EMOJI} Match <#{match.thread}> changed during reset, so the reset stopped. "
+                            f"{completed()}. Use **Undo** on any stored bases before trying again.",
                         )
                         return
+                    deleted += 1
                     await free_match_clans(match)
+                    freed += 1
 
                 # Reset all player data
                 await Player.find_all().update(Set({
@@ -737,15 +706,27 @@ class DataCommands(ipy.Extension):
                     Player.matches: [],
                     Player.last_challenged: []
                 }))
+                players_reset = True
 
                 # Clear all matches in MongoDB
                 await RecordedMatch.delete_all()
+                records_deleted = True
                 await clear_match_id_choices(self.bot)
+                finished = True
 
-                await ctx.send(f"{SUCCESS_EMOJI} All data of the players are now reset.", ephemeral=True)
+                await report(f"{SUCCESS_EMOJI} All data of the players are now reset.")
                 request_leaderboard_player_reload(self.bot)
-        except (PlayerDataReset, FinalError) as error:
-            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+        except Exception as error:
+            expected = isinstance(error, (PlayerDataReset, FinalError))
+            if finished:
+                raise  # Everything was reset; only the reply failed.
+            if expected and not (deleted or players_reset):
+                await report(f"{ERROR_EMOJI} {error}")
+                return
+            # Reported, not swallowed: the staff member must learn what was already deleted.
+            logging.exception("/data reset all stopped partway")
+            reason = str(error) if expected else "Check the logs before trying again."
+            await report(f"{ERROR_EMOJI} The reset failed partway. {completed()}. {reason}")
 
     @ipy.listen(ipy.events.Startup)
     async def on_start(self):

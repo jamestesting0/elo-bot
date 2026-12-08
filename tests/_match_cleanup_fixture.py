@@ -73,9 +73,9 @@ class ReservedThreadStateMixin:
         self.channel.name = "🔴 Match Thread"
         self.ctx = MagicMock(custom_id="delete_thread|TOKEN", defer=AsyncMock(), edit=AsyncMock(),
             send=AsyncMock(return_value=MagicMock(id=123)), channel=self.channel,
-            author=MagicMock(id=999, roles=[MagicMock(id=LVL2_ROLES[0])]))
+            author=MagicMock(id=999), payload_role_ids=frozenset({LVL2_ROLES[0]}))
         prompt_context(self.ctx, self.runtime.fixture.state.bot)
-        self.confirm = MagicMock(custom_id=PROMPT_CONFIRM, channel=self.channel, edit_origin=AsyncMock(),
+        self.confirm = MagicMock(custom_id=PROMPT_CONFIRM, payload_role_ids=frozenset({LVL2_ROLES[0]}), channel=self.channel, edit_origin=AsyncMock(),
                                  edit=AsyncMock(), defer=AsyncMock(), send=AsyncMock())
         self.runtime.fixture.state.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=self.confirm))
         self.clear = self.enterContext(patch_sites(('elo_bot.features.matches.thread_cleanup.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new=AsyncMock(wraps=storage.clear_match_base_stores)))
@@ -181,7 +181,7 @@ class MatchCleanupStateMixin:
         self.ctx.message.edit, self.ctx.edit_origin = AsyncMock(), AsyncMock()
         self.ctx.edit, self.ctx.delete = AsyncMock(), AsyncMock()
         prompt_context(self.ctx, self.bot)
-        self.confirm = MagicMock(custom_id=PROMPT_CONFIRM, channel=self.ctx.channel, defer=AsyncMock(),
+        self.confirm = MagicMock(custom_id=PROMPT_CONFIRM, payload_role_ids=frozenset({LVL2_ROLES[0]}), channel=self.ctx.channel, defer=AsyncMock(),
                                  edit_origin=AsyncMock(), send=AsyncMock())
         self.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=self.confirm))
         self.free = self.enterContext(patch.object(thread_cleanup, "free_clan", new_callable=AsyncMock))

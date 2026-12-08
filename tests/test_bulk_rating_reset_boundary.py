@@ -70,10 +70,10 @@ class TestBulkRatingResetBoundary(unittest.IsolatedAsyncioTestCase):
                 await self.state.paused.wait()
                 before_reset = self.state.snapshot()
                 tasks.start_soon(self.run_reset)
-                while PLAYER_DATA_BOUNDARY.generation == generation and self.state.reset_ctx.send.await_count == 0:
+                while PLAYER_DATA_BOUNDARY.generation == generation and self.state.reset_used.edit_origin.await_count == 0:
                     await anyio.lowlevel.checkpoint()
                 self.assertGreater(PLAYER_DATA_BOUNDARY.generation, generation)
-                self.state.reset_ctx.send.assert_not_awaited()
+                self.state.reset_used.edit_origin.assert_not_awaited()
                 self.assertEqual(self.state.snapshot(), before_reset)
                 self.state.resume.set()
         after_reset = self.state.snapshot()
@@ -83,7 +83,7 @@ class TestBulkRatingResetBoundary(unittest.IsolatedAsyncioTestCase):
         for user_id, player in after_reset["players"].items():
             self.assertEqual(player["elo"], expected_elos[user_id])
             self.assertEqual(player["matches"], ["10", "11"])
-        self.assertTrue(self.state.reset_ctx.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
+        self.assertTrue(self.state.reset_used.edit_origin.await_args.kwargs["content"].startswith(str(SUCCESS_EMOJI)))
         self.assertLess(self.state.events.index("result:success"), self.state.events.index("reset:success"))
         snapshots = [{player.player_id: player.elo for player in season.players} for season in self.seasons]
         if reset_kind == "season":
@@ -91,7 +91,7 @@ class TestBulkRatingResetBoundary(unittest.IsolatedAsyncioTestCase):
             self.assertLess(self.state.events.index("result:success"), self.state.events.index("season:insert"))
         return {"scenario": f"{reset_kind}:{writer}", "before_reset": before_reset, "after_reset_success": after_reset,
                 "season_snapshots": snapshots, "events": self.state.events,
-                "response": self.state.reset_ctx.send.await_args.args[0], "reset_waited_for_writer": True}
+                "response": self.state.reset_used.edit_origin.await_args.kwargs["content"], "reset_waited_for_writer": True}
 
     async def test_elo_reset_waits_for_the_finalizers_second_player_write(self) -> None:
         await self.exercise("finalizer_player2")
@@ -135,7 +135,7 @@ class TestBulkRatingResetBoundary(unittest.IsolatedAsyncioTestCase):
         Player.find_all().update.side_effect = OperationFailure("injected Elo reset failure")
         with self.assertRaises(OperationFailure):
             await self.run_reset()
-        self.state.reset_ctx.send.assert_not_awaited()
+        self.state.reset_used.edit_origin.assert_not_awaited()
         async with PLAYER_DATA_BOUNDARY.write(PLAYER_DATA_BOUNDARY.generation):
             self.assertEqual(self.state.fixture.state.players["111"]["elo"], 1000)
 
@@ -144,7 +144,7 @@ class TestBulkRatingResetBoundary(unittest.IsolatedAsyncioTestCase):
         self.season_collection.insert_one.side_effect = OperationFailure("injected Season insert failure")
         with self.assertRaises(OperationFailure):
             await self.run_reset()
-        self.state.reset_ctx.send.assert_not_awaited()
+        self.state.reset_used.edit_origin.assert_not_awaited()
         async with PLAYER_DATA_BOUNDARY.write(PLAYER_DATA_BOUNDARY.generation):
             self.assertEqual(self.seasons, [])
 
@@ -176,15 +176,15 @@ class TestAutowinBulkRatingResetBoundary(unittest.IsolatedAsyncioTestCase):
                 tasks.start_soon(self.state.autowin)
                 await paused.wait()
                 tasks.start_soon(self.run_reset)
-                while PLAYER_DATA_BOUNDARY.generation == generation and self.state.reset_ctx.send.await_count == 0:
+                while PLAYER_DATA_BOUNDARY.generation == generation and self.state.reset_used.edit_origin.await_count == 0:
                     await anyio.lowlevel.checkpoint()
                 self.assertGreater(PLAYER_DATA_BOUNDARY.generation, generation)
-                self.state.reset_ctx.send.assert_not_awaited()
+                self.state.reset_used.edit_origin.assert_not_awaited()
                 self.assertEqual(self.state.fixture.elos(), [1005, 1000])
                 resume.set()
         self.assertEqual(self.state.fixture.elos(), [1200, 1200])
         self.assertLess(self.state.events.index("autowin:success"), self.state.events.index("reset:players"))
-        self.assertTrue(self.state.reset_ctx.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
+        self.assertTrue(self.state.reset_used.edit_origin.await_args.kwargs["content"].startswith(str(SUCCESS_EMOJI)))
 
     async def test_elo_reset_during_defer_rejects_the_old_autowin_request(self) -> None:
         async def reset_during_defer(**_kwargs) -> None:

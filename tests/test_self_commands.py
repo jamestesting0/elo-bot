@@ -742,7 +742,7 @@ class TestSelfCommands(unittest.IsolatedAsyncioTestCase):
                             new_callable=AsyncMock,
                         ) as reserve_side, \
                         patch_sites(
-                            ('elo_bot.extensions.match.base_store.try_reserve_resource_clan', 'elo_bot.extensions.match.hosting.try_reserve_resource_clan', 'elo_bot.extensions.match.settings.try_reserve_resource_clan', 'elo_bot.features.matches.resources.try_reserve_resource_clan'),
+                            ('elo_bot.extensions.match.base_store.try_reserve_resource_clan', 'elo_bot.extensions.match.hosting.try_reserve_resource_clan', 'elo_bot.features.matches.resources.try_reserve_resource_clan'),
                             new_callable=AsyncMock,
                         ) as reserve_clan, \
                         patch(

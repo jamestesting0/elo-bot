@@ -28,7 +28,7 @@ class TestFinalGateMatchWrites(FinalUICase):
         ctx = self.context(user=1)
         ctx.channel.id = 777
         with patch("elo_bot.extensions.match.bases.OverrideCode.is_valid", new=AsyncMock(return_value=False)):
-            await self.match_cog.match_base_remove.callback.func(self.match_cog, ctx, player=0,
+            await self.match_cog.match_base_remove.callback.func(self.match_cog, ctx,
                                                                district=self.source.final_districts[0])
         current = await Match.get(self.source.id)
         self.assertEqual(current.model_dump(), before)
@@ -49,7 +49,7 @@ class TestFinalGateMatchWrites(FinalUICase):
         ctx.channel.id = 777
         with patch("elo_bot.extensions.match.bases.OverrideCode.is_valid", new=AsyncMock(return_value=False)), \
                 patch.object(collection, "update_one", new=cancel_before_commit):
-            await self.match_cog.match_base_remove.callback.func(self.match_cog, ctx, player=0,
+            await self.match_cog.match_base_remove.callback.func(self.match_cog, ctx,
                                                                district=self.source.final_districts[0])
         current = await Match.get(self.source.id)
         self.assertTrue(current.final_superseded)
@@ -60,21 +60,17 @@ class TestFinalGateMatchWrites(FinalUICase):
     async def test_cancelled_and_superseded_match_commands_leave_every_field_unchanged(self):
         link = "https://link.clashofclans.com/?action=OpenLayout&id=TH15%3ACC%3A1%3AAAAAA"
         actions = [
-            ("match_base_remove", {"player": 0, "district": self.source.final_districts[0]}),
-            ("match_base_remove_all", {"player": 0, "override_code": "override"}),
+            ("match_base_remove", {"player": MagicMock(id=1), "district": self.source.final_districts[0]}),
+            ("match_base_remove", {"player": MagicMock(id=1), "override_code": "override"}),
             ("match_base_set", {"player": 0, "base_link": link}),
             ("match_base_submit", {"base_link": link}),
             ("match_set_host", {"user": MagicMock(id=8)}),
-            ("match_set_clan", {"clan": "#CLAN"}),
             ("match_result_clear", {"player": 0}),
-            ("match_result_store", {"player": 0, "district": self.source.final_districts[0],
-                                    "stars": 3, "destruction": 100}),
             ("match_result_autostore", {"player": 0}),
             ("match_base_store", {"player": 0, "clan": "#CLAN", "slot": "Slot 1"}),
             ("match_base_autostore", {"player": 0}),
-            ("match_abort", {}),
             ("match_schedule", {"timestamp": "1700000000"}),
-            ("match_war_schedule", {"player": 0, "timestamp": "1700000000"}),
+            ("match_schedule", {"player": 0, "timestamp": "1700000000"}),
         ]
         await self.source.set({"final_superseded": True})
         for cancelled in (False, True):

@@ -7,6 +7,7 @@ from beanie.odm.settings.document import DocumentSettings
 
 from elo_bot.extensions.giveaway import GiveawayCommands
 from elo_bot.db import Giveaway
+from tests._contexts import answer_prompt
 
 
 class TestGiveawayTerminalRecovery(unittest.IsolatedAsyncioTestCase):
@@ -53,7 +54,7 @@ class TestGiveawayTerminalRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result)
         self.assertEqual(self.row, expected)
         self.assertEqual(self.message.embeds[0].title, "Prize Giveaway `(Ended)`")
-        self.assertIn("Winner: **[Member 100](<https://discordapp.com/users/100?tab=wishlist>)**",
+        self.assertIn("Winner: **[Member 100](<https://discordapp.com/users/100>)**",
                       self.message.embeds[0].fields[0].value)
         self.assertEqual(self.message.embeds[0].description, "Sponsor terms.")
         self.assertEqual(len(self.message.embeds[0].fields), 1)
@@ -88,10 +89,11 @@ class TestGiveawayTerminalRecovery(unittest.IsolatedAsyncioTestCase):
         self.message.reply.assert_not_awaited()
 
     async def test_ordinary_end_command_can_recover_the_terminal_message(self) -> None:
-        ctx = MagicMock(spec=ipy.SlashContext, send=AsyncMock())
+        ctx = MagicMock(spec=ipy.SlashContext)
+        click = answer_prompt(ctx, "confirm")
         await self.cog.giveaway_end.callback.func(self.cog, ctx, "42")
 
         self.assertEqual(self.message.embeds[0].title, "Prize Giveaway `(Ended)`")
-        self.assertIn("has been ended", ctx.send.await_args.args[0])
+        self.assertIn("has been ended", click.edit_origin.await_args.kwargs["content"])
         self.collection.update_one.assert_not_awaited()
         self.message.reply.assert_not_awaited()

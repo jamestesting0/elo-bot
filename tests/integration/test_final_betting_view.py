@@ -118,8 +118,8 @@ class TestFinalBettingView(FinalUICase):
 
         panel = (await self.view()).send.await_args
         lines = self.lines(panel)
-        self.assertIn(f"users/{self.left}?tab=wishlist>)** {WIN_EMOJI}", lines[0])
-        self.assertIn(f"users/{self.right}?tab=wishlist>)** {LOSS_EMOJI}", lines[0])
+        self.assertIn(f"users/{self.left}>)** {WIN_EMOJI}", lines[0])
+        self.assertIn(f"users/{self.right}>)** {LOSS_EMOJI}", lines[0])
         # The 8,000 pool pays the winners in proportion to their 1,000 and 3,000 stakes.
         self.assertTrue(lines[4].endswith(f"· 3,000 {TOKEN_EMOJI} → +3,000 {TOKEN_EMOJI}"))
         self.assertTrue(lines[5].endswith(f"· 1,000 {TOKEN_EMOJI} → +1,000 {TOKEN_EMOJI}"))

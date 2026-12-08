@@ -79,7 +79,8 @@ text outside uses `STAR_EMOJI`. Neutral views and confirmation prompts carry no 
   empty-state text; keep meaningful zeroes, coverage context and failure or recovery information.
 - **Limits:** field values 1,024 characters, descriptions 4,096, titles 256, select labels and autocomplete
   names 100, 25 autocomplete choices. Check before rendering; `stats_embed` raises an error instead of
-  silently truncating data the user needs.
+  silently truncating data the user needs. A line list longer than one field continues in further fields with
+  a blank name (`add_line_fields` in `elo_bot/discord/embeds.py`), so the heading appears once.
 - **Editing:** every edit of a channel message goes through `edit_channel_message`, which queues all edits in
   a channel with room under Discord's per-channel rate. Use `require_confirmation=True` when a Final edit
   must be confirmed before marking it complete. Never call `message.edit(...)` directly (only `context=` edits and
@@ -102,7 +103,9 @@ embed.set_footer(text=FOOTER_TEXT, icon_url=footer_image())
 - **Users:** Reuse `mention_user(member, user_id, mention_type)` for bold, non-pinging profile links. For a
   saved display name, use `mention_user(None, user_id, display_name=name)`. This escapes Markdown in the
   supplied name and keeps `|` literal. Without a member or saved name, the helper uses "❌Invalid Player",
-  "❓Unknown Builder" or "❌Invalid Helper". Use
+  "❓Unknown Builder" or "❌Invalid Helper". Links in embeds omit the profile tab. A link sent in message
+  content passes `include_wishlist_tab=True` (also accepted by `member_names`, `final_player_link` and
+  `final_member_names`) so it opens the profile's wishlist tab. Use
   `member.mention` or `<@id>` only when the person must be notified: DM fallbacks, the players pinged on
   their match messages, auto-win and penalty notices. Send bulk announcements with
   `allowed_mentions=ipy.AllowedMentions.none()`, or `AllowedMentions(users=[user_id])` to ping one person.
@@ -175,8 +178,9 @@ official Final result or a completed auto-win) ends its thread messages through 
 message repair applies the same rule, so an auto-win also clears a live match's buttons and its public post's.
 Link buttons such as Watch are never cleared. Live and war aborts share `mark_match_message_aborted`.
 
-**Queue pause.** `/queue disable` stops new joins and scheduled ranked pairing. Players already waiting stay
-in the queue. `/queue enable` lets matchmaking resume; matches already created are not cancelled.
+**Queue pause.** Disable Match-making on `/queue view` stops new joins and scheduled ranked pairing. Players
+already waiting stay in the queue. Enable Match-making lets matchmaking resume; matches already created are not
+cancelled. The view shows the current state and redraws after each click.
 
 ### Selects and modals
 
@@ -298,13 +302,17 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
   sentence, no Host field, `Not assigned` values) to the current layout. Never edit these fields by position.
 - `/match list` shows up to 12 upcoming starts for ranked matches and challenges, earliest first.
   A live match appears once; war sides appear separately. Use the Final views for tournament pairings.
-- `/player profile`, `/player hitrates`, `/player matches view`, and `/player matches search` default to the caller.
+- `/player profile`, `/player hitrates`, and `/player matches` default to the caller.
   Select `user` to view another player. Match ID suggestions follow the selected player.
 - The `/player profile` description lists `**Elo:**`, `**Highest Elo:**`, `**League:**`, `**Rank:**` and
   `**Tokens:**`; its statistics show the player's and opponents' averages side by side
   (`f"**Stars:** {avg:.2f}{STAR_EMOJI} - {opp_avg:.2f}{STAR_EMOJI}"`). Final profiles use Avg. Stars and Avg. Destruction. Recent Matches lists
   `vs. {opponent} ({elo change}) {relative time}` then both scores, and Final player history shows the
   current official result once per match.
+- `/player settings` is a private Components V2 card: label lines, then **Blocked Challengers** ten per page with
+  its pager directly under the list, then the footer. The controls sit below the card as message components, like
+  an embed's: the autoqueue select, the blocked-users select (preselecting the page's users) and the toggles. The select changes only the shown page; a panel drawn before another change is
+  redrawn instead of applied.
 - Prediction leaderboards rank by accuracy, then by correct picks. Rows use rank or medal, name,
   `correct/eligible` and an arrow to the percentage,
   for example `` 🥇 **@Dominik** `0/1` → `0.00%` ``. Do not repeat Correct Predictions and Accuracy on every row.
@@ -364,7 +372,7 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   for an active bracket can still retry. Recovery edits a cancelled bracket only if it can find the original post.
   Recovery edits the existing bracket post only when its fingerprint (`bracket_signature`) changes, so a change
   to the bracket post's layout or controls must bump that fingerprint's `presentation` number.
-- A nickname set with `/final add nickname:` or `/final nick` belongs to that Final. It survives bracket
+- A nickname set with `/final nick` belongs to that Final. It survives bracket
   resets and appears in the lineup, bracket, dashboard, match, prediction, betting and result views. The
   bot refreshes the existing Final posts as names change. With no override, Final views use Discord
   display names and match thread titles use usernames (`🟡 QF1 · user1 vs. user8`).
@@ -433,7 +441,8 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
 - Final commands take `final_season`, an autocomplete of seasons that have a Final (newest first). A season
   restarted after a cancellation shows its latest Final. The ranked `season` autocomplete is separate.
 - `/final dashboard` is private. Its controls end with an emoji-only 🔄 refresh button. Managers see thread links, attention items, the next step and the available
-  actions. Players see Matches, Predictions and Betting without thread links or manager controls.
+  actions. Matches are listed under one field per round (Quarterfinals, Semifinals, Final), as on the bracket post.
+  Players see the rounds, Predictions and Betting without thread links or manager controls.
   During setup, managers see entrants in Elo seeding order, one linked name per line. Dashboard action
   feedback goes above the updated embed.
   **Announcements** links to **Lineup**, **Bracket**, **QF Betting**, **SF Betting** and **Final Betting**
@@ -474,18 +483,23 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   closing the Final. `/thread delete` removes one sooner once the Final is no longer running.
 - Bets show `**Won:** `x/y` → `%`` and `**Profit:** +1,250 🪙 · `+41.67%``, counting settled bets only: per Final
   on the Final profile, overall on `/tokens balance` (Available, Debt when owed, Bets, Open Bets while in play) and
-  on the Betting leaderboard (ranked by profit). `/tokens history` labels are inline code (`` `Bet switched` ``).
-- `/tokens balance`, `/tokens history` and `/tokens inventory` default to your wallet. Select `user` to view another
+  on the Betting leaderboard (ranked by profit). Token history labels are inline code (`` `Bet switched` ``).
+- `/tokens balance` and `/tokens inventory` default to your wallet. Select `user` to view another
   player's wallet. The embed title names the player using their Discord handle.
 - Final and token buttons ignore double clicks: a second click while the first runs, or a click on a view the
   same user's earlier click already replaced, is acknowledged without a reply (`ignore_repeated_clicks`).
 - `/tokens add` and `/tokens remove` (level-1 roles) change a player's Available tokens and show as a Manager
-  adjustment in `/tokens history`. Remove never takes more than the Available balance.
+  adjustment in History on `/tokens balance`. Remove never takes more than the Available balance.
+- **History** on `/tokens balance` turns the same message into the history pager, keeping its visibility;
+  **Back** redraws the current balance from any page. The controls belong to whoever ran the command.
 - `/tokens shop` and `/tokens inventory` are public by default. Use `hidden:True` for a private view.
   Using Challenge Override immediately sends one private code per copy and shows when the codes expire.
   Save the codes for `/challenge send`.
-  Other players' inventory views only offer page navigation. A select lists the usable items in your own inventory.
-  Purchases use an owner-only confirmation. Item emojis use the shared config when registered.
+  Other players' inventory views only offer page navigation. A select lists the usable items in your own inventory;
+  picking one opens its **Use** form (Amount, plus District for District Choice), and the inventory redraws with
+  the outcome. **Active Items** on your own inventory shows your activations, lets you disable unused ones and
+  **Back** returns to the inventory page. Purchases use an owner-only confirmation; `/tokens shop` with `item`
+  and `amount` opens that confirmation directly. Item emojis use the shared config when registered.
 - Players can use `/match stake` once their match thread is created and until the match starts.
   The command replies privately and posts an offer in the thread that pings only the opponent.
   **Match Stake** accepts the displayed amount and **Pass** closes the offer without moving tokens.
@@ -494,14 +508,14 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   Use `put 500 {TOKEN_EMOJI} at stake`, `matches the stake with 500 {TOKEN_EMOJI}`, or `went all in (500 {TOKEN_EMOJI})`.
   Edit the offer's existing line when it changes. Show the actual held amount if a short all-in reduces the offer.
   Wallet balance lists locked match stakes separately from spectator bets.
-- `/final bracket create` opens one seeded draft owned by the manager after lineup confirmation. The select swaps exactly two
-  slots. Reset restores Elo seeding; Confirm publishes and pins the saved bracket; Cancel discards the
-  draft. Confirm uses `SUCCESS` and `TICK_EMOJI`; Cancel uses `DANGER` and `CROSS_EMOJI`.
+- Create Bracket on `/final dashboard` opens one seeded draft owned by the manager after lineup confirmation.
+  The select swaps exactly two slots. Reset restores Elo seeding; Confirm publishes and pins the saved bracket;
+  Cancel discards the draft. Confirm uses `SUCCESS` and `TICK_EMOJI`; Cancel uses `DANGER` and `CROSS_EMOJI`.
 - A pairing starts as soon as its own players are known: once QF1 and QF2 are decided, SF1 can start while QF3
   and QF4 are still played. The dashboard's start button names what it starts, `Start Quarterfinals` or
-  `Start Semifinals` when a whole round starts together, otherwise the pairings (`Start SF1`), and `/final round
-  start` does the same. Starting lists each thread or its error, opens those pairings' betting markets and their
-  round's betting board, and offers Close Predictions while predictions remain open. Scheduling, accepting a start
+  `Start Semifinals` when a whole round starts together, otherwise the pairings (`Start SF1`). Starting lists
+  each thread or its error, opens those pairings' betting markets and their round's betting board, and offers
+  Close Predictions while predictions remain open. Scheduling, accepting a start
   and submitting a result likewise check only that pairing's own players (`require_pairing_ready`).
 - Match posts push the bracket up the Final channel, so once every match of the semifinals (or the Final) has
   started, the bracket is posted again (pinned; the old post is deleted) and then the round's betting board below
@@ -577,10 +591,10 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   needed. An older Submit Bases button on a Final thread points players to `/match base submit`.
   A player who mentions the staff role in their match thread adds it to the hosting queue.
   A scheduled live match appears once with both players and its shared time. War schedules list each side separately.
-- Leave `clan` blank on `/match autostart` or `/match war autostart` to use an available Helper clan with
+- Leave `clan` blank on `/match autostart` (with `player` for war-style) to use an available Helper clan with
   enough base slots. Autostart prefers an eligible scheduled host clan and uses the clan that holds ready
   stored bases or already hosts a district rerun when applicable. Manual starts require a clan.
-- Final hosting: `/match autostart` and `/match war autostart` run one sequential Helper job for all seven
+- Final hosting: `/match autostart` (with `player` for war-style) runs one sequential Helper job for all seven
   districts unless `sequential:False` or `district:` is given. Live `attacks_first` posts that player's
   challenge first each cycle; blank posts both together. Unsubmitted districts get Excellent library bases.
   Final hosting can start without a schedule, including after a manual abort. Open predictions and a
@@ -589,9 +603,16 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
 - Schedule commands require a future time. In a match thread, **Match Schedule** and **Match War Schedule**
   under a message's Apps menu use its first future Discord timestamp. The war action schedules the
   author’s side and requires the author to be a player in the match.
-- Scheduled thread posts show **Set the host clan**, **Host**, **Start Match**, and **Abort**. **Start Match**
-  starts Helper hosting immediately in the selected clan and uses ready stored bases when available. Finals
-  start sequentially. The same post shows **Match Started** and **Store Result** after hosting starts.
+- Scheduled thread posts show **Set the host clan**, **Host**, **Start Match**, and **Abort**; a scheduled war
+  side also shows **Store Result**, which only staff who are not playing may use, for a side played outside the
+  bot. **Start Match** starts Helper hosting immediately in the selected clan and uses ready stored bases when
+  available. Finals start sequentially. The same post shows **Match Started** and **Store Result** after hosting
+  starts. Staff who are not playing may set the host clan on any side, as the host may.
+- A non-Final opening post has a "📥 Store a player's result" select above **Submit Result**. Staff who are not
+  playing pick a player to open that side's Store Result form, for a war played without a bot schedule or start.
+  Every Store Result form, a Final side's included, accepts partial results: blank lines leave districts empty.
+  When a completed side's match message could not be marked ended, the scores-saved reply adds an
+  `IMPORTANT_EMOJI` note; storing the same result again retries the edit.
 - `/match base store` and `/match base autostore` take `player:` Player 1, Player 2 or Both and an optional
   `clan:`; storage does not depend on whether the match is war-style or live. **Both** reserves Slot 1 for Player 1
   and Slot 2 for Player 2 in one clan. Without `clan:`, storage prefers the scheduled host clan. A scheduled side's

@@ -43,8 +43,8 @@ class TestMatchScheduling(unittest.IsolatedAsyncioTestCase):
         self.match.times = [1_800_003_600, 1_800_007_200]
         for command, kwargs, timestamp in (
                 (self.cog.match_schedule, {}, "1799999999"),
-                (self.cog.match_war_schedule, {"player": 1}, "<t:1800000000>")):
-            with self.subTest(command=command.resolved_name):
+                (self.cog.match_schedule, {"player": 1}, "<t:1800000000>")):
+            with self.subTest(player=kwargs.get("player")):
                 ctx = self.context()
                 self.match.is_war = "player" in kwargs
                 with patch.object(hosting, "time", return_value=self.now):
@@ -56,6 +56,22 @@ class TestMatchScheduling(unittest.IsolatedAsyncioTestCase):
         self.publications.assert_not_awaited()
         self.helper_tasks.assert_not_awaited()
         self.assertEqual(self.match.times, [1_800_003_600, 1_800_007_200])
+
+    async def test_the_player_option_must_match_a_mode_already_in_use(self) -> None:
+        # One command schedules both modes, so a blank `player` on a war-style match must not turn it live.
+        for is_war, kwargs, refusal in (
+                (True, {}, "A war-style match is already initiated for one of the players."),
+                (False, {"player": 0}, "A live match is already initiated.")):
+            with self.subTest(is_war=is_war):
+                self.match.is_war = is_war
+                self.match.times = [1_800_003_600, None]
+                ctx = self.context()
+                with patch.object(hosting, "time", return_value=self.now):
+                    await self.cog.match_schedule.callback.func(self.cog, ctx, timestamp="1800009000", **kwargs)
+                ctx.send.assert_awaited_once_with(f"{ERROR_EMOJI} {refusal}", ephemeral=True)
+                self.assertEqual((self.match.is_war, self.match.times), (is_war, [1_800_003_600, None]))
+        self.save.assert_not_awaited()
+        self.publications.assert_not_awaited()
 
     async def test_message_schedules_live_at_first_valid_future_tag(self) -> None:
         ctx = self.context("1800000002 <t:1799999999:F> <t:1800000003:X> <t:99999999999> "
@@ -91,7 +107,8 @@ class TestMatchScheduling(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.publications.await_args.kwargs["content"], "<@200>")
         clan, actions = [row.components for row in self.publications.await_args.kwargs["components"]]
         self.assertEqual(clan[0].custom_id, "host_clan_select|TOKEN|1")
-        self.assertEqual([button.label for button in actions], ["Host", "Start Match", "Abort"])
+        # A scheduled war side also offers Store Result, for staff to record a side played outside the bot.
+        self.assertEqual([button.label for button in actions], ["Host", "Start Match", "Store Result", "Abort"])
         ctx.send.assert_awaited_once_with(
             f"{SUCCESS_EMOJI} Match scheduled for <@200> at <t:1800000200:F>.", ephemeral=True,
         )

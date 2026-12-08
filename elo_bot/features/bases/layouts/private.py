@@ -1,5 +1,5 @@
 import interactions as ipy
-from beanie import PydanticObjectId
+from beanie import Link, PydanticObjectId
 
 from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.core.links import extract_base_link
@@ -19,9 +19,17 @@ def parse_private_list_id(custom_id: str) -> tuple[str, str, int, list[str]]:
     return district, embed_type, int(parts[0]), parts[1:]
 
 
+def preset_layout_id(preset: BaseLayout | Link | None) -> PydanticObjectId | None:
+    """The layout a stored preset names: presets are stored as a copy of the layout, older ones as a reference."""
+    if isinstance(preset, Link):
+        return preset.ref.id
+    return preset.id if preset is not None else None
+
+
 def is_preset_base(player: Player | None, base: BaseLayout) -> bool:
+    """By layout id, as match creation resolves presets: a renewal changes the layout's link, not its id."""
     preset = player.base_presets.get(base.district) if player else None
-    return bool(preset) and preset.link == base.link
+    return preset_layout_id(preset) == base.id
 
 
 def private_base_controls(
@@ -82,9 +90,19 @@ async def find_private_base_action(
     return await BaseLayout.find_one(query)
 
 
-async def clear_private_base_preset(player: Player, base: BaseLayout) -> None:
+def _preset_query(base: BaseLayout) -> tuple[str, dict]:
+    """The preset field for `base`'s district, and the condition that it names `base`: a stored copy of the
+    layout, or the reference older presets hold."""
     field = f"base_presets.{base.district}"
-    await player.get_pymongo_collection().update_one(
-        {"_id": player.id, "$or": [{f"{field}._id": base.id}, {field: base.to_ref()}]},
-        {"$set": {field: None}},
-    )
+    return field, {"$or": [{f"{field}._id": base.id}, {field: base.to_ref()}]}
+
+
+async def clear_private_base_preset(player: Player, base: BaseLayout) -> None:
+    field, names_base = _preset_query(base)
+    await player.get_pymongo_collection().update_one({"_id": player.id, **names_base}, {"$set": {field: None}})
+
+
+async def clear_base_presets(base: BaseLayout) -> None:
+    """Clear every player's preset for a deleted `base`."""
+    field, names_base = _preset_query(base)
+    await Player.get_pymongo_collection().update_many(names_base, {"$set": {field: None}})

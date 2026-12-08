@@ -32,14 +32,10 @@ from elo_bot.config.game import (
     HOST_CLAN_CHOICES,
 )
 from elo_bot.config.ids import (
-    ADMIN_ROLE,
     BOT_ID,
     GUILD_IDS,
     LVL2_ROLES,
     MATCH_CHANNEL,
-    MODERATOR_ROLE,
-    SEN_ROLE,
-    STAFF_ROLE,
 )
 from elo_bot.discord.embeds import embed_color
 from elo_bot.core.parsing import future_schedule_timestamp
@@ -51,7 +47,8 @@ from elo_bot.discord.members import member_guild
 from elo_bot.features.base_store.match_adapters import (
     construct_occupied_slots_error, construct_start_slot_instruction, get_start_base_store_slot_availability,
 )
-from elo_bot.extensions.match.groups import base, war_group
+from elo_bot.extensions.match.groups import base
+from elo_bot.features.base_store.controls import stored_base_control_refusal
 from elo_bot.features.base_store.live import live_stores, ready_live_reservation_id
 from elo_bot.features.base_store.models import (
     StoredBaseActionRequest,
@@ -74,6 +71,7 @@ from elo_bot.features.hosting.war.confirmation import PendingBaseConfirmation, c
 from elo_bot.features.hosting.war.district_selection import match_district_index, started_host_clan_tag
 from elo_bot.features.matches.controls import (
     check_match_control, reject_outdated_match_control, update_match_control, check_current_match,
+    is_non_player_staff,
 )
 from elo_bot.features.matches.lifecycle import send_warnings
 from elo_bot.features.matches.message_lock import coordinated_match_message, match_message_lock
@@ -118,6 +116,17 @@ async def publish_saved_change(ctx: ipy.ComponentContext, saved: str, *args, **k
         return False
     return True
 
+
+
+def abort_permission_refusal(match: Match, index: int, author: ipy.Member) -> str | None:
+    """The Abort button's rule: a side with a host is aborted by its host, a side without one by LVL2 staff."""
+    hosts = {match.hosts[index]} if match.is_war else set(match.hosts)
+    hosts.discard(None)
+    if hosts:
+        allowed = str(author.id) in hosts
+    else:
+        allowed = any(author.has_role(role) for role in LVL2_ROLES)
+    return None if allowed else f"{ERROR_EMOJI} You are not the host of this match."
 
 class MatchHostingCommands:
     @ipy.Task.create(ipy.IntervalTrigger(minutes=20))
@@ -167,6 +176,13 @@ class MatchHostingCommands:
             return
 
         if not await check_current_match(ctx, match):
+            return
+        if isinstance(ctx, ipy.ComponentContext) and ctx.custom_id.startswith("start_match|") and (
+                refusal := stored_base_control_refusal(
+                    match, player, ctx.author, self.bot.owner.id, side_player_may_act=False,
+                )
+        ):
+            await ctx.send(refusal, ephemeral=True)
             return
         if is_match_finished(match, player=player):
             player_id = match.participants[player].user_id
@@ -439,74 +455,6 @@ class MatchHostingCommands:
                 reservation.release()
             side_reservation.release()
 
-    @war_group.subcommand(sub_cmd_name="start", sub_cmd_description="Start a war-style match instantly")
-    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
-    @ipy.slash_option(
-        name="player",
-        description="The player to schedule match for",
-        opt_type=ipy.OptionType.INTEGER,
-        choices=[
-            ipy.SlashCommandChoice(name="Player 1", value=0),
-            ipy.SlashCommandChoice(name="Player 2", value=1)
-        ],
-        required=True
-    )
-    @ipy.slash_option(
-        name="clan",
-        description="The clan that will be used for the match",
-        opt_type=ipy.OptionType.STRING,
-        choices=HOST_CLAN_CHOICES,
-        required=True
-    )
-    async def match_war_start(self, ctx: ipy.SlashContext | ipy.ComponentContext, player: int,
-                              clan: str, slot: str = None):
-        await self._start_war(ctx, player, clan, slot=slot)
-
-    @war_group.subcommand(sub_cmd_name="autostart", sub_cmd_description="Use Helper to host a war-style match")
-    @ipy.max_concurrency(CHANNEL_USER_CONCURRENCY_BUCKET, 1)
-    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
-    @ipy.slash_option(
-        name="player",
-        description="The player to schedule match for",
-        opt_type=ipy.OptionType.INTEGER,
-        choices=[
-            ipy.SlashCommandChoice(name="Player 1", value=0),
-            ipy.SlashCommandChoice(name="Player 2", value=1)
-        ],
-        required=True
-    )
-    @ipy.slash_option(
-        name="clan",
-        description="Host clan; leave blank to let the bot choose",
-        opt_type=ipy.OptionType.STRING,
-        choices=HOST_CLAN_CHOICES,
-        required=False,
-    )
-    @ipy.slash_option(
-        name="district",
-        description="Rerun one district after this side starts; leave blank to host all",
-        opt_type=ipy.OptionType.STRING,
-        choices=DISTRICT_CHOICES,
-        required=False,
-    )
-    @ipy.slash_option(
-        name="sequential",
-        description="Host all seven Final districts in one Helper job (on by default for Finals)",
-        opt_type=ipy.OptionType.BOOLEAN,
-        required=False,
-    )
-    async def match_war_autostart(self, ctx: ipy.SlashContext, player: int,
-                                  clan: str | None = None,
-                                  district: str | None = None, sequential: bool | None = None):
-        await self._start_war(
-            ctx,
-            player,
-            clan,
-            automatic=True,
-            district=district,
-            sequential=sequential,
-        )
-
     @ipy.component_callback(re.compile(r"^host_clan_select\|\w+\|\d+$"))
     @acknowledge_silently
     @coordinated_match_message
@@ -540,7 +488,7 @@ class MatchHostingCommands:
             if not any(ctx.author.has_role(role) for role in LVL2_ROLES):
                 await reply_privately(ctx, f"{ERROR_EMOJI} You do not have permission to interact with this component!")
                 return
-            if match.hosts[index] and str(ctx.author.id) != match.hosts[index]:
+            if match.hosts[index] and str(ctx.author.id) != match.hosts[index] and not is_non_player_staff(match, ctx.author):
                 await reply_privately(ctx, f"{ERROR_EMOJI} You are not the host of this match.")
                 return
             clan = await self.coc_client.get_clan(ctx.values[0])
@@ -565,7 +513,9 @@ class MatchHostingCommands:
             )
             return
 
-        if (not match.is_war or match.hosts[index]) and str(ctx.author.id) != match.hosts[index]:
+        # The host sets the clan; staff who are not playing may too, as `/match set clan` let them.
+        if ((not match.is_war or match.hosts[index]) and str(ctx.author.id) != match.hosts[index]
+                and not is_non_player_staff(match, ctx.author)):
             await reply_privately(ctx, f"{ERROR_EMOJI} You are not the host of this match.")
             return
 
@@ -605,27 +555,6 @@ class MatchHostingCommands:
             return
         if not match.is_war:
             await live_start.publish_live_host_details(ctx, match, embed)
-
-    @war_group.subcommand(sub_cmd_name="schedule", sub_cmd_description="Schedule a match for a specific player")
-    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
-    @ipy.slash_option(
-        name="player",
-        description="The player to schedule match for",
-        opt_type=ipy.OptionType.INTEGER,
-        choices=[
-            ipy.SlashCommandChoice(name="Player 1", value=0),
-            ipy.SlashCommandChoice(name="Player 2", value=1)
-        ],
-        required=True
-    )
-    @ipy.slash_option(
-        name="timestamp",
-        description="A Discord timestamp or a Unix timestamp",
-        opt_type=ipy.OptionType.STRING,
-        required=True
-    )
-    async def match_war_schedule(self, ctx: ipy.SlashContext, player: int, timestamp: str) -> None:
-        await self._schedule_match(ctx, timestamp, player=player)
 
     @ipy.message_context_menu(name="Match War Schedule", scopes=GUILD_IDS)
     @ipy.check(ipy.has_any_role(*LVL2_ROLES))
@@ -720,6 +649,10 @@ class MatchHostingCommands:
     @acknowledge_privately
     async def abort_match_button(self, ctx: ipy.ComponentContext):
         _, token, index = ctx.custom_id.split("|")
+        match = await Match.find_one(Match.token == token)
+        if match is not None and (refusal := abort_permission_refusal(match, int(index), ctx.author)):
+            await ctx.send(refusal, ephemeral=True)
+            return
         # Asked before the match message lock: a waiting prompt must not hold up the thread's other controls.
         used = await confirm_prompt(
             ctx, "Are you sure that you would like to **abort** the match?\n\n*Note: you cannot undo this action.*",
@@ -732,15 +665,21 @@ class MatchHostingCommands:
             await used.edit_origin(content=outcome, components=[])
 
         async with match_message_lock(ctx.channel.id):
-            await self._abort_match_button(ctx, token, int(index), report)
+            await self._abort_match_button(ctx, token, int(index), report, used.author)
 
     async def _abort_match_button(
             self, ctx: ipy.ComponentContext, token: str, index: int, report: Callable[[str], Awaitable[None]],
+            actor: ipy.Member | ipy.User,
     ) -> None:
+        """`actor` is the member as of the Confirm click, whose current roles and hosting decide the abort."""
         match = await Match.find_one(Match.token == token)
         if match is None:
             await edit_channel_message(ctx.message, components=utils.misc_utils.disable_components(*ctx.message.components))
             await report(f"{ERROR_EMOJI} Unable to fetch a valid match, the match has probably ended.")
+            return
+
+        if refusal := abort_permission_refusal(match, index, actor):
+            await report(refusal)
             return
 
         if not match.is_war:
@@ -758,11 +697,6 @@ class MatchHostingCommands:
             await report(f"{ERROR_EMOJI} {refusal}")
             return
 
-        # authorization check against a host list
-        if match.hosts and match.hosts[index] and str(ctx.author.id) != match.hosts[index]:
-            await report(f"{ERROR_EMOJI} You are not the host of this match.")
-            return
-
         abort = war_start.WarAbort(match=match, player=index, message=ctx.message, pause_scouting=True)
         aborted = await war_start.abort_war_start(ctx, abort)
         if not aborted:
@@ -772,6 +706,7 @@ class MatchHostingCommands:
         await report(f"{SUCCESS_EMOJI} The match has been aborted.")
 
     @ipy.component_callback(re.compile(r"^match_host\|\w+\|\w+$"))
+    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
     @ignore_repeated_clicks
     @acknowledge_silently
     @coordinated_match_message
@@ -787,12 +722,6 @@ class MatchHostingCommands:
             return
 
         if not await check_match_control(ctx, match, index):
-            return
-
-        # role/permission check (unchanged)
-        user_roles = {int(role.id) for role in ctx.author.roles}
-        if not user_roles.intersection({STAFF_ROLE, SEN_ROLE, MODERATOR_ROLE, ADMIN_ROLE}):
-            await reply_privately(ctx, f"{ERROR_EMOJI} You do not have permission to host this match.")
             return
 
         # disallow hosting own match
@@ -840,29 +769,8 @@ class MatchHostingCommands:
         if not scheduled and (not match.is_war or all(match.hosts)):
             schedule_channel_name_edit(ctx.channel, "🟢")
 
-    @base.subcommand(sub_cmd_name="abort", sub_cmd_description="Abort a live match")
-    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
-    @acknowledge_privately
-    @coordinated_match_message
-    async def match_abort(self, ctx: ipy.SlashContext):
-        match = await Match.find_one(Match.thread == str(ctx.channel.id))
-        if match is None:
-            await ctx.send(
-                f"{ERROR_EMOJI} Unable to fetch a valid match, please make sure to use this command in a 1v1 thread!",
-                ephemeral=True
-            )
-            return
-
-        if not await check_current_match(ctx, match):
-            return
-
-        async def report(outcome: str) -> None:
-            await ctx.send(outcome, ephemeral=True)
-
-        await self._abort_live_match(ctx, match, report)
-
     async def _abort_live_match(
-            self, ctx: ipy.SlashContext | ipy.ComponentContext, match: Match, report: Callable[[str], Awaitable[None]],
+            self, ctx: ipy.ComponentContext, match: Match, report: Callable[[str], Awaitable[None]],
     ) -> None:
         if is_match_finished(match):
             await report(f"{ERROR_EMOJI} The match has already finished.")
@@ -876,13 +784,8 @@ class MatchHostingCommands:
             await report(f"{ERROR_EMOJI} A live match has not been initiated.")
             return
 
-        # only the assigned host(s) can abort (mirrors "you are not the host")
-        if match.hosts and any(match.hosts):
-            if str(ctx.author.id) not in {h for h in match.hosts if h}:
-                await report(f"{ERROR_EMOJI} You are not the host of this match.")
-                return
-        elif isinstance(ctx, ipy.ComponentContext) and not any(ctx.author.has_role(role) for role in LVL2_ROLES):
-            await report(f"{ERROR_EMOJI} You are not the host of this match.")
+        if refusal := abort_permission_refusal(match, 0, ctx.author):
+            await report(refusal)
             return
 
         # disallow abort if any result already stored for either player
@@ -893,21 +796,16 @@ class MatchHostingCommands:
             await report(f"{ERROR_EMOJI} You cannot abort a match that already has a stored result.")
             return
 
-        old_msg = None
-        if isinstance(ctx, ipy.ComponentContext):
-            old_msg = ctx.message
-        elif match.old_msgs and match.old_msgs[0]:
-            old_msg = await ctx.channel.fetch_message(match.old_msgs[0])
         aborted = await live_start.abort_live_start(
             ctx,
-            live_start.LiveAbort(match=match, message=old_msg, pause_scouting=True),
+            live_start.LiveAbort(match=match, message=ctx.message, pause_scouting=True),
         )
         if not aborted:
             await report(f"{ERROR_EMOJI} The match changed before it could be aborted safely. Please contact an operator.")
             return
         await report(f"{SUCCESS_EMOJI} The match has been aborted.")
 
-    @base.subcommand(sub_cmd_name="start", sub_cmd_description="Start a live match instantly")
+    @base.subcommand(sub_cmd_name="start", sub_cmd_description="Start a match instantly")
     @ipy.check(ipy.has_any_role(*LVL2_ROLES))
     @ipy.slash_option(
         name="clan",
@@ -916,15 +814,38 @@ class MatchHostingCommands:
         choices=HOST_CLAN_CHOICES,
         required=True
     )
-    async def match_start(self, ctx: ipy.SlashContext, clan: str):
+    @ipy.slash_option(
+        name="player",
+        description="War-style: the side to host; leave blank for a live match",
+        opt_type=ipy.OptionType.INTEGER,
+        choices=[
+            ipy.SlashCommandChoice(name="Player 1", value=0),
+            ipy.SlashCommandChoice(name="Player 2", value=1)
+        ],
+        required=False
+    )
+    async def match_start(self, ctx: ipy.SlashContext, clan: str, player: int | None = None):
+        if player is not None:
+            await self._start_war(ctx, player, clan)
+            return
         await self._start_live(
             ctx,
             LivePreflight(clan=clan, automatic=False),
         )
 
-    @base.subcommand(sub_cmd_name="autostart", sub_cmd_description="Use Helper to host a live match")
+    @base.subcommand(sub_cmd_name="autostart", sub_cmd_description="Use Helper to host a match")
     @ipy.max_concurrency(CHANNEL_USER_CONCURRENCY_BUCKET, 1)
     @ipy.check(ipy.has_any_role(*LVL2_ROLES))
+    @ipy.slash_option(
+        name="player",
+        description="War-style: the side to host; leave blank for a live match",
+        opt_type=ipy.OptionType.INTEGER,
+        choices=[
+            ipy.SlashCommandChoice(name="Player 1", value=0),
+            ipy.SlashCommandChoice(name="Player 2", value=1)
+        ],
+        required=False
+    )
     @ipy.slash_option(
         name="clan",
         description="Host clan; leave blank to let the bot choose",
@@ -958,11 +879,19 @@ class MatchHostingCommands:
     async def match_autostart(
             self,
             ctx: ipy.SlashContext,
+            player: int | None = None,
             clan: str | None = None,
             district: str | None = None,
             sequential: bool | None = None,
             attacks_first: int | None = None,
     ) -> None:
+        if player is not None:
+            if attacks_first is not None:
+                await ctx.send(f"{ERROR_EMOJI} `attacks_first` only applies to sequential live hosting.",
+                               ephemeral=True)
+                return
+            await self._start_war(ctx, player, clan, automatic=True, district=district, sequential=sequential)
+            return
         await self._start_live(
             ctx,
             LivePreflight(
@@ -1278,7 +1207,7 @@ class MatchHostingCommands:
             case unreachable:
                 assert_never(unreachable)
 
-    @base.subcommand(sub_cmd_name="schedule", sub_cmd_description="Schedule a live match")
+    @base.subcommand(sub_cmd_name="schedule", sub_cmd_description="Schedule a match")
     @ipy.check(ipy.has_any_role(*LVL2_ROLES))
     @ipy.slash_option(
         name="timestamp",
@@ -1286,8 +1215,18 @@ class MatchHostingCommands:
         opt_type=ipy.OptionType.STRING,
         required=True
     )
-    async def match_schedule(self, ctx: ipy.SlashContext, timestamp: str) -> None:
-        await self._schedule_match(ctx, timestamp)
+    @ipy.slash_option(
+        name="player",
+        description="War-style: the side to host; leave blank for a live match",
+        opt_type=ipy.OptionType.INTEGER,
+        choices=[
+            ipy.SlashCommandChoice(name="Player 1", value=0),
+            ipy.SlashCommandChoice(name="Player 2", value=1)
+        ],
+        required=False
+    )
+    async def match_schedule(self, ctx: ipy.SlashContext, timestamp: str, player: int | None = None) -> None:
+        await self._schedule_match(ctx, timestamp, player=player)
 
     @ipy.message_context_menu(name="Match Schedule", scopes=GUILD_IDS)
     @ipy.check(ipy.has_any_role(*LVL2_ROLES))

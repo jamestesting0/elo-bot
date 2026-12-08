@@ -16,13 +16,14 @@ from elo_bot.config.game import BASE_SUBMISSION_THRESHOLD
 from elo_bot.config.ids import COMMAND_CHANNEL, MATCH_CHANNEL, STAFF_ROLE
 from elo_bot.config.presentation import FOOTER_TEXT, ORDINAL_REPRESENTATIONS
 from elo_bot.discord.embeds import embed_color, footer_image
-from elo_bot.db import BaseLink, Match, Participant, Player, EloFinal
+from elo_bot.db import BaseLayout, BaseLink, Match, Participant, Player, EloFinal
 from elo_bot.db.player_models import QueueDistrictSelection
 from elo_bot.discord.mentions import mention_user
 from elo_bot.discord.modals import ModalSelectLabel
 from elo_bot.core.finals import FINAL_SCOUT_WINDOW, FinalError, is_final_match
 from elo_bot.features.hosting.self_hosted.invitations import schedule_pairing_grants
 from elo_bot.features.matches.base_selection import get_base_quality
+from elo_bot.features.bases.layouts.private import preset_layout_id
 from elo_bot.features.matches.cleanup import delete_unreserved_match
 from elo_bot.features.matches.thread_messages import (
     ThreadMessageBindingError,
@@ -50,6 +51,15 @@ def get_district_options(
         district_options[2].append("Capital Peak")
     return district_options
 
+
+async def _current_preset_layouts(players: list[Player]) -> dict[PydanticObjectId, BaseLayout]:
+    """The presets' layouts as they are now. A deleted layout is absent, so its preset is not used; a renewed or
+    edited one gives its current link and expiry rather than the stored copy's."""
+    ids = {layout_id for player in players for preset in player.base_presets.values()
+           if (layout_id := preset_layout_id(preset)) is not None}
+    if not ids:
+        return {}
+    return {layout.id: layout for layout in await BaseLayout.find({"_id": {"$in": list(ids)}}).to_list()}
 
 async def send_warnings(bot: ipy.Client, token):
     match = await Match.find_one(Match.token == token)
@@ -421,6 +431,7 @@ async def confirm_match(bot: ipy.Client, token: str) -> str:
                     if player is None:
                         raise MatchPlayerUnavailable(f"Match {token} participant {participant.user_id} has no player")
                     preset_players.append(player)
+            preset_layouts = await _current_preset_layouts(preset_players)
 
             if final_title:
                 thread = await _create_or_recover_final_thread(bot, channel, match)
@@ -469,7 +480,7 @@ async def confirm_match(bot: ipy.Client, token: str) -> str:
                     # for each assigned district, check if a valid preset base exists
                     new_bases = []
                     for district in match.final_districts:
-                        base = player.base_presets.get(district)
+                        base = preset_layouts.get(preset_layout_id(player.base_presets.get(district)))
                         if (
                                 base
                                 and base.expiration_date
@@ -594,13 +605,20 @@ async def confirm_match(bot: ipy.Client, token: str) -> str:
             emoji=ipy.PartialEmoji(name="📥"),
         )
 
-        controls = [submit_button]
+        rows = [ipy.ActionRow(submit_button)]
+        if not final_title:
+            # Staff store one side of a war played without a bot schedule or start; scheduled sides have their own.
+            rows.insert(0, ipy.ActionRow(ipy.StringSelectMenu(
+                *(ipy.StringSelectOption(label=str(player)[:100], value=str(side))
+                  for side, player in enumerate((player1, player2))),
+                placeholder="📥 Store a player's result", custom_id=f"opening_store|{token}",
+            )))
 
         # Send a match thread message
         msg = await thread.send(
             f"{player1.mention}\n{player2.mention}",
             embed=embed,
-            components=[ipy.ActionRow(*controls)],
+            components=rows,
             nonce=f"match|{token}", enforce_nonce=True,
         )
         if not await attach_thread_message(match, int(msg.id)):

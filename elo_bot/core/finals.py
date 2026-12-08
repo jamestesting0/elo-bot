@@ -46,8 +46,7 @@ class FinalError(Exception):
         return self.message
 
 
-FINAL_SELF_HOSTING_REFUSAL = ("Final matches can't be self-hosted. A host starts them with "
-                              "`/match autostart` or `/match war autostart`.")
+FINAL_SELF_HOSTING_REFUSAL = "Final matches can't be self-hosted. A host starts them with `/match autostart`."
 
 
 def is_final_match(match: "Match") -> bool:

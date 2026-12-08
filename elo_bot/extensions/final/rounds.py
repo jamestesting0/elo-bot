@@ -1,16 +1,12 @@
 import interactions as ipy
-from interactions import SlashContext
 from pymongo.errors import PyMongoError
 
 from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, SUCCESS_EMOJI
-from elo_bot.config.ids import LVL1_ROLES
 from elo_bot.core.finals import FinalError, ROUND_NODES
-from elo_bot.discord.members import member_guild
 from elo_bot.discord.mentions import fetch_members
-from elo_bot.extensions.final.checks import final_action
-from elo_bot.extensions.final.groups import final, round_group
+from elo_bot.extensions.final.groups import final
 from elo_bot.features.finals.bracket import round_started
-from elo_bot.features.finals.dashboard import DashboardState, dashboard_controls, start_work
+from elo_bot.features.finals.dashboard import start_work
 from elo_bot.features.finals.lifecycle import refresh_display_names, reload_final
 from elo_bot.features.finals.matches import bind_thread, prepare_match
 from elo_bot.features.finals.publication import repost_bracket
@@ -22,18 +18,6 @@ from elo_bot.features.tokens.round_betting import publish_betting_round, repost_
 
 class Rounds:
     final = final
-    round_group = round_group
-
-    @round_group.subcommand(sub_cmd_name="start", sub_cmd_description="Start every match whose players are known")
-    @ipy.check(ipy.has_any_role(*LVL1_ROLES))
-    @final_action
-    async def final_round_start(self, ctx: SlashContext):
-        await ctx.defer(ephemeral=True)
-        edition = await self._ongoing_edition(ctx, access="manager")
-        content = await self._start_round(edition, await member_guild(ctx))
-        current = await reload_final(edition)
-        controls = dashboard_controls(DashboardState(current), str(ctx.author.id)) if current.prediction_state == "OPEN" else []
-        await ctx.send(content, components=controls, ephemeral=True)
 
     async def _provision_node(self, edition, state, node_id) -> tuple[str | None, bool, list[str]]:
         """Create the pairing's match thread if missing and open its betting; returns thread, betting open, errors."""

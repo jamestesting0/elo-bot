@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
 from pymongo.results import UpdateResult
@@ -9,7 +9,8 @@ from elo_bot.features.base_store.models import StoredBaseActionRequest, StoredBa
 from elo_bot.features.hosting.war import war_start
 from elo_bot.features.hosting.war import stored_bases
 from elo_bot.features.hosting.war import helper_base_store
-from elo_bot.config.emojis import SUCCESS_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
+from elo_bot.features.hosting.war import helper_base_store_availability
 from elo_bot.db import Match
 
 
@@ -209,3 +210,83 @@ class TestStoredBaseControls(StoredBaseControlsStateMixin, unittest.IsolatedAsyn
         clear.assert_not_awaited()
         self.assertIsNone(self.store.message_id)
         self.assert_failed_without_success()
+
+
+STORED_BASE_BUTTONS = (
+    ("start_match", "start_match|0|#CLAN|Slot 2|CURRENT"),
+    ("undo_base_storage", "undo_base_storage|TOKEN|0|CURRENT"),
+    ("helper_stored_start", "helper_stored_start|TOKEN|0|CURRENT"),
+    ("helper_stored_undo", "helper_stored_undo|TOKEN|0|CURRENT"),
+)
+
+
+class TestStoredBaseControlPermissions(StoredBaseControlsStateMixin, unittest.IsolatedAsyncioTestCase):
+    """Player 1 (111) owns the stored bases; Player 2 (222) is the opponent."""
+
+    async def click(self, action: str, custom_id: str, author) -> tuple[AsyncMock, ...]:
+        self.ctx.author = author
+        self.ctx.custom_id = custom_id
+        self.ctx.send.reset_mock()
+        self.ctx.client.http.post_followup.reset_mock()
+        self.ctx.responded = self.ctx.deferred = self.ctx.editing_origin = False
+        with (
+            patch.object(war_start, "start_war", new_callable=AsyncMock) as local_start,
+            patch.object(helper_base_store, "host_war_match_on_stored_interactively",
+                         new_callable=AsyncMock) as helper_start,
+            patch.object(helper_base_store, "remove_bases_interactively", new_callable=AsyncMock) as remove,
+            patch("elo_bot.extensions.match.base_store.clear_participant_base_store",
+                  new_callable=AsyncMock) as manual_clear,
+            patch.object(self.cog, "_base_store_clear_participant", new_callable=AsyncMock) as helper_clear,
+        ):
+            await getattr(self.cog, f"{action}_button").callback.func(self.cog, self.ctx)
+        return local_start, helper_start, remove, manual_clear, helper_clear
+
+    def assert_refused(self, effects: tuple[AsyncMock, ...], reply: str) -> None:
+        for effect in effects:
+            effect.assert_not_awaited()
+        helper_base_store_availability.confirm_host_war_match_on_stored_availability.assert_not_awaited()
+        helper_base_store_availability.check_remove_bases_availability.assert_not_awaited()
+        self.collection.update_one.assert_not_awaited()
+        self.assertIs(self.match.participants[0].base_store, self.store)
+        self.assertEqual(self.private_answer(), reply)
+
+    async def test_opponent_cannot_start_or_undo_the_other_players_stored_bases(self) -> None:
+        for action, custom_id in STORED_BASE_BUTTONS:
+            with self.subTest(action=action):
+                effects = await self.click(action, custom_id, MagicMock(id=222))
+                self.assert_refused(effects, f"{ERROR_EMOJI} You can only start or undo your own stored bases.")
+
+    async def test_players_cannot_use_staff_store_controls_on_their_own_bases(self) -> None:
+        for action, custom_id in STORED_BASE_BUTTONS[:2]:
+            with self.subTest(action=action):
+                effects = await self.click(action, custom_id, MagicMock(id=111))
+                self.assert_refused(
+                    effects, f"{ERROR_EMOJI} You cannot start or undo stored bases as one of the players.",
+                )
+
+    async def test_non_staff_non_players_get_the_permission_reply(self) -> None:
+        member = MagicMock(id=444)
+        member.has_role.return_value = False
+        for action, custom_id in STORED_BASE_BUTTONS:
+            with self.subTest(action=action):
+                effects = await self.click(action, custom_id, member)
+                self.assert_refused(
+                    effects, f"{ERROR_EMOJI} You do not have permission to interact with this component!",
+                )
+
+    async def test_self_service_player_can_undo_their_own_helper_stored_bases(self) -> None:
+        terminal = stored_bases.HelperStoredBaseTerminalJob.model_validate({
+            "id": "0123456789abcdef0123456789abcdef", "type": "remove_bases", "status": "succeeded",
+            "created_at": 100, "started_at": 101, "finished_at": 102, "events": [], "result": None, "error": None,
+        })
+        self.ctx.author = MagicMock(id=111)
+        self.ctx.custom_id = "helper_stored_undo|TOKEN|0|CURRENT"
+        with (
+            patch.object(helper_base_store, "remove_bases_interactively",
+                         new=AsyncMock(return_value=terminal)) as remove,
+            patch.object(self.cog, "_base_store_clear_participant", new=AsyncMock(return_value=True)) as clear,
+        ):
+            await self.cog.helper_stored_undo_button.callback.func(self.cog, self.ctx)
+        remove.assert_awaited_once()
+        clear.assert_awaited_once_with(self.match, 0, reset_stored_flag=True, reason="undone")
+        self.assertIn(str(SUCCESS_EMOJI), self.ctx.send.await_args.args[0])

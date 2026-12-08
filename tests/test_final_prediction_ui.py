@@ -55,13 +55,13 @@ class TestFinalPredictionNavigation(unittest.TestCase):
         _, rows = prediction_view(final, prediction)
         self.assertEqual([button.label for button in rows[-1].components], ["Back", "Submit"])
         prediction.draft["QF2"] = "1"
-        embed, _ = prediction_view(final, prediction, {"0": "**[Player Zero](<https://discordapp.com/users/0?tab=wishlist>)**"})
+        embed, _ = prediction_view(final, prediction, {"0": "**[Player Zero](<https://discordapp.com/users/0>)**"})
         text = embed.description
         picks = text.split("\n\n", 1)[1].split("\n")
         self.assertEqual([line.split(" ", 1)[0] for line in picks],
                          ["`QF1`", "`QF2`", "`QF3`", "`QF4`", "`SF1`", "`SF2`", "🏆"])
-        self.assertEqual(picks[0], "`QF1` **[Player Zero](<https://discordapp.com/users/0?tab=wishlist>)**")
-        self.assertEqual(picks[1], "`QF2` **[❌Invalid Player](<https://discordapp.com/users/1?tab=wishlist>)**")
+        self.assertEqual(picks[0], "`QF1` **[Player Zero](<https://discordapp.com/users/0>)**")
+        self.assertEqual(picks[1], "`QF2` **[❌Invalid Player](<https://discordapp.com/users/1>)**")
 
     def test_wizard_embed_names_every_select_and_fits_five_rows(self):
         final, prediction = self.fixture(8)

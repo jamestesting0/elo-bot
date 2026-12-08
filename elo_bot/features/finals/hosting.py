@@ -29,7 +29,7 @@ def require_startable(final: EloFinal, current: Match, source: Match, player: in
         raise FinalError("This Final match's schedule is inconsistent. Ask a manager to check the pairing.")
     if final_hosting_format_is_set(current) and current.is_war != (player is not None):
         if current.is_war:
-            raise FinalError("This is a war-style match. Use `/match war start` or `/match war autostart`.")
+            raise FinalError("This is a war-style match. Use `/match start` or `/match autostart` with `player`.")
         raise FinalError("This is a live match. Use `/match start` or `/match autostart`.")
     return node
 

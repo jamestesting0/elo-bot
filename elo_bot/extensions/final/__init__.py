@@ -23,7 +23,6 @@ class FinalCommands(Status, Dashboard, Roster, Confirmations, Views, History, Se
                     Autocomplete, FinalChecks, ipy.Extension):
     final = groups.final
     bracket_group = groups.bracket_group
-    round_group = groups.round_group
     match_group = groups.match_group
     predictions_group = groups.predictions_group
     betting_group = groups.betting_group

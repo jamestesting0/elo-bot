@@ -50,13 +50,17 @@ def final_nickname(final: EloFinal, user_id: str) -> str | None:
     return (final.player_nicknames.get(user_id) or None) if user_id in final.nickname_overrides else None
 
 
-def final_player_link(final: EloFinal, user_id: str, member: ipy.User | ipy.Member | None = None) -> str:
-    return mention_user(member, user_id, display_name=final_nickname(final, user_id))
+def final_player_link(final: EloFinal, user_id: str, member: ipy.User | ipy.Member | None = None, *,
+                      include_wishlist_tab: bool = False) -> str:
+    return mention_user(member, user_id, display_name=final_nickname(final, user_id),
+                        include_wishlist_tab=include_wishlist_tab)
 
 
-async def final_member_names(final: EloFinal, guild: ipy.Guild, user_ids: Iterable[str]) -> dict[str, str]:
+async def final_member_names(final: EloFinal, guild: ipy.Guild, user_ids: Iterable[str], *,
+                             include_wishlist_tab: bool = False) -> dict[str, str]:
     members = await fetch_members(guild, user_ids)
-    return {user: final_player_link(final, user, member) for user, member in members.items()}
+    return {user: final_player_link(final, user, member, include_wishlist_tab=include_wishlist_tab)
+            for user, member in members.items()}
 
 
 async def match_player_links(match: Match, members: Sequence[ipy.User | ipy.Member | None]) -> list[str]:

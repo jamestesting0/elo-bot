@@ -28,7 +28,6 @@ class MatchCommands(QueueCommands, MatchLifecycleCommands, MatchStakeCommands, M
     # Class attributes so interactions.py registers the /match command and its groups with this extension.
     base = groups.base
     base_group = groups.base_group
-    war_group = groups.war_group
     set_group = groups.set_group
     result_group = groups.result_group
     helper_group = groups.helper_group

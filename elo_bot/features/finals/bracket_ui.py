@@ -1,7 +1,7 @@
 import interactions as ipy
 
 from elo_bot.config.presentation import CLAN_LINK_PREFIX, FOOTER_TEXT, GREEN_COLOR
-from elo_bot.discord.embeds import footer_image
+from elo_bot.discord.embeds import add_line_fields, footer_image
 from elo_bot.core.finals import NODE_IDS, ROUND_NODES, newest_round_first
 from elo_bot.core.parsing import get_destruction, get_stars
 from elo_bot.db import Clan, EloFinal, EloFinalMatch, Match
@@ -35,11 +35,7 @@ def bracket_embed(final: EloFinal, names: dict[str, str] | None = None, submitte
         for round_name, ids in ROUND_NODES.items():
             lines = [match_line(final.nodes[key], names, activity, cancelled=cancelled)
                      for key in ids if key in final.nodes]
-            while lines:
-                value = lines.pop(0)
-                while lines and len(value) + len(lines[0]) + 1 <= 1024:
-                    value += "\n" + lines.pop(0)
-                embed.add_field(name=f"**{round_name}**", value=value, inline=False)
+            add_line_fields(embed, f"**{round_name}**", lines)
         if final.predictions_ever_opened:
             embed.add_field(name="**Predictions**",
                             value=f"{prediction_label(final.prediction_state)} · {submitted:,} submitted", inline=False)

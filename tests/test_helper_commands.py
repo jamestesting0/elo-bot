@@ -4,11 +4,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
 
-from tests._contexts import track_acknowledgement
+from tests._contexts import answer_prompt, track_acknowledgement
 from elo_bot.extensions.helper import HelperCommands, HelperScore
 from elo_bot.config.presentation import LB_ENTRIES_PER_PAGE
 from elo_bot.config.ids import STAFF_ROLE
-from elo_bot.config.emojis import SUCCESS_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 
 
 class TestHelperPagination(unittest.IsolatedAsyncioTestCase):
@@ -236,8 +236,7 @@ class TestHelperRemove(unittest.IsolatedAsyncioTestCase):
         mock_helper.user_id.__eq__.return_value = {"user_id": "123456789012345678"}
         mock_helper.find_one = AsyncMock(return_value=helper_doc)
         ctx = MagicMock(spec=ipy.SlashContext)
-        ctx.defer = AsyncMock()
-        ctx.send = AsyncMock()
+        click = answer_prompt(ctx, "confirm")
         user = ipy.User.from_dict(
             {
                 "id": "123456789012345678",
@@ -254,10 +253,8 @@ class TestHelperRemove(unittest.IsolatedAsyncioTestCase):
 
         mock_helper.find_one.assert_awaited_once_with({"user_id": str(user.id)})
         helper_doc.delete.assert_awaited_once_with()
-        ctx.send.assert_awaited_once_with(
-            f"{SUCCESS_EMOJI} {user.mention} is removed from the helpers.",
-            ephemeral=True,
-        )
+        self.assertEqual(click.edit_origin.await_args.kwargs,
+                         {"content": f"{SUCCESS_EMOJI} {user.mention} is removed from the helpers.", "components": []})
 
     @patch("elo_bot.extensions.helper.Helper")
     async def test_member_with_helper_role_still_has_role_removed(self, mock_helper):
@@ -266,8 +263,7 @@ class TestHelperRemove(unittest.IsolatedAsyncioTestCase):
         mock_helper.user_id.__eq__.return_value = {"user_id": "123456789012345678"}
         mock_helper.find_one = AsyncMock(return_value=helper_doc)
         ctx = MagicMock(spec=ipy.SlashContext)
-        ctx.defer = AsyncMock()
-        ctx.send = AsyncMock()
+        answer_prompt(ctx, "confirm")
         member = MagicMock(spec=ipy.Member)
         member.id = 123456789012345678
         member.mention = "<@123456789012345678>"
@@ -277,6 +273,39 @@ class TestHelperRemove(unittest.IsolatedAsyncioTestCase):
         await self.cog.helper_remove.callback(ctx, user=member)
 
         member.remove_role.assert_awaited_once_with(STAFF_ROLE)
+
+    @patch("elo_bot.extensions.helper.Helper")
+    async def test_failed_role_removal_keeps_the_helper_record(self, mock_helper):
+        helper_doc = MagicMock(delete=AsyncMock())
+        mock_helper.find_one = AsyncMock(return_value=helper_doc)
+        ctx = MagicMock(spec=ipy.SlashContext)
+        click = answer_prompt(ctx, "confirm")
+        member = MagicMock(spec=ipy.Member, id=123456789012345678, mention="<@123456789012345678>",
+                           roles=[SimpleNamespace(id=STAFF_ROLE)])
+        member.remove_role = AsyncMock(side_effect=ipy.errors.HTTPException(MagicMock(status=403), "Missing"))
+
+        await self.cog.helper_remove.callback(ctx, user=member)
+
+        helper_doc.delete.assert_not_awaited()
+        self.assertEqual(click.edit_origin.await_args.kwargs["content"],
+                         f"{ERROR_EMOJI} The helper role could not be removed from <@123456789012345678>. "
+                         "Nothing was changed.")
+
+    @patch("elo_bot.extensions.helper.Helper")
+    async def test_user_without_helper_record_or_role_is_refused_before_the_prompt(self, mock_helper):
+        mock_helper.find_one = AsyncMock(return_value=None)
+        ctx = MagicMock(spec=ipy.SlashContext)
+        ctx.send = AsyncMock()
+        member = MagicMock(spec=ipy.Member)
+        member.id = 123456789012345678
+        member.mention = "<@123456789012345678>"
+        member.roles = []
+        member.remove_role = AsyncMock()
+
+        await self.cog.helper_remove.callback(ctx, user=member)
+
+        ctx.send.assert_awaited_once_with(f"{ERROR_EMOJI} <@123456789012345678> is not a helper.", ephemeral=True)
+        member.remove_role.assert_not_awaited()
 
 
 if __name__ == "__main__":

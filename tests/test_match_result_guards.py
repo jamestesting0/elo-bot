@@ -6,6 +6,7 @@ import interactions as ipy
 from elo_bot.extensions.match import MatchCommands
 from elo_bot.features.players.data_boundary import PLAYER_DATA_BOUNDARY
 from elo_bot.db import Match
+from elo_bot.extensions.match.result_store import side_result_revision
 from tests._patch_sites import patch_sites
 
 
@@ -141,7 +142,7 @@ class TestMatchResultGuards(unittest.IsolatedAsyncioTestCase):
             with self.subTest(invalid_entry=invalid_entry):
                 # Given: an incremental result modal with one out-of-range entry.
                 ctx = MagicMock(spec=ipy.ModalContext)
-                ctx.custom_id = "store_modal|token|0"
+                ctx.custom_id = f"store_modal|token|0|{side_result_revision([None, None, None])}"
                 ctx.defer = AsyncMock()
                 ctx.send = AsyncMock()
                 match = MagicMock(spec=Match)
@@ -172,20 +173,6 @@ class TestMatchResultGuards(unittest.IsolatedAsyncioTestCase):
                 # Then: no participant result is persisted.
                 write.assert_not_awaited()
                 self.assertIn(error, ctx.send.await_args.args[0].lower())
-
-    def test_match_result_store_options_enforce_numeric_bounds(self):
-        # Given: the single-district slash command options.
-        options = {
-            str(option.name): option
-            for option in MatchCommands.match_result_store.options
-        }
-
-        # When/Then: Discord constrains both numeric inputs to their domain ranges.
-        self.assertEqual((options["stars"].min_value, options["stars"].max_value), (0, 3))
-        self.assertEqual(
-            (options["destruction"].min_value, options["destruction"].max_value),
-            (0, 100),
-        )
 
 
 if __name__ == "__main__":

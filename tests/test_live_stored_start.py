@@ -95,7 +95,7 @@ class TestLiveStoredStart(unittest.IsolatedAsyncioTestCase):
             player1_elo=1000, player2_elo=1000,
             reply=live_start.AutomaticLiveStartReply(), stored_reservation_id=PAIR,
         )
-        with patch_sites(('elo_bot.extensions.match.hosting.claim_resource_clan', 'elo_bot.extensions.match.settings.claim_resource_clan', 'elo_bot.features.matches.resources.claim_resource_clan'), new=claim):
+        with patch_sites(('elo_bot.extensions.match.hosting.claim_resource_clan', 'elo_bot.features.matches.resources.claim_resource_clan'), new=claim):
             outcome = await live_start.start_live_match(self.f.bot, self.f.ctx, request)
         self.assertIsInstance(outcome, live_start.LiveStartClanUnavailable)
         self.assertFalse(any(self.f.document["times"]))
@@ -110,8 +110,8 @@ class TestLiveStoredStart(unittest.IsolatedAsyncioTestCase):
         ])
         self.assertEqual(self.message.embeds[0].title, "**Bases Stored**")
         self.assertEqual(self.message.embeds[0].fields[0].value,
-                         "**[Player 111](<https://discordapp.com/users/111?tab=wishlist>)**: Slot 1\n"
-                         "**[Player 222](<https://discordapp.com/users/222?tab=wishlist>)**: Slot 2")
+                         "**[Player 111](<https://discordapp.com/users/111>)**: Slot 1\n"
+                         "**[Player 222](<https://discordapp.com/users/222>)**: Slot 2")
 
     async def test_aborted_live_start_keeps_pair_and_shared_undo(self):
         self.f.document.update(is_war=False, times=[100, None], hosts=["999", None],

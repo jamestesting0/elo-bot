@@ -410,6 +410,17 @@ async def append_helper_task(thread: str, player_id: str, timestamp: int = None)
         await helper_task.insert()
 
 
+async def remove_helper_task_by_id(task_id: str) -> None:
+    """Delete exactly this Helper task; a newer task for the same thread and player is a different document."""
+    await HelperTask.get_pymongo_collection().delete_one({"_id": PydanticObjectId(task_id)})
+
+
+def occupied_by_side(availability: str, thread: str | None, player_id: str) -> bool:
+    """Whether a clan's availability is a war side's occupancy for `player_id` in `thread`."""
+    return (_resource_clan_owner(availability) == str(thread) and f"<@{player_id}>" in availability
+            and " vs " not in availability)
+
+
 @create_async_task
 async def remove_helper_task(thread: str, player_id: str):
     helper_task = await HelperTask.find_one({"thread": thread, "player_id": player_id})

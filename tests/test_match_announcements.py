@@ -59,5 +59,5 @@ class TestMatchAnnouncementFields(unittest.TestCase):
                          [("**Time**", "<t:1:F>"), ("**Host Clan**", "[Clan](link)")])
 
     def test_values_link_the_host_and_clan(self):
-        self.assertEqual(host_value(None, "9"), "**[❌Invalid Helper](<https://discordapp.com/users/9?tab=wishlist>)**")
+        self.assertEqual(host_value(None, "9"), "**[❌Invalid Helper](<https://discordapp.com/users/9>)**")
         self.assertEqual(clan_value(SimpleNamespace(name="Clan", share_link="https://clan")), "[Clan](https://clan)")

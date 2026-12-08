@@ -25,24 +25,6 @@ class Setup:
                        "Set it up with `/final dashboard`.", ephemeral=True)
 
     @final.subcommand(
-        sub_cmd_name="add",
-        sub_cmd_description="Add a player to the Elo Final",
-    )
-    @slash_option(name="player", description="The player to add", opt_type=OptionType.USER, required=True)
-    @slash_option(name="nickname", description="Display nickname", opt_type=OptionType.STRING)
-    @ipy.check(ipy.has_any_role(*LVL1_ROLES))
-    @final_action
-    async def final_player_add(self, ctx: SlashContext, player: ipy.User, nickname: str = None):
-        await ctx.defer(ephemeral=True)
-        edition = await self._ongoing_edition(ctx, access="manager")
-        edition = await lifecycle.add_entrant(edition, str(player.id), nickname or player.display_name,
-                                             override=bool(nickname and nickname.strip()))
-        names = await final_member_names(edition, await member_guild(ctx), [str(player.id)])
-        await ctx.send(f"{SUCCESS_EMOJI} Added {names[str(player.id)]} ({len(edition.entrant_ids)} of 8).",
-                       ephemeral=True)
-        await sync_registration_posts(self.bot, edition)
-
-    @final.subcommand(
         sub_cmd_name="remove",
         sub_cmd_description="Remove a player from the Elo Final",
     )
@@ -53,7 +35,8 @@ class Setup:
         await ctx.defer(ephemeral=True)
         edition = await self._ongoing_edition(ctx, access="manager")
         await lifecycle.remove_entrant(edition, str(player.id))
-        names = await final_member_names(edition, await member_guild(ctx), [str(player.id)])
+        names = await final_member_names(edition, await member_guild(ctx), [str(player.id)],
+                                         include_wishlist_tab=True)
         await ctx.send(f"{SUCCESS_EMOJI} Removed {names[str(player.id)]} ({len(edition.entrant_ids) - 1} of 8).",
                        ephemeral=True)
         await sync_registration_posts(self.bot, edition)

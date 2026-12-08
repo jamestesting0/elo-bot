@@ -156,7 +156,7 @@ class ChallengeCommands(ipy.Extension):
 
         if not player.challenge:
             await ctx.send(f"{ERROR_EMOJI} You have challenge mode disabled. "
-                           f"You can enable it with `/challenge enable`.",
+                           f"You can enable it in `/player settings`.",
                            ephemeral=True)
             await self.challenge_send.cooldown.reset(ctx)
 
@@ -241,7 +241,7 @@ class ChallengeCommands(ipy.Extension):
 
         if str(ctx.author.id) in opponent_player.blocked_users:
             await ctx.send(f"{ERROR_EMOJI} You are blocked by {opponent.mention}. You can ask them to unblock you "
-                           f"via by running `/challenge unblock`.",
+                           f"in `/player settings`.",
                            ephemeral=True)
             await self.challenge_send.cooldown.reset(ctx)
 
@@ -275,7 +275,7 @@ class ChallengeCommands(ipy.Extension):
         embed = ipy.Embed(
             title="**YOU HAVE BEEN CHALLENGED!**",
             description="This match affects your Elo. The challenge expires in 24 hours.\n"
-                        "Disable challenges with `/challenge disable` or block a player with `/challenge block`.",
+                        "Turn challenges off or block a player in `/player settings`.",
             fields=[
                 ipy.EmbedField(
                     name="**Challenger**",
@@ -592,86 +592,6 @@ class ChallengeCommands(ipy.Extension):
 
         await edit_channel_message(ctx.message, components=utils.misc_utils.disable_components(*ctx.message.components))
         await used.edit_origin(content=f"{SUCCESS_EMOJI} Challenge **{past}**.", components=[])
-
-    @base.subcommand(sub_cmd_name="disable", sub_cmd_description="To disable the challenge module")
-    @ipy.check(ipy.has_any_role(*LVL3_ROLES))
-    async def challenge_disable(self, ctx: ipy.SlashContext):
-        await ctx.defer(ephemeral=True)
-
-        player = await Player.find_one(Player.user_id == str(ctx.author.id))
-        if not player:
-            await ctx.send(f"{ERROR_EMOJI} You are not registered in the elo system, "
-                           f"please register using the command `/player register`.", ephemeral=True)
-
-            return
-
-        player.challenge = False
-        await player.save_changes()
-
-        await ctx.send(f"{SUCCESS_EMOJI} You have disabled the challenge module, you can no "
-                       f"longer send/receive challenges.", ephemeral=True)
-
-    @base.subcommand(sub_cmd_name="enable", sub_cmd_description="To enable the challenge module")
-    @ipy.check(ipy.has_any_role(*LVL3_ROLES))
-    async def challenge_enable(self, ctx: ipy.SlashContext):
-        await ctx.defer(ephemeral=True)
-
-        player = await Player.find_one(Player.user_id == str(ctx.author.id))
-        if not player:
-            await ctx.send(f"{ERROR_EMOJI} You are not registered in the elo system, "
-                           f"please register using the command `/player register`.", ephemeral=True)
-
-            return
-
-        player.challenge = True
-        await player.save_changes()
-
-        await ctx.send(f"{SUCCESS_EMOJI} You have enabled the challenge module, you can now "
-                       f"send/receive challenges.", ephemeral=True)
-
-    @base.subcommand(sub_cmd_name="block", sub_cmd_description="To block a user from challenging you.")
-    @ipy.check(ipy.has_any_role(*LVL3_ROLES))
-    @ipy.slash_option(
-        name="user",
-        description="The user you want to block",
-        opt_type=ipy.OptionType.USER,
-        required=True
-    )
-    async def challenge_block(self, ctx: ipy.SlashContext, user: ipy.User):
-        await ctx.defer(ephemeral=True)
-
-        player = await Player.find_one(Player.user_id == str(ctx.author.id))
-        if not player:
-            await ctx.send(f"{ERROR_EMOJI} You are not registered in the elo system, "
-                           f"please register using the command `/player register`.", ephemeral=True)
-
-            return
-
-        await player.update({"$addToSet": {"blocked_users": str(user.id)}})
-
-        await ctx.send(f"{SUCCESS_EMOJI} You have blocked {user.mention}.", ephemeral=True)
-
-    @base.subcommand(sub_cmd_name="unblock", sub_cmd_description="To unblock a user from challenging you.")
-    @ipy.check(ipy.has_any_role(*LVL3_ROLES))
-    @ipy.slash_option(
-        name="user",
-        description="The user you want to unblock",
-        opt_type=ipy.OptionType.USER,
-        required=True
-    )
-    async def challenge_unblock(self, ctx: ipy.SlashContext, user: ipy.User):
-        await ctx.defer(ephemeral=True)
-
-        player = await Player.find_one(Player.user_id == str(ctx.author.id))
-        if not player:
-            await ctx.send(f"{ERROR_EMOJI} You are not registered in the elo system, "
-                           f"please register using the command `/player register`.", ephemeral=True)
-
-            return
-
-        await player.update({"$pull": {"blocked_users": str(user.id)}})
-
-        await ctx.send(f"{SUCCESS_EMOJI} You have unblocked {user.mention}.", ephemeral=True)
 
     @ipy.Task.create(ipy.IntervalTrigger(minutes=10))
     async def auto_reject_challenges(self):

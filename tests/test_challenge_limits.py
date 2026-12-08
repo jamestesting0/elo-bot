@@ -1019,7 +1019,7 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
                                          message=MagicMock(edit=AsyncMock(), components=[]),
                                          edit=AsyncMock(), edit_origin=AsyncMock())
                     prompt_context(terminal, self.cog.bot)
-                    response = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock())
+                    response = MagicMock(custom_id=PROMPT_CONFIRM, payload_role_ids=frozenset(), defer=AsyncMock(), edit_origin=AsyncMock())
                     self.cog.bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=response))
                     self.cog.bot.fetch_user = AsyncMock(return_value=MagicMock(id=111, send=AsyncMock()))
 

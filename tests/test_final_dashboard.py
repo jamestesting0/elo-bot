@@ -1,12 +1,15 @@
 import unittest
 
 from beanie import PydanticObjectId
+import interactions as ipy
 
 from elo_bot.config.emojis import TOKEN_EMOJI
-from elo_bot.core.finals import FinalError
+from elo_bot.core.finals import ROUND_NODES, FinalError
 from elo_bot.db import EloFinal
 from elo_bot.db.season_models import FinalBettingPost
 from elo_bot.db.token_models import FinalBettingMarket
+from elo_bot.discord.embeds import add_line_fields
+from elo_bot.discord.mentions import mention_user
 from elo_bot.features.finals.bracket import advance_nodes, automatic_pairs, build_bracket
 from elo_bot.features.finals.bracket_editor import editor_view, swapped_pairs
 from elo_bot.features.finals.dashboard import (
@@ -24,8 +27,8 @@ class TestFinalDashboard(unittest.TestCase):
     def test_setup_seed_order_and_nicknames_do_not_expose_manager_fields_to_players(self):
         final = self.edition()
         final.seed_elo["7"] = 2200
-        names = {str(user): f"**[Player {user}](<https://discordapp.com/users/{user}?tab=wishlist>)**" for user in range(8)}
-        names["6"] = "**[Discord Six](<https://discordapp.com/users/6?tab=wishlist>)**"
+        names = {str(user): f"**[Player {user}](<https://discordapp.com/users/{user}>)**" for user in range(8)}
+        names["6"] = "**[Discord Six](<https://discordapp.com/users/6>)**"
         state = DashboardState(final, submitted=42)
         manager = dashboard_embed(state, names, manager=True)
         entrants = manager.fields[0].value
@@ -36,6 +39,38 @@ class TestFinalDashboard(unittest.TestCase):
         self.assertEqual([field.name for field in player.fields], ["**Predictions**"])
         self.assertEqual(player.fields[0].value, "Not opened · 42 submitted")
         self.assertEqual(available_actions(state), [("bracket", "Create Bracket")])
+
+    def test_matches_are_grouped_by_round_and_real_quarterfinals_fit_one_field(self):
+        final = self.edition()
+        final.state = "RUNNING"
+        final.nodes = build_bracket(final, automatic_pairs(final))
+        for index, node in enumerate(final.nodes.values()):
+            node.thread_id = str(10 ** 18 + index)
+        short = {str(user): f"**[Player {user}](<https://discordapp.com/users/{user}>)**" for user in range(8)}
+        manager = dashboard_embed(DashboardState(final, submitted=0), short, manager=True)
+        self.assertEqual([field.name for field in manager.fields][:3],
+                         ["**Quarterfinals**", "**Semifinals**", "**Final**"])
+        self.assertEqual(manager.fields[0].value.count("\n"), 3)
+        # Real names from a live Final whose single Matches field overflowed: four decided quarterfinals with
+        # thread links, where each name is a profile link and each result marker is a custom emoji.
+        real = ["SenFGr", "sterdam", "Tobisko", "deathstar", "Spyke", "Sushi", "Mattia", "Al Pal"]
+        names = {str(user): mention_user(None, str(1349362996769591300 + user), display_name=real[user])
+                 for user in range(8)}
+        for index, key in enumerate(ROUND_NODES["Quarterfinals"]):
+            final.nodes[key].winner = final.nodes[key].contestants[0]
+            final.nodes[key].thread_id = str(1349362996769591378 + index)
+        manager = dashboard_embed(DashboardState(final, submitted=0), names, manager=True)
+        field_names = [field.name for field in manager.fields]
+        self.assertEqual(field_names[:3], ["**Quarterfinals**", "**Semifinals**", "**Final**"])
+        self.assertEqual(manager.fields[0].value.count("\n"), 3)
+        self.assertTrue(all(len(field.value) <= 1024 for field in manager.fields))
+
+    def test_a_line_list_longer_than_one_field_continues_under_a_blank_name(self):
+        embed = ipy.Embed()
+        lines = [f"{index} " + "x" * 298 for index in range(7)]  # 300 characters each: three fit in 1,024
+        add_line_fields(embed, "**Quarterfinals**", lines)
+        self.assertEqual([field.name for field in embed.fields], ["**Quarterfinals**", "\u200b", "\u200b"])
+        self.assertEqual([field.value.split("\n") for field in embed.fields], [lines[:3], lines[3:6], lines[6:]])
 
     def test_start_offers_each_pairing_once_its_players_are_known_and_offers_recovery_first(self):
         final = self.edition()
@@ -105,7 +140,8 @@ class TestFinalDashboard(unittest.TestCase):
                          "[QF Betting](https://discord.com/channels/123/457/12)")
         self.assertEqual(fields["**Betting**"], f"QF2 · Open · 1,000 {TOKEN_EMOJI}\nQF1 · Paid · 0 {TOKEN_EMOJI}")
         self.assertNotIn("<#", "\n".join(field.value for field in player.fields))
-        self.assertEqual([field.name for field in player.fields], ["**Matches**", "**Predictions**", "**Betting**"])
+        self.assertEqual([field.name for field in player.fields],
+                         ["**Quarterfinals**", "**Semifinals**", "**Final**", "**Predictions**", "**Betting**"])
         self.assertTrue(all(len(field.value) <= 1024 for field in manager.fields + player.fields))
         final.champion = "1"
         final.predictions_ever_opened = True

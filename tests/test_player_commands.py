@@ -13,11 +13,12 @@ from PIL import Image, ImageChops
 sys.path.append(os.getcwd())
 
 from elo_bot.extensions.player import PlayerCommands
-from elo_bot.config.emojis import ERROR_EMOJI, TOKEN_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI, TOKEN_EMOJI
 from elo_bot.config.ids import PLAYER_ROLE
 from elo_bot.features.finals.head_to_head import render_head_to_head
 from elo_bot.features.seasons.selection import SeasonWindowRow
 from tests._patch_sites import patch_sites
+from tests._contexts import answer_prompt
 
 class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -36,39 +37,6 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         self.bot.match_id_choices = {}
 
         self.cog = PlayerCommands(self.bot)
-
-    @patch_sites(('elo_bot.extensions.player.Player', 'elo_bot.features.players.match_choices.Player'))
-    async def test_player_capital_peak_persists_preference(self, mock_player):
-        # Given: a registered player invoking /player capital-peak
-        ctx = MagicMock(spec=ipy.SlashContext)
-        ctx.author.id = 123
-        ctx.send = AsyncMock()
-        player = MagicMock(capital_peak_enabled=True)
-        player.save_changes = AsyncMock()
-        mock_player.find_one = AsyncMock(return_value=player)
-
-        # When: the player disables Capital Peak
-        await self.cog.player_capital_peak.callback(ctx, enabled=False)
-
-        # Then: the preference is stored and the interaction is acknowledged privately
-        self.assertFalse(player.capital_peak_enabled)
-        player.save_changes.assert_awaited_once()
-        self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
-
-    @patch_sites(('elo_bot.extensions.player.Player', 'elo_bot.features.players.match_choices.Player'))
-    async def test_player_capital_peak_rejects_unregistered_user(self, mock_player):
-        # Given: an unregistered user invoking /player capital-peak
-        ctx = MagicMock(spec=ipy.SlashContext)
-        ctx.author.id = 123
-        ctx.send = AsyncMock()
-        mock_player.find_one = AsyncMock(return_value=None)
-
-        # When: the user tries to change the preference
-        await self.cog.player_capital_peak.callback(ctx, enabled=False)
-
-        # Then: the callback returns the standard registration error privately
-        self.assertIn("not registered", ctx.send.await_args.args[0].lower())
-        self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
 
     @patch_sites(('elo_bot.extensions.player.Player', 'elo_bot.features.players.match_choices.Player'))
     async def test_player_register_success(self, mock_player):
@@ -111,7 +79,7 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         # Setup
         ctx = MagicMock(spec=ipy.SlashContext)
         ctx.author.has_any_role.return_value = True
-        ctx.send = AsyncMock()
+        click = answer_prompt(ctx, "confirm")
 
         target_user = MagicMock(spec=ipy.User)
         target_user.id = 123
@@ -126,9 +94,10 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         await self.cog.player_deregister.callback(ctx, player=target_user)
 
         # Verify
-        self.deregister_write.assert_awaited_once_with("123")
-        ctx.send.assert_called()
-        self.assertIn("deregistered", ctx.send.call_args[0][0])
+        self.deregister_write.assert_awaited_once_with(mock_player_doc.id, mock_player_doc.user_id,
+                                                       mock_player_doc.registered_at)
+        self.assertEqual(click.edit_origin.await_args.kwargs["content"],
+                         f"{SUCCESS_EMOJI} @User is deregistered from the system.")
 
     @patch_sites(('elo_bot.extensions.player.Player', 'elo_bot.features.players.match_choices.Player'))
     @patch("elo_bot.extensions.player.Season")
@@ -268,7 +237,7 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         main_guild.fetch_member.assert_awaited_once_with("55")
         recent = next(field.value for field in ctx.send.await_args.kwargs["embed"].fields
                       if field.name == "__**Recent Matches**__")
-        self.assertTrue(recent.startswith("vs. **[Kelly](<https://discordapp.com/users/55?tab=wishlist>)** ("))
+        self.assertTrue(recent.startswith("vs. **[Kelly](<https://discordapp.com/users/55>)** ("))
         self.assertIn("<t:1761900000:R>", recent)
 
     @patch_sites(('elo_bot.extensions.player.Player', 'elo_bot.features.players.match_choices.Player'))
@@ -362,7 +331,7 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
 
     @patch_sites(('elo_bot.extensions.player.Player', 'elo_bot.features.players.match_choices.Player'))
     @patch("elo_bot.extensions.player.RecordedMatch")
-    async def test_player_matches_view_shows_the_selected_player_and_opponent(self, recorded_match, mock_player):
+    async def test_player_matches_shows_the_selected_player_and_opponent(self, recorded_match, mock_player):
         # Setup
         ctx = MagicMock(spec=ipy.SlashContext)
         ctx.guild = MagicMock()
@@ -390,7 +359,7 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         for author, options in ((opponent, {"user": user}), (user, {})):
             with self.subTest(selected=bool(options)):
                 ctx.author = author
-                await self.cog.player_matches_view.callback.func(self.cog, ctx, **options)
+                await self.cog.player_matches.callback.func(self.cog, ctx, **options)
                 response = ctx.send.await_args.kwargs
                 embed = response["embed"]
                 self.assertEqual(embed.title, "**vs. NASA (1)**")
@@ -399,12 +368,15 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("**Final Score**", embed.description)
                 self.assertEqual(response["components"].components[1].custom_id, "match_right|123|0")
 
+    @patch_sites(('elo_bot.extensions.player.Player', 'elo_bot.features.players.match_choices.Player'))
     @patch("elo_bot.extensions.player.construct_match_embed", new_callable=AsyncMock)
-    async def test_player_matches_search_uses_requested_visibility_and_hides_inconsistent_data(self, construct):
+    async def test_player_matches_opens_the_pager_at_the_requested_match(self, construct, mock_player):
         user = MagicMock(spec=ipy.User)
         user.id = 123
         embed = MagicMock(spec=ipy.Embed)
         construct.return_value = embed
+        mock_player.find_one = AsyncMock(return_value=MagicMock(matches=[SimpleNamespace(id=str(match_id))
+                                                                         for match_id in (5, 9, 7)]))
         for hidden in (False, True):
             with self.subTest(hidden=hidden):
                 ctx = MagicMock(spec=ipy.SlashContext)
@@ -412,23 +384,36 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
                 ctx.author.id = 123 if hidden else 456
                 options = {} if hidden else {"user": user}
 
-                await self.cog.player_matches_search.callback.func(
-                    self.cog, ctx, match_id="7", hidden=hidden, **options,
-                )
+                await self.cog.player_matches.callback.func(self.cog, ctx, match_id="7", hidden=hidden, **options)
 
+                # Newest first: 9, 7, 5, so match 7 is the middle page and both arrows work.
                 construct.assert_awaited_with(self.cog.bot, ctx.guild, "7", "123")
-                ctx.send.assert_awaited_once_with(embed=embed, ephemeral=hidden)
+                self.assertIs(ctx.send.await_args.kwargs["embed"], embed)
+                self.assertEqual(ctx.send.await_args.kwargs["ephemeral"], hidden)
+                arrows = ctx.send.await_args.kwargs["components"].components
+                self.assertEqual([(arrow.custom_id, arrow.disabled) for arrow in arrows],
+                                 [("match_left|123|1", False), ("match_right|123|1", False)])
 
-        construct.side_effect = KeyError("7")
+        # A recorded match missing from the player's cached list opens on its own, as the match search did.
+        construct.side_effect = None
         ctx = MagicMock(spec=ipy.SlashContext)
         ctx.send = AsyncMock()
+        await self.cog.player_matches.callback.func(self.cog, ctx, user=user, match_id="8", hidden=False)
+        construct.assert_awaited_with(self.cog.bot, ctx.guild, "8", "123")
+        ctx.send.assert_awaited_once_with(embed=embed, ephemeral=False)
 
-        await self.cog.player_matches_search.callback.func(self.cog, ctx, user=user, match_id="7", hidden=False)
+        for label, match_id, failure in (("uncached, not the player's", "8", KeyError("123")),
+                                         ("inconsistent data", "7", KeyError("7"))):
+            with self.subTest(label):
+                construct.side_effect = failure
+                ctx = MagicMock(spec=ipy.SlashContext)
+                ctx.send = AsyncMock()
 
-        ctx.send.assert_awaited_once()
-        self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
-        self.assertNotIn("embed", ctx.send.await_args.kwargs)
-        self.assertIn(str(ERROR_EMOJI), ctx.send.await_args.args[0])
+                await self.cog.player_matches.callback.func(self.cog, ctx, user=user, match_id=match_id, hidden=False)
+
+                ctx.send.assert_awaited_once_with(
+                    f"{ERROR_EMOJI} The match data is inconsistent and cannot be displayed. "
+                    f"Make sure the match actually exists for this player.", ephemeral=True)
 
     @patch_sites(('elo_bot.extensions.player.Player', 'elo_bot.features.players.match_choices.Player'))
     @patch("elo_bot.extensions.player.Season")

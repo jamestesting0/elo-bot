@@ -1,5 +1,6 @@
 import math
 import asyncio
+import logging
 import re
 from typing import List, assert_never
 
@@ -12,7 +13,7 @@ import interactions as ipy
 from elo_bot.config.emojis import CLAN_EMOJI, ERROR_EMOJI, RANK_EMOJIS, SUCCESS_EMOJI, TOWNHALL_EMOJIS
 from elo_bot.config.presentation import FOOTER_TEXT, LB_ENTRIES_PER_PAGE
 from elo_bot.discord.embeds import embed_color, footer_image, profile_author
-from elo_bot.discord.interactions import reply_privately
+from elo_bot.discord.interactions import confirm_prompt, reply_privately
 from elo_bot.config.ids import GUILD_IDS, LVL1_ROLES, LVL2_ROLES, STAFF_ROLE
 from elo_bot.config.game import HOST_CLAN_CHOICES
 from elo_bot.core.finals import FinalError
@@ -367,22 +368,45 @@ class HelperCommands(ipy.Extension):
         required=True
     )
     async def helper_remove(self, ctx: ipy.SlashContext, user: ipy.User | ipy.Member):
-        await ctx.defer(ephemeral=True)
-
         helper_doc = await Helper.find_one(Helper.user_id == str(user.id))
-        if helper_doc:
-            await helper_doc.delete()
-
         match user:
             case ipy.Member():
-                if STAFF_ROLE in [int(role.id) for role in user.roles]:
-                    await user.remove_role(STAFF_ROLE)
+                has_helper_role = STAFF_ROLE in [int(role.id) for role in user.roles]
             case ipy.User():
-                pass
+                has_helper_role = False
             case unreachable:
                 assert_never(unreachable)
+        if not helper_doc and not has_helper_role:
+            await ctx.send(f"{ERROR_EMOJI} {user.mention} is not a helper.", ephemeral=True)
+            return
 
-        await ctx.send(f"{SUCCESS_EMOJI} {user.mention} is removed from the helpers.", ephemeral=True)
+        used = await confirm_prompt(
+            ctx, f"Are you sure that you would like to **remove** {user.mention} from the helpers? Their points "
+                 "and linked accounts are deleted.\n\n*Note: you cannot undo this action.*",
+        )
+        if used is None:
+            return
+
+        # The role goes first: a failed role removal must not leave a helper with the role but no record.
+        if has_helper_role:
+            try:
+                await user.remove_role(STAFF_ROLE)
+            except ipy.errors.HTTPException:
+                logging.exception("Unable to remove the helper role from %s", user.id)
+                await used.edit_origin(content=f"{ERROR_EMOJI} The helper role could not be removed from "
+                                               f"{user.mention}. Nothing was changed.", components=[])
+                return
+        if helper_doc:
+            try:
+                await helper_doc.delete()
+            except PyMongoError:
+                logging.exception("Helper %s lost the role but their record was not deleted", user.id)
+                removed = "The helper role was removed from" if has_helper_role else "Nothing was changed for"
+                await used.edit_origin(content=f"{ERROR_EMOJI} {removed} {user.mention}, but their helper record "
+                                               "could not be deleted. Try again.", components=[])
+                return
+
+        await used.edit_origin(content=f"{SUCCESS_EMOJI} {user.mention} is removed from the helpers.", components=[])
 
     @base.subcommand(sub_cmd_name="clan", sub_cmd_description="Get the link of a helper clan")
     @ipy.check(ipy.has_any_role(*LVL2_ROLES))

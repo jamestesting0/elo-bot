@@ -29,18 +29,24 @@ class TestFinalGateJourney(FinalUICase):
         self.match_threads = {}
         self.bot.fetch_channel.side_effect = lambda channel_id, **_: (
             dm if channel_id == dm.id else self.match_threads.get(int(channel_id), self.channel))
-        for user in range(1, 9):
-            await self.cog.final_player_add.callback.func(self.cog, self.context(),
-                player=MagicMock(id=user), nickname=f"Player {user}")
         dashboard = self.context()
         await self.cog.final_dashboard.callback.func(self.cog, dashboard)
+        add = self.context(component=True)
+        add.custom_id = next(button.custom_id for row in dashboard.send.await_args.kwargs["components"]
+                             for button in row.components if button.label == "Add")
+        await self.cog.final_roster_open.callback.func(self.cog, add)
+        added = self.context(component=True)
+        added.custom_id = add.send_modal.await_args.args[0].custom_id
+        added.guild.fetch_member = AsyncMock(side_effect=lambda user: MagicMock(
+            id=int(user), display_name=f"Player {user}", has_role=MagicMock(return_value=False)))
+        await self.cog.final_roster_submit.callback.func(self.cog, added, players=[str(user) for user in range(1, 9)])
+        self.assertTrue(added.edit_origin.await_args.kwargs["content"].startswith(str(SUCCESS_EMOJI)))
         lineup = self.context(component=True)
-        lineup.custom_id = dashboard.send.await_args.kwargs["components"][0].components[0].custom_id
+        lineup.custom_id = added.edit_origin.await_args.kwargs["components"][0].components[0].custom_id
         await self.cog.final_dashboard_action.callback.func(self.cog, lineup)
-        editor = self.context()
-        await self.cog.final_bracket_create.callback.func(self.cog, editor)
+        editor = await self.press_dashboard(self.cog, self.context(component=True), "bracket")
         swap = self.context(component=True)
-        swap.custom_id = editor.send.await_args.kwargs["components"][0].components[0].custom_id
+        swap.custom_id = editor["components"][0].components[0].custom_id
         swap.values = ["QF1:0", "QF2:0"]
         await self.cog.final_pairing_action.callback.func(self.cog, swap)
         reset = self.context(component=True)
@@ -82,7 +88,7 @@ class TestFinalGateJourney(FinalUICase):
         await self.final.delete()
         await self.setup_bracket()
         print("GATE_JOURNEY setup/editor/reset/confirm: BRACKET_READY, bracket published")
-        await self.cog.final_predictions_open.callback.func(self.cog, self.context())
+        await self.press_dashboard(self.cog, self.context(component=True), "open")
         edition = await final_for_view()
         predict = self.context(component=True)
         bracket = self.posts[edition.bracket_message_id]
@@ -139,7 +145,7 @@ class TestFinalGateJourney(FinalUICase):
             return source.thread
 
         with patch("elo_bot.extensions.final.rounds.lifecycle_module.confirm_match", new=AsyncMock(side_effect=create_thread)):
-            await self.cog.final_round_start.callback.func(self.cog, self.context())
+            await self.press_dashboard(self.cog, self.context(component=True), "round")
             # The first round follows the freshly posted bracket, so it is not posted again.
             self.assertIsNone((await final_for_view()).bracket_reposted_round)
             market = await FinalBettingMarket.find_one({"final_id": str(self.final.id), "node_id": "QF1"})
@@ -160,7 +166,7 @@ class TestFinalGateJourney(FinalUICase):
             await self.cog.bet_confirm.callback.func(self.cog, confirm)
             self.assertEqual((await TokenWallet.get("9")).balance, 4000)
             print("GATE_JOURNEY round/bet/modal/review/receipt: one round board, 1000 escrowed")
-            await self.cog.final_predictions_close.callback.func(self.cog, self.context())
+            await self.press_dashboard(self.cog, self.context(component=True), "close")
             source = await Match.get((await final_for_view()).nodes["QF1"].match_id)
             source = await schedule_final_match(source, int(time.time()) + 3600, player=0)
             source = await schedule_final_match(source, int(time.time()) + 7200, player=1)
@@ -188,9 +194,8 @@ class TestFinalGateJourney(FinalUICase):
             print("GATE_JOURNEY refused tie/results: QF1 and QF2 decided, QF1 payout committed")
 
             async def start(expected: str) -> None:
-                started = self.context()
-                await self.cog.final_round_start.callback.func(self.cog, started)
-                self.assertTrue(started.send.await_args.args[0].startswith(f"{SUCCESS_EMOJI} {expected} started."))
+                started = await self.press_dashboard(self.cog, self.context(component=True), "round")
+                self.assertTrue(started["content"].startswith(f"{SUCCESS_EMOJI} {expected} started."))
 
             # SF1's players are known while QF3 and QF4 are still played, so it starts on its own. Its betting
             # board opens, but the bracket waits for the whole round before it is posted again.
@@ -220,10 +225,9 @@ class TestFinalGateJourney(FinalUICase):
                 for node in nodes:
                     await self.record_result(node)
             self.assertEqual((await final_for_view()).champion, "1")
-            prompt = self.context()
-            await self.cog.final_end.callback.func(self.cog, prompt)
+            prompt = await self.press_dashboard(self.cog, self.context(component=True), "end")
             end = self.context(component=True)
-            end.custom_id = prompt.send.await_args.kwargs["components"][0].custom_id
+            end.custom_id = prompt["components"][0].custom_id
             await self.cog.final_management_confirmation.callback.func(self.cog, end)
             completed = await final_for_view()
             self.assertEqual((completed.state, completed.active), ("COMPLETED", False))
@@ -238,7 +242,7 @@ class TestFinalGateJourney(FinalUICase):
             print("GATE_JOURNEY Semifinals/Final/champion/end: COMPLETED, champion 1")
             await Season(season_number=7, start=2, end=3, players=self.archive.players).insert()
             await self.setup_bracket()
-            await self.cog.final_round_start.callback.func(self.cog, self.context())
+            await self.press_dashboard(self.cog, self.context(component=True), "round")
             source = await Match.get((await final_for_view()).nodes["QF1"].match_id)
             store = BaseStore(clan_tag="#OWNED", slot="Slot 1", reservation_id="a" * 16, ready=True)
             await source.set({"participants.0.base_store": store.model_dump()})

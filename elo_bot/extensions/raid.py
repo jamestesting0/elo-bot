@@ -139,7 +139,7 @@ class RaidCommands(ipy.Extension):
             return
 
         if interaction.user is None or interaction.user.id != ctx.author.id:
-            await ctx.respond("You are not the author of this post.", ephemeral=True)
+            await ctx.respond(f"{ERROR_EMOJI} You are not the author of this post.", ephemeral=True)
 
             return
 

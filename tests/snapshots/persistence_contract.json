@@ -5643,6 +5643,16 @@
       "default": null,
       "title": "Recorded Match Id"
      },
+     "result_completion_pending": {
+      "additionalProperties": {
+       "additionalProperties": {
+        "$ref": "#/$defs/JsonValue"
+       },
+       "type": "object"
+      },
+      "title": "Result Completion Pending",
+      "type": "object"
+     },
      "result_operation": {
       "anyOf": [
        {
@@ -6831,6 +6841,18 @@
       "default": false,
       "title": "Priority",
       "type": "boolean"
+     },
+     "registered_at": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Registered At"
      },
      "secondary_district_presets": {
       "items": {

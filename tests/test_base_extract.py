@@ -17,11 +17,12 @@ import elo_bot.extensions.base.extraction as base_extraction_module
 
 class TestBaseExtract(BaseExtractStateMixin, unittest.IsolatedAsyncioTestCase):
     async def test_command_registers_staff_check_and_string_autocomplete(self):
-        command = self.cog.base_extract
+        command = self.cog.base_fingerprint_extract
         option = command.options[0]
         self.assertEqual(str(option.name), "base_link")
         self.assertEqual(option.type, ipy.OptionType.STRING)
-        self.assertTrue(option.required)
+        # Blank extracts every base without a fingerprint.
+        self.assertFalse(option.required)
         self.assertTrue(option.autocomplete)
         self.assertIn("base_link", command.autocomplete_callbacks)
         ctx = self.context(staff=False)
@@ -48,7 +49,7 @@ class TestBaseExtract(BaseExtractStateMixin, unittest.IsolatedAsyncioTestCase):
         self.assertIn("queued on CPU", ctx.send.await_args.args[0])
         self.assertTrue(ctx.send.await_args.args[0].startswith(str(LOADING_EMOJI)))
         self.assertIn(self.state.request_id, ctx.send.await_args.args[0])
-        self.assertIn("/base extract_status job_id:", ctx.send.await_args.args[0])
+        self.assertIn("/base fingerprint status job_id:", ctx.send.await_args.args[0])
         self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
         self.model.find.assert_called_once_with({"$or": [
             {"quality": {"$ne": "Private"}}, {"builder_id": "123"},
@@ -116,7 +117,7 @@ class TestBaseExtract(BaseExtractStateMixin, unittest.IsolatedAsyncioTestCase):
 
     async def test_status_reads_pending_outbox_without_starting_work(self):
         ctx = self.context()
-        await self.cog.base_extract_status.callback.func(self.cog, ctx, self.state.request_id)
+        await self.cog.base_fingerprint_status.callback.func(self.cog, ctx, self.state.request_id)
         self.query.find.assert_called_once_with({"fingerprint_extraction.request_id": self.state.request_id})
         self.assertIn("**pending**", ctx.send.await_args.args[0])
         self.assertTrue(ctx.send.await_args.args[0].startswith(str(LOADING_EMOJI)))
@@ -130,7 +131,7 @@ class TestBaseExtract(BaseExtractStateMixin, unittest.IsolatedAsyncioTestCase):
                 error = "source_unavailable" if status == "failed" else None
                 self.tasks.get.return_value = SimpleNamespace(base_id=self.base.id, state=status, error_code=error)
                 ctx = self.context()
-                await self.cog.base_extract_status.callback.func(self.cog, ctx, self.state.request_id)
+                await self.cog.base_fingerprint_status.callback.func(self.cog, ctx, self.state.request_id)
                 self.query.find.assert_called_with({"_id": self.base.id})
                 self.assertIn(f"**{status}**", ctx.send.await_args.args[0])
                 emoji = (LOADING_EMOJI if status == "running" else
@@ -147,7 +148,7 @@ class TestBaseExtract(BaseExtractStateMixin, unittest.IsolatedAsyncioTestCase):
                     "status": status, "completion_receipt": "committed", "error_code": error,
                 })
                 ctx = self.context()
-                await self.cog.base_extract_status.callback.func(self.cog, ctx, self.state.request_id)
+                await self.cog.base_fingerprint_status.callback.func(self.cog, ctx, self.state.request_id)
                 self.assertIn(f"**{expected}**", ctx.send.await_args.args[0])
                 emoji = SUCCESS_EMOJI if expected == "succeeded" else ERROR_EMOJI
                 self.assertTrue(ctx.send.await_args.args[0].startswith(str(emoji)))
@@ -156,7 +157,7 @@ class TestBaseExtract(BaseExtractStateMixin, unittest.IsolatedAsyncioTestCase):
         self.tasks.get.return_value = SimpleNamespace(base_id=self.base.id, state="superseded", error_code=None)
         self.base.fingerprint_extraction = ExtractionState(source_revision=5, status="ready", completion_receipt="new")
         ctx = self.context()
-        await self.cog.base_extract_status.callback.func(self.cog, ctx, self.state.request_id)
+        await self.cog.base_fingerprint_status.callback.func(self.cog, ctx, self.state.request_id)
         self.assertIn("**superseded**", ctx.send.await_args.args[0])
         self.assertNotIn("succeeded", ctx.send.await_args.args[0])
 
@@ -166,7 +167,7 @@ class TestBaseExtract(BaseExtractStateMixin, unittest.IsolatedAsyncioTestCase):
             with self.subTest(task=task):
                 self.tasks.get.return_value = task
                 ctx = self.context()
-                await self.cog.base_extract_status.callback.func(self.cog, ctx, self.state.request_id)
+                await self.cog.base_fingerprint_status.callback.func(self.cog, ctx, self.state.request_id)
                 self.assertEqual(ctx.send.await_args.args[0],
                                  f"{ERROR_EMOJI} Job or run not found, or its base is unavailable to you.")
                 self.assertNotIn(self.base.district, ctx.send.await_args.args[0])
@@ -176,11 +177,11 @@ class TestBaseExtract(BaseExtractStateMixin, unittest.IsolatedAsyncioTestCase):
 
     async def test_status_invalid_id_and_database_failure_are_truthful(self):
         ctx = self.context()
-        await self.cog.base_extract_status.callback.func(self.cog, ctx, "invalid")
+        await self.cog.base_fingerprint_status.callback.func(self.cog, ctx, "invalid")
         self.tasks.get.assert_not_awaited()
         self.assertIn("Invalid job or run ID", ctx.send.await_args.args[0])
         self.tasks.get.side_effect = AutoReconnect("unavailable")
-        await self.cog.base_extract_status.callback.func(self.cog, ctx, self.state.request_id)
+        await self.cog.base_fingerprint_status.callback.func(self.cog, ctx, self.state.request_id)
         self.assertEqual(ctx.send.await_args.args[0],
                          f"{ERROR_EMOJI} Job status is temporarily unavailable. Please retry.")
 
@@ -195,25 +196,32 @@ class TestBaseExtract(BaseExtractStateMixin, unittest.IsolatedAsyncioTestCase):
                 run = SimpleNamespace(status=status, notification_error=None)
                 self.runs.get.return_value = run
                 ctx = self.context()
-                await self.cog.base_extract_status.callback.func(self.cog, ctx, self.state.request_id)
+                await self.cog.base_fingerprint_status.callback.func(self.cog, ctx, self.state.request_id)
                 self.assertEqual(ctx.send.await_args.args[0], f"{emoji} Fingerprint run: **{status}**.")
                 self.bot.base_fingerprints.begin_run.return_value = (run, False)
                 ctx = self.context()
-                await self.cog.base_extract_all.callback.func(self.cog, ctx)
+                await self.cog.base_fingerprint_extract.callback.func(self.cog, ctx)
                 self.assertEqual(ctx.send.await_args.args[0], f"{emoji} Fingerprint run: **{status}**.")
+
+    async def test_batch_size_with_one_base_is_refused_before_any_extraction(self):
+        ctx = self.context()
+        await self.cog.base_fingerprint_extract.callback.func(self.cog, ctx, str(self.base.id), 4)
+        self.bot.base_fingerprints.request_extraction.assert_not_called()
+        ctx.send.assert_awaited_once_with(f"{ERROR_EMOJI} `batch_size` only applies when extracting every base. "
+                                          "Leave `base_link` blank to use it.", ephemeral=True)
 
     async def test_run_status_marks_notification_error_separately(self):
         run = SimpleNamespace(status="completed", notification_error="Forbidden")
         self.runs.get.return_value = run
         self.bot.base_fingerprints.status = AsyncMock(return_value="Fingerprint run complete.")
         ctx = self.context()
-        await self.cog.base_extract_status.callback.func(self.cog, ctx, self.state.request_id)
+        await self.cog.base_fingerprint_status.callback.func(self.cog, ctx, self.state.request_id)
         self.assertEqual(ctx.send.await_args.args[0],
                          f"{SUCCESS_EMOJI} Fingerprint run complete.\n"
                          f"{ERROR_EMOJI} Channel updates unavailable: `Forbidden`.")
 
     async def test_status_requires_staff_and_normalizes_the_job_id(self):
-        command = self.cog.base_extract_status
+        command = self.cog.base_fingerprint_status
         ctx = self.context(staff=False)
         self.assertFalse(await command.checks[0](ctx))
         ctx.author.id = WHITELISTED_STAFFS[0]

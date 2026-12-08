@@ -230,7 +230,7 @@ class TestResourceMatchSideConcurrency(unittest.IsolatedAsyncioTestCase):
                 clan_model.find_all.return_value.to_list = AsyncMock(return_value=[clan_a, clan_b])
 
                 # When a second automatic start targets the same side.
-                await cog.match_war_autostart.callback.func(cog, ctx, player=0, clan="#A")
+                await cog.match_autostart.callback.func(cog, ctx, player=0, clan="#A")
         finally:
             side_reservation.release()
 

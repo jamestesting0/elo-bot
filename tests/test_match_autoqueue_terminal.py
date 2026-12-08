@@ -209,6 +209,7 @@ class TestTerminalAutoqueue(unittest.IsolatedAsyncioTestCase):
             match.times = [100, 100]
             match.hosts = ["host-one", "host-two"]
             match.old_msgs = [None, None]
+            match.submitters = [None, None]
         write = AsyncMock(return_value=MagicMock(matched_count=1))
         runtime = object.__new__(MatchCommands)
         runtime.bot = self.bot

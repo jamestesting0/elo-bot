@@ -9,10 +9,11 @@ from tests.integration._mongo import disposable_mongo_uri
 
 from elo_bot.features.finals.persistence import FINAL_DOCUMENT_MODELS, register_final_indexes, require_transactions
 from elo_bot.features.finals import persistence
-from elo_bot.db import BaseLayout, Clan, EloFinal, Helper, Match, Player, PlayerSeasonData, RecordedMatch, Season
+from elo_bot.db import BaseLayout, Clan, EloFinal, Helper, HelperTask, Match, Player, PlayerSeasonData, RecordedMatch, Season
 from elo_bot.db.sequential_models import HelperSequentialRun
 from elo_bot.db.chat_reset_models import ClanChatReset
 from elo_bot.db.thread_cleanup_models import DeletedThreadCleanup
+from elo_bot.features.finals.lifecycle import final_for_view
 
 
 class FinalMongoCase(unittest.IsolatedAsyncioTestCase):
@@ -22,7 +23,7 @@ class FinalMongoCase(unittest.IsolatedAsyncioTestCase):
         self.database = self.client[f"elo_final_it_{uuid4().hex}_main"]
         self.addAsyncCleanup(self.cleanup_database)
         await init_beanie(database=self.database, document_models=[
-            Match, Player, Season, EloFinal, BaseLayout, RecordedMatch, Helper, Clan, HelperSequentialRun,
+            Match, Player, Season, EloFinal, BaseLayout, RecordedMatch, Helper, HelperTask, Clan, HelperSequentialRun,
             DeletedThreadCleanup, ClanChatReset, *FINAL_DOCUMENT_MODELS,
         ], skip_indexes=True)
         await register_final_indexes()
@@ -52,6 +53,13 @@ class FinalScenarioCase(FinalMongoCase):
         for user in range(1, count + 1):
             final = await add_entrant(final, str(user), f"Player {user}")
         return final
+
+    @staticmethod
+    async def press_dashboard(cog, ctx, action):
+        """Press a `/final dashboard` button as `ctx.author`; the outcome replaces the dashboard."""
+        ctx.custom_id = f"finaldash|{action}|{(await final_for_view()).id}|{ctx.author.id}"
+        await cog.final_dashboard_action.callback.func(cog, ctx)
+        return ctx.edit_origin.await_args.kwargs
 
     async def scheduled_pairing(self, final, node_id, *, is_war=True):
         from elo_bot.features.finals.matches import prepare_match, schedule_final_match

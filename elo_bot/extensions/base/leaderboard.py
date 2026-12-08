@@ -78,7 +78,7 @@ class BaseLeaderboardCommands:
         ]
 
         embed = ipy.Embed(
-            title=f"**Best Performing {district} Bases ({quality})**",
+            title=f"**Best {district} Bases ({quality})**",
             description=leaderboard if leaderboard else "Not enough data.",
             footer=ipy.EmbedFooter(text=FOOTER_TEXT, icon_url=footer_image()),
             color=embed_color()
@@ -130,7 +130,7 @@ class BaseLeaderboardCommands:
         bases_sorted = await sort_bases(BaseLayout.find(BaseLayout.district == district, BaseLayout.quality == quality))
         leaderboard = await construct_base_leaderboard_string(self.bot, bases_sorted)
         embed = ctx.message.embeds[0]
-        embed.title = f"**Best Performing {district} Bases ({quality})**"
+        embed.title = f"**Best {district} Bases ({quality})**"
         embed.description = leaderboard or "Not enough data."
         await ctx.edit_origin(embeds=[embed], components=[
             *_base_leaderboard_selects(district, quality),

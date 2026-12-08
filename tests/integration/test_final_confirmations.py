@@ -153,10 +153,8 @@ class TestFinalConfirmations(FinalUICase):
                 outcome="Forfeit", winner=node.contestants[0], reason="Fixture forfeit"))
             await self.cog._recover(await final_for_view())
         before = await final_for_view()
-        ctx = self.context()
-        await self.cog.final_end.callback.func(self.cog, ctx)
+        prompt = await self.press_dashboard(self.cog, self.context(component=True), "end")
         self.assertTrue((await final_for_view()).active)
-        prompt = ctx.send.await_args.kwargs
         self.assertIn("Results can't be changed afterwards", prompt["embed"].description)
         confirm = self.context(component=True)
         confirm.custom_id = prompt["components"][0].custom_id

@@ -6,6 +6,7 @@ import anyio
 from beanie import PydanticObjectId
 from pymongo.errors import PyMongoError
 
+from elo_bot.db import Match
 from elo_bot.features.hosting.live import result_store as live_store
 from elo_bot.extensions.match import MatchCommands
 from elo_bot.extensions.self_service import SelfCommands
@@ -60,6 +61,7 @@ class TestLiveResultStorage(unittest.IsolatedAsyncioTestCase):
     @staticmethod
     def make_match() -> MagicMock:
         return MagicMock(
+            spec=Match,
             id=PydanticObjectId("0123456789abcdef01234567"), token="LIVE", thread="321", is_war=False,
             times=[100, None], hosts=["999", None], host_clans=["#CLAN", None], old_msgs=[555, None],
             final_districts=DISTRICTS.copy(), submitters=[None, None], result_operation=None,
@@ -78,7 +80,7 @@ class TestLiveResultStorage(unittest.IsolatedAsyncioTestCase):
             command_model.find_one = AsyncMock(return_value=self.source)
             model.find_one = AsyncMock(side_effect=[self.source, self.fresh])
             players.find_one = AsyncMock(side_effect=[SimpleNamespace(tag=tag) for tag in TAGS])
-            await self.cog.self_store_result_live.callback.func(self.cog, self.ctx)
+            await self.cog.self_store_result.callback.func(self.cog, self.ctx)
 
     async def test_callback_posts_live_payload_and_commits_both_before_success(self) -> None:
         self.ctx.author.id = 222
@@ -214,21 +216,18 @@ class TestLiveResultStorage(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.database["participants.1.result"], RESULTS[1])
         self.runtime._finalize_match_results_locked.assert_awaited_once()
 
-    async def test_two_participants_share_one_job_and_finalize_once(self) -> None:
+    async def test_second_live_store_while_one_runs_is_refused_publicly_and_one_job_finalizes_once(self) -> None:
         entered_finalization = anyio.Event()
         finish_finalization = anyio.Event()
-        second_started = anyio.Event()
         self.source.get_pymongo_collection.return_value.update_one = self.write
+        second = self.http.make_context()
+        second.send = AsyncMock()
 
         async def finalize(_token):
             entered_finalization.set()
             await finish_finalization.wait()
             self.source.result_operation = SimpleNamespace(cancelled=False, completed=True)
             return True
-
-        async def second_request():
-            second_started.set()
-            await self.runtime.store_self_live_result(self.ctx, self.source)
 
         self.runtime._finalize_match_results_locked.side_effect = finalize
         with (
@@ -242,14 +241,15 @@ class TestLiveResultStorage(unittest.IsolatedAsyncioTestCase):
                 async with anyio.create_task_group() as group:
                     group.start_soon(self.runtime.store_self_live_result, self.ctx, self.source)
                     await entered_finalization.wait()
-                    group.start_soon(second_request)
-                    await second_started.wait()
+                    await self.runtime.store_self_live_result(second, self.source)
+                    second.send.assert_awaited_once_with(
+                        f"{ERROR_EMOJI} A Helper job is already storing this match's results.", ephemeral=False)
                     self.assertEqual(model.find_one.await_count, 2)
                     finish_finalization.set()
         self.assertEqual(len(self.http.create_payloads), 1)
         self.write.assert_awaited_once()
         self.runtime._finalize_match_results_locked.assert_awaited_once()
-        self.assertIn("already recorded", self.ctx.send.await_args.args[0])
+        self.assertIn("Both live match results were stored.", self.ctx.send.await_args.args[0])
 
     async def test_changed_match_mode_before_queueing_creates_no_job(self) -> None:
         fresh = self.make_match()

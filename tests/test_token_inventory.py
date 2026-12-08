@@ -29,7 +29,9 @@ class TestTokenInventory(unittest.IsolatedAsyncioTestCase):
                              ["**Queue Priority Ultra**", "**District Choice**", "**Rank Protection**"])
             self.assertEqual([field.name for field in second.fields], ["**EXP Potion**"])
             self.assertEqual(controls[-1].components[1].label, "1/2")
-            self.assertFalse(controls[-1].components[-1].disabled)
+            self.assertFalse(controls[-1].components[2].disabled)
+            self.assertEqual((controls[-1].components[3].label, controls[-1].components[3].custom_id),
+                             ("Active Items", "tokenactive|open|1|0|0"))
 
             query.to_list.return_value = []
             wallet.inventory[TokenItem.PRIORITY_ULTRA] = 0
@@ -37,7 +39,8 @@ class TestTokenInventory(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([field.name for field in remaining.fields], ["**EXP Potion**"])
             self.assertEqual(controls[-1].components[1].label, "1/1")
             self.assertTrue(controls[-1].components[0].disabled)
-            self.assertTrue(controls[-1].components[-1].disabled)
+            self.assertTrue(controls[-1].components[2].disabled)
+            self.assertEqual(controls[-1].components[3].custom_id, "tokenactive|open|1|0|0")
 
             shop, _ = await item_panel(wallet, "shop", 0)
             self.assertTrue(any("Queue Priority Pro" in field.name for field in shop.fields))

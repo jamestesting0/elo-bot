@@ -1,26 +1,28 @@
 import asyncio
 import logging
 import re
+import time
 
 import aiohttp
 import anyio
 import coc
 
 import interactions as ipy
-from elo_bot.config.ids import BOT_ID, LVL1_ROLES, MAIN_GUILD, PLAYER_ROLE
+from elo_bot.config.ids import BOT_ID, LVL1_ROLES, LVL3_ROLES, MAIN_GUILD, PLAYER_ROLE
 from elo_bot.config.presentation import FOOTER_TEXT
 from elo_bot.discord.embeds import embed_color, footer_image, profile_author
 from elo_bot.config.emojis import (
-    DISTRICT_EMOJI, ERROR_EMOJI, LEAGUE_EMOJIS, LOSS_EMOJI, STAR_EMOJI, SUCCESS_EMOJI, TOKEN_EMOJI, WIN_EMOJI,
+    DISTRICT_EMOJI, ERROR_EMOJI, IMPORTANT_EMOJI, LEAGUE_EMOJIS, LOSS_EMOJI, STAR_EMOJI, SUCCESS_EMOJI, TOKEN_EMOJI, WIN_EMOJI,
 )
 from elo_bot.config.game import DISTRICT_ORDER, LEAGUES
-from elo_bot.discord.decorators import lock_files, create_async_task
+from elo_bot.discord.decorators import create_async_task, ignore_repeated_clicks, lock_files
 from elo_bot.db import Match, Player, RecordedMatch, Queue, Season
 from elo_bot.features.seasons.selection import SeasonWindowRow, interpret_season_string
 from elo_bot.discord.members import fetch_member_otherwise_user, member_guild
-from elo_bot.discord.mentions import mention_user
+from elo_bot.discord.mentions import fetch_members, mention_user
 from elo_bot.discord.pagination import clamp_page
 from elo_bot.discord.files import memory_file
+from elo_bot.discord.interactions import confirm_prompt, reply_privately
 from elo_bot.features.leaderboards.stats import (
     get_season_matches, get_winrate, get_avg_stars, get_avg_destruction, get_opponent_avg_stars,
     get_opponent_avg_destruction, get_wins,
@@ -35,6 +37,17 @@ from elo_bot.features.finals.head_to_head import matchup_avatar, render_head_to_
 from elo_bot.core.finals import FinalError
 from elo_bot.core.links import generate_player_link
 from elo_bot.features.tokens.wallets import ensure_wallet, wallet_summary
+from elo_bot.features.players.preferences import (
+    blocked_changes,
+    blocked_page,
+    blocked_version,
+    PRESET_FIELDS,
+    district_changes,
+    districts_view,
+    fallback_changes,
+    settings_view,
+)
+from elo_bot.features.queue.state import autoqueue_expiry
 
 
 async def construct_match_embed(bot: ipy.Client, guild: ipy.Guild, match_id: str, player_id: str) -> ipy.Embed:
@@ -104,6 +117,10 @@ def _with_chosen_season(ctx: ipy.ComponentContext) -> list[ipy.ActionRow]:
         option.default = option.value == ctx.values[0]
     return ctx.message.components
 
+NOT_REGISTERED = (f"{ERROR_EMOJI} You are not registered in the elo system, "
+                  f"please register using the command `/player register`.")
+
+
 class PlayerCommands(ipy.Extension):
     def __init__(self, bot):
         self.bot: ipy.Client = bot
@@ -114,32 +131,192 @@ class PlayerCommands(ipy.Extension):
 
     base = ipy.SlashCommand(name="player", description="", dm_permission=True)
 
-    @base.subcommand(
-        sub_cmd_name="capital-peak",
-        sub_cmd_description="Enable or disable Capital Peak in your matches",
-    )
-    @ipy.slash_option(
-        name="enabled",
-        description="Whether Capital Peak can be included in your matches",
-        opt_type=ipy.OptionType.BOOLEAN,
-        required=True,
-    )
-    async def player_capital_peak(self, ctx: ipy.SlashContext, enabled: bool):
+    @base.subcommand(sub_cmd_name="settings",
+                     sub_cmd_description="Autoqueue, challenges, blocked challengers and Capital Peak")
+    async def player_settings(self, ctx: ipy.SlashContext):
+        await ctx.defer(ephemeral=True)
         player = await Player.find_one(Player.user_id == str(ctx.author.id))
         if not player:
-            await ctx.send(
-                f"{ERROR_EMOJI} You are not registered in the elo system, "
-                f"please register using the command `/player register`.",
-                ephemeral=True,
-            )
+            await ctx.send(NOT_REGISTERED, ephemeral=True)
             return
+        await ctx.send(components=await self._settings_panel(ctx, player, 0), ephemeral=True,
+                       allowed_mentions=ipy.AllowedMentions.none())
 
-        player.capital_peak_enabled = enabled
-        await player.save_changes()
-        await ctx.send(
-            f"{SUCCESS_EMOJI} Capital Peak is now {'enabled' if enabled else 'disabled'} for your matches.",
-            ephemeral=True,
-        )
+    @base.subcommand(sub_cmd_name="districts", sub_cmd_description="Choose the districts picked for you in new matches")
+    async def player_districts(self, ctx: ipy.SlashContext):
+        await ctx.defer(ephemeral=True)
+        player = await Player.find_one(Player.user_id == str(ctx.author.id))
+        if not player:
+            await ctx.send(NOT_REGISTERED, ephemeral=True)
+            return
+        embed, components = districts_view(player, ctx.author)
+        await ctx.send(embed=embed, components=components, ephemeral=True)
+
+    async def _blocked_users(self, ctx: ipy.BaseContext, player: Player,
+                             page: int) -> tuple[dict[str, str], set[str]]:
+        """Links for the page's blocked users, and those Discord can show: members, else users it still knows."""
+        _, _, users = blocked_page(player, page)
+        if not users:
+            return {}, set()
+        members = await fetch_members(await member_guild(ctx), users)
+        missing = [user for user, member in members.items() if member is None]
+        for user, found in zip(missing, await asyncio.gather(*(self.bot.fetch_user(user) for user in missing))):
+            members[user] = found
+        return ({user: mention_user(member, user) for user, member in members.items()},
+                {user for user, member in members.items() if member is not None})
+
+    async def _settings_panel(self, ctx: ipy.BaseContext, player: Player,
+                              page: int) -> list[ipy.ContainerComponent | ipy.ActionRow]:
+        """The full component list: every send and redraw replaces the card and its controls together."""
+        return settings_view(player, page, *await self._blocked_users(ctx, player, page))
+
+    async def _panel_player(self, ctx: ipy.ComponentContext) -> Player | None:
+        """The clicking player, after the owner check and the deferral; None once answered."""
+        if ctx.custom_id.split("|")[2] != str(ctx.author.id):
+            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
+            return None
+        await ctx.defer(edit_origin=True)
+        player = await Player.find_one(Player.user_id == str(ctx.author.id))
+        if not player:
+            await reply_privately(ctx, NOT_REGISTERED)
+        return player
+
+    async def _is_lvl3(self, ctx: ipy.ComponentContext) -> bool:
+        """`has_any_role` is always False outside a server, so a panel used in DMs checks the main server member."""
+        member = ctx.author if ctx.guild else await (await member_guild(ctx)).fetch_member(ctx.author.id)
+        return member is not None and any(member.has_role(role) for role in LVL3_ROLES)
+
+    async def _redraw_settings(self, ctx: ipy.ComponentContext, player: Player, page: int, *,
+                               saved: bool = True) -> None:
+        """Redraw on `page`, clamped. After a committed change, a failed redraw says the change was saved."""
+        # Beanie's set and update return the stored document, so `player` is already current.
+        try:
+            panel = await self._settings_panel(ctx, player, page)
+            await ctx.edit_origin(components=panel, allowed_mentions=ipy.AllowedMentions.none())
+        except ipy.errors.HTTPException as error:
+            if not saved:
+                raise
+            logging.warning("Player settings redraw after a saved change failed: %s", type(error).__name__)
+            await reply_privately(ctx, f"{IMPORTANT_EMOJI} Your change was saved, but this panel could not refresh. "
+                                       "Run `/player settings` to see it.")
+
+    async def _set_toggle(self, ctx: ipy.ComponentContext, player: Player, field: str, value: bool,
+                          page: int) -> None:
+        """Set an on/off setting only from the state its button was drawn from, the opposite of `value`.
+
+        Both settings default to on, so a player stored before the field existed counts as on.
+        """
+        drawn = {"$ne": False} if not value else False
+        result = await Player.get_pymongo_collection().update_one(
+            {"_id": player.id, field: drawn}, {"$set": {field: value}})
+        player = await Player.find_one({"_id": player.id}) or player
+        if result.matched_count == 1:
+            await self._redraw_settings(ctx, player, page)
+            return
+        await self._redraw_settings(ctx, player, page, saved=False)
+        await reply_privately(ctx, f"{IMPORTANT_EMOJI} This changed since the panel opened.")
+
+    @ipy.component_callback(re.compile(r"^settings\|blockedpage\|\d+\|\d+$"))
+    @ignore_repeated_clicks
+    async def settings_blocked_page(self, ctx: ipy.ComponentContext):
+        if not (player := await self._panel_player(ctx)):
+            return
+        await self._redraw_settings(ctx, player, int(ctx.custom_id.split("|")[3]), saved=False)
+
+    @ipy.component_callback(re.compile(r"^settings\|autoqueue\|\d+\|\d+$"))
+    async def settings_autoqueue(self, ctx: ipy.ComponentContext):
+        if not (player := await self._panel_player(ctx)):
+            return
+        choice = ctx.values[0]
+        await player.set({"auto_queue": "0" if choice == "Off" else autoqueue_expiry(choice)})
+        await self._redraw_settings(ctx, player, int(ctx.custom_id.split("|")[3]))
+
+    @ipy.component_callback(re.compile(r"^settings\|capital_peak\|\d+\|(on|off)\|\d+$"))
+    @ignore_repeated_clicks
+    async def settings_capital_peak(self, ctx: ipy.ComponentContext):
+        if not (player := await self._panel_player(ctx)):
+            return
+        _, _, _, state, page = ctx.custom_id.split("|")
+        await self._set_toggle(ctx, player, "capital_peak_enabled", state == "on", int(page))
+
+    @ipy.component_callback(re.compile(r"^settings\|challenges\|\d+\|(on|off)\|\d+$"))
+    @ignore_repeated_clicks
+    async def settings_challenges(self, ctx: ipy.ComponentContext):
+        if not (player := await self._panel_player(ctx)):
+            return
+        if not await self._is_lvl3(ctx):
+            await reply_privately(ctx, f"{ERROR_EMOJI} You do not have permission to run this command!")
+            return
+        _, _, _, state, page = ctx.custom_id.split("|")
+        await self._set_toggle(ctx, player, "challenge", state == "on", int(page))
+
+    @ipy.component_callback(re.compile(r"^settings\|blocked\|\d+\|\d+\|[0-9a-f]{8}$"))
+    async def settings_blocked(self, ctx: ipy.ComponentContext):
+        if not (player := await self._panel_player(ctx)):
+            return
+        if not await self._is_lvl3(ctx):
+            await reply_privately(ctx, f"{ERROR_EMOJI} You do not have permission to run this command!")
+            return
+        _, _, _, raw_page, version = ctx.custom_id.split("|")
+        page, _, _ = blocked_page(player, int(raw_page))
+        _, resolved = await self._blocked_users(ctx, player, page)
+        shown = [user for user in blocked_page(player, page)[2] if user in resolved]
+        if version != blocked_version(page, shown):
+            await self._redraw_settings(ctx, player, page, saved=False)
+            await reply_privately(ctx, f"{IMPORTANT_EMOJI} Your blocked challengers changed since this panel opened, "
+                                       f"so nothing changed. Choose again.")
+            return
+        selected = [str(getattr(user, "id", user)) for user in ctx.values]
+        blocked, unblocked = blocked_changes(shown, selected)
+        if blocked or unblocked:
+            # One write of the whole list, made only while the stored list is the one this page was drawn from;
+            # an empty list also matches a player stored before the field existed. Only the difference changes, so
+            # users on other pages, and IDs the select could not show, stay blocked.
+            current = player.blocked_users
+            updated = [user for user in current if user not in unblocked] + [user for user in blocked
+                                                                             if user not in current]
+            drawn = current if current else {"$in": [None, []]}
+            result = await Player.get_pymongo_collection().update_one(
+                {"_id": player.id, "blocked_users": drawn}, {"$set": {"blocked_users": updated}})
+            player = await Player.find_one({"_id": player.id}) or player
+            if result.matched_count != 1:
+                await self._redraw_settings(ctx, player, page, saved=False)
+                await reply_privately(ctx, f"{IMPORTANT_EMOJI} Your blocked challengers changed since this panel "
+                                           f"opened, so nothing changed. Choose again.")
+                return
+        await self._redraw_settings(ctx, player, page)
+
+    @ipy.component_callback(re.compile(r"^districts\|(fallback)?[0-2]\|\d+$"))
+    async def districts_select(self, ctx: ipy.ComponentContext):
+        if not (player := await self._panel_player(ctx)):
+            return
+        target = ctx.custom_id.split("|")[1]
+        # The change is computed from the stored fields as they are, which may be missing or null on old documents.
+        collection = Player.get_pymongo_collection()
+        stored = await collection.find_one({"_id": player.id}, dict.fromkeys(PRESET_FIELDS, 1)) or {}
+        if target.startswith("fallback"):
+            changes = fallback_changes(stored, int(target.removeprefix("fallback")), ctx.values[0])
+        else:
+            changes = district_changes(stored, int(target), ctx.values[0])
+        # A stale select (its district changed in another panel) writes nothing, and a change that lost a race with
+        # another one is not written over it: either way the redraw shows the current state. A null condition also
+        # matches a missing field.
+        saved = False
+        if changes:
+            result = await collection.update_one(
+                {"_id": player.id, **{field: stored.get(field) for field in PRESET_FIELDS}}, {"$set": changes},
+            )
+            saved = result.matched_count == 1
+            player = await Player.find_one({"_id": player.id}) or player
+        embed, components = districts_view(player, ctx.author)
+        try:
+            await ctx.edit_origin(embed=embed, components=components)
+        except ipy.errors.HTTPException as error:
+            if not saved:
+                raise
+            logging.warning("District presets redraw after a saved change failed: %s", type(error).__name__)
+            await reply_privately(ctx, f"{IMPORTANT_EMOJI} Your change was saved, but this panel could not refresh. "
+                                       "Run `/player districts` to see it.")
 
     @base.subcommand(sub_cmd_name="h2h", sub_cmd_description="See head to head result of 2 players")
     @ipy.slash_option(
@@ -303,13 +480,20 @@ class PlayerCommands(ipy.Extension):
 
             return
 
+        used = await confirm_prompt(
+            ctx, f"Are you sure that you would like to **deregister** {player.mention}? Their player data is "
+                 "deleted.\n\n*Note: you cannot undo this action.*",
+        )
+        if used is None:
+            return
         try:
-            await deregister_player(str(player.id))
+            await deregister_player(p_doc.id, p_doc.user_id, p_doc.registered_at)
         except FinalError as error:
-            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+            await used.edit_origin(content=f"{ERROR_EMOJI} {error}", components=[])
             return
 
-        await ctx.send(f"{SUCCESS_EMOJI} {player.mention} is deregistered from the system.", ephemeral=True)
+        await used.edit_origin(content=f"{SUCCESS_EMOJI} {player.mention} is deregistered from the system.",
+                               components=[])
 
     @base.subcommand(sub_cmd_name="register", sub_cmd_description="Register for the elo system")
     @ipy.slash_option(
@@ -358,13 +542,14 @@ class PlayerCommands(ipy.Extension):
             opponent_avg_destruction=0,
             statsUpToDate=True,
             last_cancel=None,
-            matches=[]
+            matches=[],
+            registered_at=time.time(),
         )
         await new_player.insert()
         try:
             await ensure_wallet(str(ctx.user.id))
         except FinalError as error:
-            await ctx.send(f"Registration saved. Tokens are unavailable: {error}", ephemeral=True)
+            await ctx.send(f"{IMPORTANT_EMOJI} Registration saved. Tokens are unavailable: {error}", ephemeral=True)
 
         if isinstance(ctx.author, ipy.Member):
             await ctx.author.add_role(PLAYER_ROLE)
@@ -611,23 +796,41 @@ class PlayerCommands(ipy.Extension):
 
         await ctx.edit_origin(embeds=ctx.message.embeds, components=_with_chosen_season(ctx))
 
-    matches_group = base.group(name="matches", description="")
-
-    @matches_group.subcommand(sub_cmd_name="view", sub_cmd_description="To view all matches of a player as a list")
+    @base.subcommand(sub_cmd_name="matches", sub_cmd_description="View a player's matches, newest first")
     @ipy.slash_option(
         name="user",
         description="Player to view (defaults to you)",
         opt_type=ipy.OptionType.USER,
     )
     @ipy.slash_option(
+        name="match_id",
+        description="Open at this match instead of the newest",
+        opt_type=ipy.OptionType.STRING,
+        autocomplete=True,
+    )
+    @ipy.slash_option(
         name="hidden",
         description="Make the bot response hidden or not",
         opt_type=ipy.OptionType.BOOLEAN
     )
-    async def player_matches_view(self, ctx: ipy.SlashContext, user: ipy.User | ipy.Member | None = None,
-                                   hidden: bool = False):
+    async def player_matches(self, ctx: ipy.SlashContext, user: ipy.User | ipy.Member | None = None,
+                             match_id: str | None = None, hidden: bool = False):
         subject = user or ctx.author
         p_doc = await Player.find_one(Player.user_id == str(subject.id), fetch_links=True)
+        sorted_matches = sorted(p_doc.matches, key=lambda m: int(m.id), reverse=True) if p_doc else []
+        index = 0 if match_id is None else next(
+            (position for position, match in enumerate(sorted_matches) if str(match.id) == match_id), None)
+        if match_id is not None and index is None:
+            # A recorded match missing from the player's list still opens on its own, as the match search did.
+            try:
+                embed = await construct_match_embed(self.bot, ctx.guild, match_id, str(subject.id))
+            except KeyError:
+                await ctx.send(f"{ERROR_EMOJI} The match data is inconsistent and cannot be displayed. "
+                               f"Make sure the match actually exists for this player.", ephemeral=True)
+                return
+            await ctx.send(embed=embed, ephemeral=hidden)
+            return
+
         if not p_doc:
             await ctx.send(f"{ERROR_EMOJI} {subject.mention} is not registered in the elo system.",
                            ephemeral=hidden)
@@ -640,27 +843,27 @@ class PlayerCommands(ipy.Extension):
 
             return
 
-        index = 0
+        embed = None
+        if index is not None:
+            try:
+                embed = await construct_match_embed(self.bot, ctx.guild, sorted_matches[index].id, str(subject.id))
+            except KeyError:
+                pass
+        if embed is None:
+            await ctx.send(
+                f"{ERROR_EMOJI} The match data is inconsistent and cannot be displayed. "
+                f"Make sure the match actually exists for this player.",
+                ephemeral=True
+            )
 
-        sorted_matches = sorted(p_doc.matches, key=lambda m: int(m.id), reverse=True)
+            return
 
-        left_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="◀️️",
-            custom_id=f"match_left|{subject.id}|{index}",
-            disabled=index == 0,
+        action_row = ipy.ActionRow(
+            ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="◀️️", disabled=index == 0,
+                       custom_id=f"match_left|{subject.id}|{index}"),
+            ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="▶️", disabled=index == len(sorted_matches) - 1,
+                       custom_id=f"match_right|{subject.id}|{index}"),
         )
-        right_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="▶️",
-            custom_id=f"match_right|{subject.id}|{index}",
-            disabled=(index == len(p_doc.matches) - 1)
-        )
-        action_row = ipy.ActionRow(left_button, right_button)
-
-        match = sorted_matches[index]
-        embed = await construct_match_embed(self.bot, ctx.guild, match.id, str(subject.id))
-
         await ctx.send(embed=embed, ephemeral=hidden, components=action_row)
 
     @ipy.component_callback(re.compile(r"^match_right\|\w+\|\d+$"))
@@ -695,40 +898,6 @@ class PlayerCommands(ipy.Extension):
         )
         embed = await construct_match_embed(self.bot, ctx.guild, sorted_matches[index].id, user_id)
         await ctx.edit_origin(embed=embed, components=action_row)
-
-    @matches_group.subcommand(sub_cmd_name="search", sub_cmd_description="To search a match of a player")
-    @ipy.slash_option(
-        name="match_id",
-        description="The ID of match to check",
-        opt_type=ipy.OptionType.STRING,
-        autocomplete=True,
-        required=True
-    )
-    @ipy.slash_option(
-        name="user",
-        description="Player to view (defaults to you)",
-        opt_type=ipy.OptionType.USER,
-    )
-    @ipy.slash_option(
-        name="hidden",
-        description="Make the bot response hidden or not",
-        opt_type=ipy.OptionType.BOOLEAN
-    )
-    async def player_matches_search(self, ctx: ipy.SlashContext, match_id: str,
-                                     user: ipy.User | ipy.Member | None = None, hidden: bool = False):
-        subject = user or ctx.author
-        try:
-            embed = await construct_match_embed(self.bot, ctx.guild, match_id, str(subject.id))
-        except KeyError:
-            await ctx.send(
-                f"{ERROR_EMOJI} The match data is inconsistent and cannot be displayed. "
-                f"Make sure the match actually exists for this player.",
-                ephemeral=True
-            )
-
-            return
-
-        await ctx.send(embed=embed, ephemeral=hidden)
 
     @create_async_task
     @lock_files("match_id_choices.dict")

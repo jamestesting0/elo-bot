@@ -34,6 +34,10 @@ async def _claim_base_store(match: Match, player: int, store: BaseStore, *, raid
     for index in (0, 1) if raid_autostore or not match.is_war else (player,):
         query[f"times.{index}"] = match.times[index]
         query[f"hosts.{index}"] = match.hosts[index]
+    # The reservation holds the opponent's bases as read: a removal that committed since must not be stored.
+    # Only present bases are matched, by link, so a legacy row without the list still matches when empty.
+    query.update({f"participants.{1 - player}.bases.{index}.link": base.link
+                  for index, base in enumerate(match.participants[1 - player].bases) if base is not None})
     if raid_autostore:
         opponent = 1 - player
         opponent_store = match.participants[opponent].base_store

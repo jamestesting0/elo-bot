@@ -6,12 +6,24 @@ import interactions as ipy
 import unittest
 from unittest.mock import MagicMock, patch, AsyncMock
 
-from elo_bot.features.bases.layouts.queries import BaseAutocompleteRow
+from beanie import PydanticObjectId
+from elo_bot.features.bases.layouts.queries import BaseExtractionAutocompleteRow
 from elo_bot.extensions.base import BaseCommands
-from elo_bot.config.emojis import SUCCESS_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from tests._patch_sites import patch_sites
+from tests._contexts import answer_prompt
 
-BASE_SET_LINK_CALLBACK = BaseCommands.base_set_link.callback
+BASE_RENEW_CALLBACK = BaseCommands.base_renew.callback
+LINK = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
+
+
+def stored_base(link, matched=1, **fields):
+    base = MagicMock(district="Barbarian Camp", link=link, expiration_date=1_000, quality="Good", builder_id=None,
+                     image_revision=0, image_url="https://example.com/old.png", fingerprint_extraction=None)
+    for name, value in fields.items():
+        setattr(base, name, value)
+    base.get_pymongo_collection.return_value.update_one = AsyncMock(return_value=MagicMock(matched_count=matched))
+    return base
 
 
 class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
@@ -92,7 +104,7 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         # Verify
         mock_base_layout.find_one.assert_called_once()
         mock_construct_embed.assert_called_once_with(
-            mock_base, "Performance", names={"12345": "**[Builder](<https://discordapp.com/users/12345?tab=wishlist>)**"},
+            mock_base, "Performance", names={"12345": "**[Builder](<https://discordapp.com/users/12345>)**"},
         )
         ctx.send.assert_called_with(embed=mock_embed, ephemeral=True)
 
@@ -103,8 +115,7 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         mock_validate_url.return_value = True
 
         ctx = MagicMock(spec=ipy.SlashContext)
-        ctx.defer = AsyncMock()
-        ctx.send = AsyncMock()
+        click = answer_prompt(ctx, "confirm")
 
         base_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
 
@@ -112,47 +123,85 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         mock_base.district = "Barbarian Camp"
         mock_base.delete = AsyncMock()
         mock_base_layout.find_one = AsyncMock(return_value=mock_base)
+        delete_one = AsyncMock(return_value=MagicMock(deleted_count=1))
+        mock_base_layout.get_pymongo_collection.return_value.delete_one = delete_one
 
         # Execute
-        await self.cog.base_remove.callback(ctx, base_link)
+        with patch("elo_bot.extensions.base.manage.clear_base_presets", new=AsyncMock()) as clear_presets:
+            await self.cog.base_remove.callback(ctx, base_link)
 
-        # Verify
+        # Verify: the base is deleted, then no player keeps it as a preset.
         mock_base_layout.find_one.assert_called_once()
-        mock_base.delete.assert_called_once()
-        ctx.send.assert_called_with(f"{SUCCESS_EMOJI} You have successfully removed a base for `Barbarian Camp`.")
+        delete_one.assert_awaited_once_with({"_id": mock_base.id, "link": mock_base.link,
+                                             "expiration_date": mock_base.expiration_date})
+        clear_presets.assert_awaited_once_with(mock_base)
+        self.assertEqual(click.edit_origin.await_args.kwargs["content"],
+                         f"{SUCCESS_EMOJI} You have successfully removed a base for `Barbarian Camp`.")
 
-    @patch_sites(('elo_bot.extensions.base.submissions.validators.url', 'elo_bot.extensions.base.manage.validators.url', 'elo_bot.extensions.base.private.validators.url'))
-    @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
-    async def test_base_set_link_success(self, mock_base_layout, mock_validate_url):
-        # Setup
-        mock_validate_url.return_value = True
-
-        ctx = MagicMock(spec=ipy.SlashContext)
-        ctx.defer = AsyncMock()
-        ctx.send = AsyncMock()
-
-        old_base_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
-        new_base_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3ABBBBB"
-
-        mock_base = MagicMock()
-        mock_base.district = "Barbarian Camp"
-        mock_base.save_changes = AsyncMock()
-        mock_base_layout.find_one = AsyncMock(return_value=mock_base)
+    async def test_base_renew_with_a_new_link_stores_it_and_logs_the_renewal(self):
+        old_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
+        new_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3ABBBBB"
+        stored = stored_base(old_link)
+        ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
         self.cog.send_base_renewal_log = AsyncMock()
-
-        # Execute
         clock = MagicMock()
         clock.now.return_value.timestamp.return_value = 2_000_000_000
-        with patch_sites(('elo_bot.extensions.base.submissions.datetime', 'elo_bot.extensions.base.manage.datetime', 'elo_bot.extensions.base.private.datetime'), clock):
-            await BASE_SET_LINK_CALLBACK(self.cog, ctx, old_base_link, new_base_link)
+        with patch("elo_bot.extensions.base.manage.BaseLayout") as layouts, \
+                patch("elo_bot.extensions.base.manage.datetime", clock):
+            layouts.find_one = AsyncMock(return_value=stored)
+            await BASE_RENEW_CALLBACK(self.cog, ctx, old_link, f" {new_link} ")
 
-        # Verify
-        mock_base_layout.find_one.assert_called_once()
-        self.assertEqual(mock_base.link, new_base_link)
-        self.assertEqual(mock_base.expiration_date, 2_000_000_000 + 15 * 86400)
-        mock_base.save_changes.assert_called_once()
-        self.cog.send_base_renewal_log.assert_awaited_once_with(mock_base)
-        ctx.send.assert_called_with(f"{SUCCESS_EMOJI} You have successfully renewed a base for `Barbarian Camp`.")
+        query, update = stored.get_pymongo_collection.return_value.update_one.await_args.args
+        self.assertEqual(query, {"_id": stored.id, "link": old_link, "expiration_date": 1_000})
+        self.assertEqual(update, {"$set": {"expiration_date": 2_000_000_000 + 15 * 86400, "link": new_link}})
+        self.assertEqual(stored.link, new_link)
+        self.cog.send_base_renewal_log.assert_awaited_once_with(stored)
+        ctx.send.assert_awaited_once_with(
+            f"{SUCCESS_EMOJI} You have successfully renewed a base for `Barbarian Camp`.", ephemeral=True)
+
+    async def test_base_renew_refuses_a_new_link_the_reminder_form_would_refuse(self):
+        # `/base set link` stored any URL; the merged command applies the reminder form's checks.
+        old_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
+        cases = {
+            "same link": (old_link, "The new link you have entered is the same as the old link."),
+            "other district": ("https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A2%3ABBBBB",
+                               "Your district of your renewed link is incorrect. The district of the link you "
+                               "provided is `Wizard Valley`, but the expected district is `Barbarian Camp`."),
+            "not a base link": ("https://example.com/base",
+                                "The link you have provided does not look like a Clash of Clans base link."),
+        }
+        for name, (new_link, reason) in cases.items():
+            with self.subTest(name):
+                stored = stored_base(old_link)
+                ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
+                self.cog.send_base_renewal_log = AsyncMock()
+                with patch("elo_bot.extensions.base.manage.BaseLayout") as layouts:
+                    layouts.find_one = AsyncMock(return_value=stored)
+                    await BASE_RENEW_CALLBACK(self.cog, ctx, old_link, new_link)
+                stored.get_pymongo_collection.return_value.update_one.assert_not_awaited()
+                self.cog.send_base_renewal_log.assert_not_awaited()
+                ctx.send.assert_awaited_once_with(f"{ERROR_EMOJI} {reason}", ephemeral=True)
+
+    async def test_base_renew_with_a_new_link_after_another_renewal_changes_nothing(self):
+        old_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
+        new_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3ABBBBB"
+        stored = stored_base(old_link, matched=0)
+        ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
+        self.cog.send_base_renewal_log = AsyncMock()
+        with patch("elo_bot.extensions.base.manage.BaseLayout") as layouts:
+            layouts.find_one = AsyncMock(return_value=stored)
+            await BASE_RENEW_CALLBACK(self.cog, ctx, old_link, new_link)
+
+        self.assertEqual(stored.link, old_link)
+        self.cog.send_base_renewal_log.assert_not_awaited()
+        ctx.send.assert_awaited_once_with(f"{ERROR_EMOJI} This base was already renewed. Nothing changed.",
+                                          ephemeral=True)
+
+    async def test_base_renew_without_a_new_link_asks_helper_to_preserve_it(self):
+        ctx = MagicMock(spec=ipy.SlashContext)
+        with patch("elo_bot.extensions.base.manage.helper_preserve.autorenew_base", AsyncMock()) as preserve:
+            await BASE_RENEW_CALLBACK(self.cog, ctx, "link")
+        preserve.assert_awaited_once_with(self.cog, ctx, "link")
 
     @patch_sites(('elo_bot.extensions.base.manage.construct_base_embed', 'elo_bot.extensions.base.listing.construct_base_embed', 'elo_bot.extensions.base.private.construct_base_embed', 'elo_bot.features.bases.layouts.private.construct_base_embed'))
     @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
@@ -186,7 +235,7 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         # Verify
         mock_base_layout.find.assert_called()
         mock_construct_embed.assert_called_once_with(
-            mock_base, "Performance", names={"12345": "**[Builder](<https://discordapp.com/users/12345?tab=wishlist>)**"},
+            mock_base, "Performance", names={"12345": "**[Builder](<https://discordapp.com/users/12345>)**"},
         )
         ctx.send.assert_called_once()
 
@@ -240,125 +289,109 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         components = ctx.send.await_args.kwargs["components"]
         self.assertEqual(components[3].components[1].custom_id, "base_page|Any|Performance|Any|42|oldest")
 
-    @patch_sites(('elo_bot.extensions.base.submissions.validators.url', 'elo_bot.extensions.base.manage.validators.url', 'elo_bot.extensions.base.private.validators.url'))
-    @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
-    async def test_base_set_expired_success(self, mock_base_layout, mock_validate_url):
-        # Setup
-        mock_validate_url.return_value = True
+    async def test_base_edit_writes_every_chosen_field_in_one_update_and_lists_the_changes(self):
+        stored = stored_base(LINK, quality="Good", builder_id="7")
+        ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
+        bot_user = MagicMock(spec=ipy.User, id=99, bot=True)
+        clock = MagicMock()
+        clock.now.return_value.timestamp.return_value = 2_000_000_000
+        with patch("elo_bot.extensions.base.manage.BaseLayout") as layouts, \
+                patch("elo_bot.extensions.base.manage.datetime", clock):
+            layouts.find_one = AsyncMock(return_value=stored)
+            await self.cog.base_edit.callback.func(self.cog, ctx, LINK, quality="Excellent", builder=bot_user,
+                                                   expired=True)
 
-        ctx = MagicMock(spec=ipy.SlashContext)
-        ctx.defer = AsyncMock()
-        ctx.send = AsyncMock()
+        update_one = stored.get_pymongo_collection.return_value.update_one
+        update_one.assert_awaited_once_with({"_id": stored.id, "link": LINK}, {"$set": {
+            "quality": "Excellent", "builder_id": None, "expiration_date": 2_000_000_000}})
+        self.bot.owner.send.assert_not_awaited()
+        ctx.send.assert_awaited_once_with(
+            f"{SUCCESS_EMOJI} The `Barbarian Camp` base was updated.\n"
+            "**Quality:** Good → Excellent\n"
+            "**Builder:** <@7> → None\n"
+            "**Expires:** <t:1000:R> → now", ephemeral=True)
 
-        base_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
+    async def test_base_edit_refuses_invalid_choices_before_reading_the_base(self):
+        cases = {
+            "no field": ({}, "Choose at least one field to change."),
+            "both image options": ({"image_link": "https://example.com/a.png", "recapture_image": True},
+                                   "Choose either `image_link` or `recapture_image`, not both."),
+            "ephemeral attachment": ({"image_link": "https://cdn.discordapp.com/ephemeral-attachments/1/2/a.png"},
+                                     "The attachment link is marked as ephemeral."),
+        }
+        for name, (options, reply) in cases.items():
+            with self.subTest(name):
+                ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
+                with patch("elo_bot.extensions.base.manage.BaseLayout") as layouts:
+                    layouts.find_one = AsyncMock()
+                    await self.cog.base_edit.callback.func(self.cog, ctx, LINK, **options)
+                layouts.find_one.assert_not_awaited()
+                ctx.send.assert_awaited_once_with(f"{ERROR_EMOJI} {reply}", ephemeral=True)
 
-        mock_base = MagicMock()
-        mock_base.save_changes = AsyncMock()
-        mock_base_layout.find_one = AsyncMock(return_value=mock_base)
+    async def test_base_edit_finds_an_autocompleted_base_by_its_id(self):
+        stored = stored_base(LINK)
+        ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
+        with patch("elo_bot.extensions.base.manage.BaseLayout") as layouts:
+            layouts.get = AsyncMock(return_value=stored)
+            await self.cog.base_edit.callback.func(self.cog, ctx, "0000000000000000000000a1", quality="Great")
+        layouts.get.assert_awaited_once_with(PydanticObjectId("0000000000000000000000a1"))
+        stored.get_pymongo_collection.return_value.update_one.assert_awaited_once()
 
-        # Execute
-        await self.cog.base_set_expired.callback(ctx, base_link)
-
-        # Verify
-        mock_base_layout.find_one.assert_called_once()
-        mock_base.save_changes.assert_called_once()
-        ctx.send.assert_called_with(f"{SUCCESS_EMOJI} This is base is now marked as expired.")
-
-    @patch_sites(('elo_bot.extensions.base.submissions.validators.url', 'elo_bot.extensions.base.manage.validators.url', 'elo_bot.extensions.base.private.validators.url'))
-    @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
-    async def test_base_set_quality_success(self, mock_base_layout, mock_validate_url):
-        # Setup
-        mock_validate_url.return_value = True
-
-        ctx = MagicMock(spec=ipy.SlashContext)
-        ctx.defer = AsyncMock()
-        ctx.send = AsyncMock()
-
-        base_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
-        base_quality = "Excellent"
-
-        mock_base = MagicMock()
-        mock_base.save_changes = AsyncMock()
-        mock_base_layout.find_one = AsyncMock(return_value=mock_base)
-
-        # Execute
-        await self.cog.base_set_quality.callback(ctx, base_link, base_quality)
-
-        # Verify
-        mock_base_layout.find_one.assert_called_once()
-        self.assertEqual(mock_base.quality, base_quality)
-        mock_base.save_changes.assert_called_once()
-        ctx.send.assert_called_with(
-            f"{SUCCESS_EMOJI} You have successfully set the quality of the base as **{base_quality}**."
-        )
-
-    @patch_sites(('elo_bot.extensions.base.submissions.validators.url', 'elo_bot.extensions.base.manage.validators.url', 'elo_bot.extensions.base.private.validators.url'))
-    @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
-    async def test_base_set_builder_success(self, mock_base_layout, mock_validate_url):
-        # Setup
-        mock_validate_url.return_value = True
-
-        ctx = MagicMock(spec=ipy.SlashContext)
-        ctx.defer = AsyncMock()
-        ctx.send = AsyncMock()
-
-        base_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
-        builder = MagicMock(spec=ipy.User)
-        builder.id = 12345
-        builder.bot = False
-        builder.mention = "@builder"
-
-        mock_base = MagicMock()
-        mock_base.set = AsyncMock()
-        mock_base_layout.find_one = AsyncMock(return_value=mock_base)
-
-        # Execute
-        await self.cog.base_set_builder.callback.func(self.cog, ctx, base_link, builder)
-
-        # Verify
-        mock_base_layout.find_one.assert_called_once()
-        mock_base.set.assert_awaited_once_with({"builder_id": "12345"})
-        ctx.send.assert_called_with(f"{SUCCESS_EMOJI} You have successfully set {builder.mention} as the builder.")
-
-    @patch_sites(('elo_bot.extensions.base.submissions.download_base_screenshot', 'elo_bot.extensions.base.manage.download_base_screenshot', 'elo_bot.extensions.base.private.download_base_screenshot'))
-    @patch_sites(('elo_bot.extensions.base.submissions.validators.url', 'elo_bot.extensions.base.manage.validators.url', 'elo_bot.extensions.base.private.validators.url'))
-    @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
-    async def test_base_set_image_success(self, mock_base_layout, mock_validate_url, mock_download_screenshot):
-        # Setup
-        mock_validate_url.return_value = True
+    @patch("elo_bot.extensions.base.manage.download_base_screenshot")
+    async def test_base_edit_writes_the_new_image_and_fields_together(self, mock_download_screenshot):
         mock_download_screenshot.return_value = True
-
-        ctx = MagicMock(spec=ipy.SlashContext)
-        ctx.defer = AsyncMock()
-        ctx.send = AsyncMock()
-
-        base_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
-        image_link = "https://example.com/image.png"
         uploaded = MagicMock()
         uploaded.attachments = [MagicMock(url="https://cdn.example/durable.webp")]
         self.bot.owner.send.return_value = uploaded
+        stored = stored_base(LINK, quality="Good")
+        ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
+        with patch("elo_bot.extensions.base.manage.BaseLayout") as layouts:
+            layouts.find_one = AsyncMock(return_value=stored)
+            await self.cog.base_edit.callback.func(self.cog, ctx, LINK, quality="Great",
+                                                   image_link="https://example.com/image.png")
 
-        mock_base = MagicMock()
-        mock_base.save_changes = AsyncMock()
-        mock_base.image_revision = 0
-        mock_base.district = "Barbarian Camp"
-        collection = MagicMock(update_one=AsyncMock(return_value=MagicMock(matched_count=1)))
-        mock_base.get_pymongo_collection.return_value = collection
-        mock_base_layout.find_one = AsyncMock(return_value=mock_base)
+        update_one = stored.get_pymongo_collection.return_value.update_one
+        update_one.assert_awaited_once()
+        written = update_one.await_args.args[1]["$set"]
+        self.assertEqual(written["quality"], "Great")
+        self.assertEqual(written["image_url"], "https://cdn.example/durable.webp")
+        self.assertEqual(written["image_revision"], 1)
+        self.assertEqual(written["image_attachment"]["message_id"], str(uploaded.id))
+        self.assertEqual(stored.fingerprint_extraction.status, "pending")
+        ctx.send.assert_awaited_once_with(
+            f"{SUCCESS_EMOJI} The `Barbarian Camp` base was updated.\n"
+            "**Quality:** Good → Great\n"
+            "**Image:** replaced. Fingerprint extraction pending.", ephemeral=True)
 
-        # Execute
-        await self.cog.base_set_image.callback.func(self.cog, ctx, base_link, image_link)
+    @patch("elo_bot.extensions.base.manage.capture_base_screenshot", new_callable=AsyncMock, return_value=False)
+    async def test_base_edit_writes_nothing_when_the_image_step_fails(self, mock_capture):
+        stored = stored_base(LINK, quality="Good")
+        ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
+        with patch("elo_bot.extensions.base.manage.BaseLayout") as layouts:
+            layouts.find_one = AsyncMock(return_value=stored)
+            await self.cog.base_edit.callback.func(self.cog, ctx, LINK, quality="Great", recapture_image=True)
 
-        # Verify
-        mock_base_layout.find_one.assert_called_once()
-        self.bot.owner.send.assert_awaited_once()
-        self.assertEqual(mock_base.image_url, "https://cdn.example/durable.webp")
-        self.assertEqual(mock_base.image_attachment.message_id, str(uploaded.id))
-        self.assertEqual(mock_base.image_revision, 1)
-        self.assertEqual(mock_base.fingerprint_extraction.status, "pending")
-        collection.update_one.assert_awaited_once()
-        mock_base.save_changes.assert_not_called()
-        ctx.send.assert_called_with(f"{SUCCESS_EMOJI} Screenshot saved. Fingerprint extraction pending.", ephemeral=True)
+        mock_capture.assert_awaited_once()
+        stored.get_pymongo_collection.return_value.update_one.assert_not_awaited()
+        ctx.send.assert_awaited_once_with(f"{ERROR_EMOJI} Screenshot unavailable. Nothing was changed.",
+                                          ephemeral=True)
+
+    async def test_base_edit_reports_a_base_that_changed_while_the_image_was_uploaded(self):
+        uploaded = MagicMock()
+        uploaded.attachments = [MagicMock(url="https://cdn.example/durable.webp")]
+        self.bot.owner.send.return_value = uploaded
+        stored = stored_base(LINK, matched=0)
+        ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
+        with patch("elo_bot.extensions.base.manage.BaseLayout") as layouts, \
+                patch("elo_bot.extensions.base.manage.capture_base_screenshot", AsyncMock(return_value=True)):
+            layouts.find_one = AsyncMock(return_value=stored)
+            await self.cog.base_edit.callback.func(self.cog, ctx, LINK, quality="Great", recapture_image=True)
+
+        self.assertEqual(stored.quality, "Good")
+        self.assertEqual(stored.image_revision, 0)
+        ctx.send.assert_awaited_once_with(
+            f"{ERROR_EMOJI} Base changed or was deleted; retry with its current screenshot. Nothing was changed.",
+            ephemeral=True)
 
     @patch('elo_bot.extensions.base.leaderboard.construct_base_leaderboard_string')
     @patch('elo_bot.extensions.base.leaderboard.sort_bases')
@@ -421,8 +454,8 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
     @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
     async def test_base_autocomplete_uses_cached_builder_and_sends_once(self, mock_base_layout):
         rows = [
-            MagicMock(district="Barbarian Camp", builder_id="12345"),
-            MagicMock(district="Wizard Valley", builder_id="222"),
+            MagicMock(id=PydanticObjectId("0000000000000000000000a1"), district="Barbarian Camp", builder_id="12345"),
+            MagicMock(id=PydanticObjectId("0000000000000000000000b2"), district="Wizard Valley", builder_id="222"),
         ]
         self._mock_autocomplete_query(mock_base_layout, rows)
         member = MagicMock()
@@ -432,17 +465,17 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         await self._run_base_autocomplete(ctx)
 
         mock_base_layout.find_all.return_value.sort.assert_called_once_with("_id")
-        mock_base_layout.find_all.return_value.sort.return_value.project.assert_called_once_with(BaseAutocompleteRow)
+        mock_base_layout.find_all.return_value.sort.return_value.project.assert_called_once_with(BaseExtractionAutocompleteRow)
         self.bot.fetch_user.assert_not_called()
         ctx.send.assert_awaited_once_with([
-            {"name": "Barbarian Camp by @BuilderOne (1)", "value": 0},
+            {"name": "Barbarian Camp by @BuilderOne (0000a1)", "value": "0000000000000000000000a1"},
         ])
 
     @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
     async def test_base_autocomplete_owner_sees_all_bases_without_fetching_users(self, mock_base_layout):
         rows = [
-            MagicMock(district="Barbarian Camp", builder_id="111"),
-            MagicMock(district="Dragon Cliffs", builder_id=None),
+            MagicMock(id=PydanticObjectId("0000000000000000000000a1"), district="Barbarian Camp", builder_id="111"),
+            MagicMock(id=PydanticObjectId("0000000000000000000000b2"), district="Dragon Cliffs", builder_id=None),
         ]
         self._mock_autocomplete_query(mock_base_layout, rows)
         ctx = self._autocomplete_ctx(author_id=99999, owner_id=99999)
@@ -454,16 +487,16 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
 
         self.bot.fetch_user.assert_not_called()
         ctx.send.assert_awaited_once_with([
-            {"name": "Barbarian Camp by @OtherBuilder (1)", "value": 0},
-            {"name": "Dragon Cliffs by @anonymous (2)", "value": 1},
+            {"name": "Barbarian Camp by @OtherBuilder (0000a1)", "value": "0000000000000000000000a1"},
+            {"name": "Dragon Cliffs by @anonymous (0000b2)", "value": "0000000000000000000000b2"},
         ])
 
     @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
-    async def test_base_autocomplete_matches_input_and_keeps_global_index(self, mock_base_layout):
+    async def test_base_autocomplete_matches_input_and_suggests_base_ids(self, mock_base_layout):
         rows = [
-            MagicMock(district="Barbarian Camp", builder_id="111"),
-            MagicMock(district="Wizard Valley", builder_id="12345"),
-            MagicMock(district="Dragon Cliffs", builder_id="12345"),
+            MagicMock(id=PydanticObjectId("0000000000000000000000a1"), district="Barbarian Camp", builder_id="111"),
+            MagicMock(id=PydanticObjectId("0000000000000000000000b2"), district="Wizard Valley", builder_id="12345"),
+            MagicMock(id=PydanticObjectId("0000000000000000000000c3"), district="Dragon Cliffs", builder_id="12345"),
         ]
         self._mock_autocomplete_query(mock_base_layout, rows)
         member = MagicMock()
@@ -473,12 +506,12 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         await self._run_base_autocomplete(ctx)
 
         ctx.send.assert_awaited_once_with([
-            {"name": "Wizard Valley by @BuilderOne (2)", "value": 1},
+            {"name": "Wizard Valley by @BuilderOne (0000b2)", "value": "0000000000000000000000b2"},
         ])
 
     @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
     async def test_base_autocomplete_uses_builder_name_cache(self, mock_base_layout):
-        rows = [MagicMock(district="Barbarian Camp", builder_id="12345")]
+        rows = [MagicMock(id=PydanticObjectId("0000000000000000000000a1"), district="Barbarian Camp", builder_id="12345")]
         self._mock_autocomplete_query(mock_base_layout, rows)
         self.bot.builder_names = {"12345": "@CachedBuilder"}
         ctx = self._autocomplete_ctx(author_id=12345)
@@ -489,7 +522,7 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
 
         self.bot.fetch_user.assert_not_called()
         ctx.send.assert_awaited_once_with([
-            {"name": "Barbarian Camp by @CachedBuilder (1)", "value": 0},
+            {"name": "Barbarian Camp by @CachedBuilder (0000a1)", "value": "0000000000000000000000a1"},
         ])
 
     @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
@@ -535,11 +568,8 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         valid = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
         commands = {
             "remove": lambda ctx: self.cog.base_remove.callback(ctx, link),
-            "set link": lambda ctx: BASE_SET_LINK_CALLBACK(self.cog, ctx, link, valid),
-            "set expired": lambda ctx: self.cog.base_set_expired.callback(ctx, link),
-            "set quality": lambda ctx: self.cog.base_set_quality.callback(ctx, link, "Good"),
-            "set builder": lambda ctx: self.cog.base_set_builder.callback(ctx, link, MagicMock(id=1)),
-            "set image": lambda ctx: self.cog.base_set_image.callback(ctx, link),
+            "renew with a new link": lambda ctx: BASE_RENEW_CALLBACK(self.cog, ctx, link, valid),
+            "edit": lambda ctx: self.cog.base_edit.callback(ctx, link, quality="Good"),
         }
         with patch("elo_bot.extensions.base.manage.BaseLayout") as layouts:
             layouts.find_one = AsyncMock(return_value=None)
@@ -554,12 +584,18 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         # Stored rows predate the strict parser; the bank, not the format check, decides whether one exists.
         legacy = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1"
         stored = MagicMock(district="Barbarian Camp", delete=AsyncMock())
-        ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
+        ctx = MagicMock(spec=ipy.SlashContext)
+        click = answer_prompt(ctx, "confirm")
         with patch("elo_bot.extensions.base.manage.BaseLayout") as layouts:
             layouts.find_one = AsyncMock(return_value=stored)
-            await self.cog.base_remove.callback(ctx, legacy)
-        stored.delete.assert_awaited_once()
-        ctx.send.assert_awaited_once_with(f"{SUCCESS_EMOJI} You have successfully removed a base for `Barbarian Camp`.")
+            delete_one = AsyncMock(return_value=MagicMock(deleted_count=1))
+            layouts.get_pymongo_collection.return_value.delete_one = delete_one
+            with patch("elo_bot.extensions.base.manage.clear_base_presets", new=AsyncMock()):
+                await self.cog.base_remove.callback(ctx, legacy)
+        delete_one.assert_awaited_once_with({"_id": stored.id, "link": stored.link,
+                                             "expiration_date": stored.expiration_date})
+        self.assertEqual(click.edit_origin.await_args.kwargs["content"],
+                         f"{SUCCESS_EMOJI} You have successfully removed a base for `Barbarian Camp`.")
 
 
 if __name__ == "__main__":

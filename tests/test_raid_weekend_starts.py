@@ -64,7 +64,7 @@ class TestRaidWeekendStarts(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch("elo_bot.extensions.self_service.Clan", new=MagicMock(find_one=AsyncMock(return_value=clan_stub))))
         self.enterContext(patch('elo_bot.features.matches.resources.occupy_clan', new_callable=AsyncMock))
         self.enterContext(patch_sites(('elo_bot.extensions.match.result_store.free_clan', 'elo_bot.extensions.match.dashboards.free_clan', 'elo_bot.features.matches.resources.free_clan'), new_callable=AsyncMock))
-        self.enterContext(patch_sites(('elo_bot.extensions.match.hosting.available_resource_clans_text', 'elo_bot.extensions.match.settings.available_resource_clans_text', 'elo_bot.features.matches.resources.available_resource_clans_text'), new=AsyncMock(return_value="Available")))
+        self.enterContext(patch_sites(('elo_bot.extensions.match.hosting.available_resource_clans_text', 'elo_bot.features.matches.resources.available_resource_clans_text'), new=AsyncMock(return_value="Available")))
         self.enterContext(patch_sites(('elo_bot.extensions.match.bases.assign_bases', 'elo_bot.features.matches.attack_bases.assign_bases'), new_callable=AsyncMock))
         self.enterContext(patch_sites(('elo_bot.features.matches.thread_cleanup.remove_helper_task', 'elo_bot.extensions.match.results.remove_helper_task', 'elo_bot.extensions.match.result_store.remove_helper_task', 'elo_bot.features.matches.resources.remove_helper_task', 'elo_bot.extensions.final.status.remove_helper_task'), new_callable=AsyncMock))
         self.enterContext(patch_sites(('elo_bot.extensions.match.results.choose_tip', 'elo_bot.extensions.match.hosting.choose_tip', 'elo_bot.extensions.match.settings.choose_tip', 'elo_bot.features.matches.tips.choose_tip'), new=AsyncMock(return_value="tip")))
@@ -86,7 +86,7 @@ class TestRaidWeekendStarts(unittest.IsolatedAsyncioTestCase):
         self.schedule = self.enterContext(patch.object(helper_host.result_store_task, "schedule_automatic_result_store"))
 
     async def war(self, *, automatic=False, player=0, clan=CLAN) -> None:
-        command = self.f.runtime.match_war_autostart if automatic else self.f.runtime.match_war_start
+        command = self.f.runtime.match_autostart if automatic else self.f.runtime.match_start
         await command.callback.func(self.f.runtime, self.f.ctx, player=player, clan=clan)
 
     async def live(self, clan=CLAN) -> None:
@@ -313,7 +313,7 @@ class TestRaidWeekendStarts(unittest.IsolatedAsyncioTestCase):
 
     async def test_autostart_uses_stored_http_job_and_never_uploads_layouts(self) -> None:
         self.f.jobs(["succeeded"], "host_war_match_on_stored")
-        await self.f.runtime.match_war_autostart.callback.func(self.f.runtime, self.f.ctx, player=1)
+        await self.f.runtime.match_autostart.callback.func(self.f.runtime, self.f.ctx, player=1)
         self.assertEqual(self.f.http.create_payloads, [{
             "type": "host_war_match_on_stored", "requested_by": "333", "payload": {
                 "host_clan_tag": CLAN, "player_tag": "#PLAYER", "districts": DISTRICTS,

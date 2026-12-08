@@ -99,7 +99,7 @@ class TestResourceClanConcurrency(unittest.IsolatedAsyncioTestCase):
         early.release()
         self.assertFalse(resources_module.RESOURCE_CLAN_LOCKS["#A"].locked())
 
-    async def test_locked_host_clan_select_and_match_set_clan_cannot_overwrite(self) -> None:
+    async def test_locked_host_clan_select_cannot_overwrite(self) -> None:
         # Given clan A reserved by another allocation while its document still says Available.
         reservation = await self.reservation_api()("#A")
         clan_a = SimpleNamespace(tag="#A", name="Alpha", availability_str="Available")
@@ -121,8 +121,6 @@ class TestResourceClanConcurrency(unittest.IsolatedAsyncioTestCase):
         cog = MatchCommands(bot)
         select_ctx = self.component_context("host_clan_select|TOKEN|0")
         select_ctx.message.id = 123
-        set_ctx = self.component_context("unused")
-        set_ctx.channel.id = 101
 
         try:
             with patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match')) as match_model, \
@@ -130,19 +128,17 @@ class TestResourceClanConcurrency(unittest.IsolatedAsyncioTestCase):
                 match_model.find_one = AsyncMock(return_value=match)
                 clan_model.find_all.return_value.to_list = AsyncMock(return_value=[clan_a, clan_b])
 
-                # When both previously unguarded selectors target locked clan A.
+                # When the select targets locked clan A.
                 await cog.host_clan_select.callback.func(cog, select_ctx)
-                await cog.match_set_clan.callback.func(cog, set_ctx, clan="#A")
         finally:
             reservation.release()
 
-        # Then neither selector overwrites the match and both list only unlocked clan B.
+        # Then the select does not overwrite the match and lists only unlocked clan B.
         match.set.assert_not_awaited()
-        for ctx in (select_ctx, set_ctx):
-            response = ctx.send.await_args.args[0]
-            self.assertIn("Available clans:", response)
-            self.assertIn("- Bravo", response)
-            self.assertNotIn("- Alpha", response)
+        response = select_ctx.send.await_args.args[0]
+        self.assertIn("Available clans:", response)
+        self.assertIn("- Bravo", response)
+        self.assertNotIn("- Alpha", response)
 
     async def test_locked_explicit_war_start_rejects_with_unlocked_alternatives(self) -> None:
         # Given an explicit automatic start targeting locked clan A with unlocked clan B available.
@@ -181,7 +177,7 @@ class TestResourceClanConcurrency(unittest.IsolatedAsyncioTestCase):
                 clan_model.find_all.return_value.to_list = AsyncMock(return_value=[clan_a, clan_b])
 
                 # When the explicit start callback tries to allocate clan A.
-                await cog.match_war_autostart.callback.func(cog, ctx, player=0, clan="#A")
+                await cog.match_autostart.callback.func(cog, ctx, player=0, clan="#A")
         finally:
             reservation.release()
 

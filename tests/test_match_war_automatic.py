@@ -58,16 +58,16 @@ class TestMatchWarAutomatic(unittest.IsolatedAsyncioTestCase):
         return match
 
     def test_command_split_exposes_autostart_without_manual_automatic_option(self) -> None:
-        manual_options = {str(option.name) for option in self.cog.match_war_start.options}
-        autostart = getattr(self.cog, "match_war_autostart", None)
+        manual_options = {str(option.name) for option in self.cog.match_start.options}
+        autostart = getattr(self.cog, "match_autostart", None)
 
         self.assertNotIn("automatic", manual_options)
         self.assertNotIn("host", manual_options)
-        self.assertTrue(next(option for option in self.cog.match_war_start.options if str(option.name) == "clan").required)
+        self.assertTrue(next(option for option in self.cog.match_start.options if str(option.name) == "clan").required)
         self.assertIsNotNone(autostart)
         self.assertEqual(
             {str(option.name) for option in autostart.options},
-            {"player", "clan", "district", "sequential"},
+            {"player", "clan", "district", "sequential", "attacks_first"},
         )
         district = next(option for option in autostart.options if str(option.name) == "district")
         self.assertFalse(district.required)
@@ -96,7 +96,7 @@ class TestMatchWarAutomatic(unittest.IsolatedAsyncioTestCase):
                 ) as automatic_host:
             match_model.find_one = AsyncMock(return_value=match)
 
-            await self.cog.match_war_start.callback.func(
+            await self.cog.match_start.callback.func(
                 self.cog,
                 ctx,
                 player=0,
@@ -132,7 +132,7 @@ class TestMatchWarAutomatic(unittest.IsolatedAsyncioTestCase):
                 ) as automatic_host:
             match_model.find_one = AsyncMock(return_value=match)
 
-            await self.cog.match_war_start.callback.func(
+            await self.cog.match_start.callback.func(
                 self.cog,
                 ctx,
                 player=0,
@@ -165,7 +165,7 @@ class TestMatchWarAutomatic(unittest.IsolatedAsyncioTestCase):
                 ) as automatic_host:
             match_model.find_one = AsyncMock(return_value=match)
 
-            await self.cog.match_war_autostart.callback.func(
+            await self.cog.match_autostart.callback.func(
                 self.cog,
                 ctx,
                 player=0,
@@ -194,7 +194,7 @@ class TestMatchWarAutomatic(unittest.IsolatedAsyncioTestCase):
             match_model.find_one = AsyncMock(return_value=match)
             clan_model.find_all.return_value.to_list = AsyncMock(return_value=[])
 
-            await self.cog.match_war_autostart.callback.func(
+            await self.cog.match_autostart.callback.func(
                 self.cog,
                 ctx,
                 player=0,

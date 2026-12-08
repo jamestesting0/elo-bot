@@ -95,11 +95,11 @@ class TestBaseSubmissionSubmit(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sent["embed"].description, f"[Base Link]({BASE_LINK})")
         self.assertEqual(
             self._field(sent["embed"], "Submitter"),
-            "**[Submitter Name](<https://discordapp.com/users/123?tab=wishlist>)**",
+            "**[Submitter Name](<https://discordapp.com/users/123>)**",
         )
         self.assertEqual(
             self._field(sent["embed"], "Builder"),
-            "**[Builder Name](<https://discordapp.com/users/456?tab=wishlist>)**",
+            "**[Builder Name](<https://discordapp.com/users/456>)**",
         )
         self.assertNotIn("<@", self._field(sent["embed"], "Submitter"))
         self.assertNotIn("ID:", self._field(sent["embed"], "Builder"))

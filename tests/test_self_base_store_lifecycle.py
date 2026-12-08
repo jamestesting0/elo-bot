@@ -140,8 +140,8 @@ class TestSelfBaseStoreLifecycle(StoredStartFixture):
         )
         self.assertEqual(
             [field["value"] for field in public_edit.kwargs["embed"]["fields"]],
-            [f"**[Player {PLAYER_ID}](<https://discordapp.com/users/{PLAYER_ID}?tab=wishlist>)**",
-             f"**[Player {self.bot.user.id}](<https://discordapp.com/users/{self.bot.user.id}?tab=wishlist>)**",
+            [f"**[Player {PLAYER_ID}](<https://discordapp.com/users/{PLAYER_ID}>)**",
+             f"**[Player {self.bot.user.id}](<https://discordapp.com/users/{self.bot.user.id}>)**",
              f"[{self.clans[SECOND_CLAN_TAG].name}]"
              f"({self.clans[SECOND_CLAN_TAG].share_link})", "Slot 1"],
         )
@@ -358,6 +358,8 @@ class TestSelfBaseStoreLifecycle(StoredStartFixture):
                     new=availability,
                 ),
                 patch.object(self.cog, "_base_store_try_reserve_side", new=reserve_side),
+                patch.object(match_adapters_module.Match, "find_one",
+                             new=AsyncMock(return_value=self.make_match(stored=True))),
         ):
             # When
             await self.cog.helper_stored_start_button.callback.func(self.cog, ctx)
@@ -544,6 +546,8 @@ class TestSelfBaseStoreLifecycle(StoredStartFixture):
                     new=availability,
                 ),
                 patch.object(self.cog, "_base_store_try_reserve_side", new=reserve_side),
+                patch.object(match_adapters_module.Match, "find_one",
+                             new=AsyncMock(return_value=self.make_match(stored=True))),
         ):
             # When
             await self.cog.helper_stored_undo_button.callback.func(self.cog, ctx)

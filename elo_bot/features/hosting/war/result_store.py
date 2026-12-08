@@ -252,6 +252,7 @@ async def store_match_result_automatically(
                     f"submitters.{player}": submitters[player],
                 }
                 try:
+                    await fresh_match.ensure_submitters()
                     write = await fresh_match.get_pymongo_collection().update_one(
                         {**expected_identity, f"participants.{player}.result": stored_results, "result_operation": None,
                          "final_result_id": None, "final_result_operation": None, "final_superseded": {"$ne": True},

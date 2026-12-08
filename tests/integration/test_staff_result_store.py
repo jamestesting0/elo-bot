@@ -1,5 +1,6 @@
 """Staff store one war side's scores: from the opening post when the side has no schedule or start, and partially
 on a Final side."""
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
@@ -8,7 +9,7 @@ from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.config.ids import STAFF_ROLE
 from elo_bot.db import Match, Participant
 from elo_bot.extensions.match import MatchCommands
-from elo_bot.extensions.match.result_store import side_result_revision
+from elo_bot.extensions.match.result_store import COMPLETION_STEPS, side_result_revision
 from elo_bot.features.finals.lifecycle import confirm_bracket
 from elo_bot.features.finals.matches import bind_thread, prepare_match
 from tests.integration._final_fixture import FinalMongoCase
@@ -31,6 +32,27 @@ class TestOpeningPostResultStore(FinalMongoCase):
         await super().asyncSetUp()
         self.bot = MagicMock(fetch_user=AsyncMock(return_value=MagicMock(mention="<@111>")))
         self.cog = MatchCommands(self.bot)
+        await self.insert_match()
+        self.invite = self.enterContext(patch("elo_bot.extensions.match.result_store.invite_eligible_players",
+                                              new=AsyncMock()))
+        self.autoqueue = self.enterContext(patch(
+            "elo_bot.extensions.match.result_store.autoqueue_completed_match_participants", new=AsyncMock()))
+        self.helper_task = self.enterContext(patch("elo_bot.extensions.match.result_store.remove_helper_task",
+                                                   new=AsyncMock()))
+        self.notify = self.enterContext(patch(
+            "elo_bot.extensions.match.result_store.result_store_ui.notify_stored_result", new=AsyncMock()))
+        self.free = self.enterContext(patch("elo_bot.extensions.match.result_store.free_clan", new=AsyncMock()))
+        self.side_message = self.enterContext(patch(
+            "elo_bot.extensions.match.result_store._end_stored_side_message", new=AsyncMock()))
+        self.effects = {"notice": self.notify, "side_message": self.side_message, "clan": self.free,
+                        "helper": self.helper_task, "autoqueue": self.autoqueue}
+        self.ended = self.enterContext(patch("elo_bot.extensions.match.result_store.mark_match_message_ended",
+                                             new=AsyncMock()))
+        self.retired = self.enterContext(patch("elo_bot.extensions.match.result_store.reject_outdated_match_control",
+                                               new=AsyncMock()))
+
+    async def insert_match(self) -> None:
+        await Match.get_pymongo_collection().delete_many({})
         match = Match(token="TOKEN", matched_time=1, thread="42", thread_message_id=OPENING_POST,
                       participants=[Participant(user_id="111"), Participant(user_id="222")])
         await match.insert()
@@ -40,18 +62,6 @@ class TestOpeningPostResultStore(FinalMongoCase):
             "old_msgs": "", "times": "", "hosts": "", "host_clans": "", "result_completion_pending": "",
         }})
         self.match_id = match.id
-        self.invite = self.enterContext(patch("elo_bot.extensions.match.result_store.invite_eligible_players",
-                                              new=AsyncMock()))
-        self.autoqueue = self.enterContext(patch(
-            "elo_bot.extensions.match.result_store.autoqueue_completed_match_participants", new=AsyncMock()))
-        self.helper_task = self.enterContext(patch("elo_bot.extensions.match.result_store.remove_helper_task",
-                                                   new=AsyncMock()))
-        self.notify = self.enterContext(patch(
-            "elo_bot.extensions.match.result_store.result_store_ui.notify_stored_result", new=AsyncMock()))
-        self.ended = self.enterContext(patch("elo_bot.extensions.match.result_store.mark_match_message_ended",
-                                             new=AsyncMock()))
-        self.retired = self.enterContext(patch("elo_bot.extensions.match.result_store.reject_outdated_match_control",
-                                               new=AsyncMock()))
 
     async def open_form(self, side: int) -> str:
         ctx = staff_context(ipy.ComponentContext, "opening_store|TOKEN")
@@ -66,39 +76,86 @@ class TestOpeningPostResultStore(FinalMongoCase):
         await self.cog.result_store_modal.callback.func(self.cog, ctx, results=results)
         return ctx
 
-    def assert_completed_once(self) -> None:
-        self.notify.assert_awaited_once()
-        self.helper_task.assert_awaited_once_with("42", "111")
-        self.autoqueue.assert_awaited_once()
+    async def raw(self) -> dict:
+        return await Match.get_pymongo_collection().find_one({"_id": self.match_id})
+
+    def assert_each_effect_ran_once(self, *, failed: str | None = None) -> None:
+        """Every completion effect succeeded exactly once; `failed` was also called once when it raised."""
+        for step, effect in self.effects.items():
+            self.assertEqual(effect.await_count, 2 if step == failed else 1, step)
+
+    async def owed(self) -> dict:
+        return (await self.raw()).get("result_completion_pending", {})
 
     async def test_a_failed_reply_neither_skips_nor_repeats_the_sides_completion(self):
         # Regression: the completion ran after the reply, so a failed reply skipped it for good.
         error = ipy.errors.HTTPException(MagicMock(status=503, reason="Unavailable"))
         with self.assertRaises(ipy.errors.HTTPException):
             await self.submit(await self.open_form(0), "3.100\n2.90\n2.80", reply_error=error)
-        self.assert_completed_once()
-        self.assertEqual({}, (await self.raw())["result_completion_pending"])
+        self.assert_each_effect_ran_once()
+        self.assertEqual({}, await self.owed())
 
         await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
-        self.assert_completed_once()
+        self.assert_each_effect_ran_once()
 
-    async def test_a_completion_that_failed_runs_on_the_next_submission(self):
-        self.notify.side_effect = [ipy.errors.HTTPException(MagicMock(status=503, reason="Unavailable")), None]
-        with self.assertRaises(ipy.errors.HTTPException):
+    async def test_a_step_that_failed_runs_on_the_next_submission_and_no_other_step_repeats(self):
+        for failing, effect in self.effects.items():
+            with self.subTest(failing):
+                await self.insert_match()
+                for each in self.effects.values():
+                    each.reset_mock(side_effect=True)
+                effect.side_effect = [RuntimeError("Discord or Mongo went away"), None]
+
+                with self.assertRaises(RuntimeError):
+                    await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+                self.assertIn(failing, (await self.owed())["0"])
+
+                await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+                self.assert_each_effect_ran_once(failed=failing)
+                self.assertEqual({}, await self.owed())
+
+    async def test_a_step_whose_receipt_was_lost_does_not_repeat(self):
+        # The notice was sent, then the write recording it failed: its claim keeps it from being resent.
+        collection = Match.get_pymongo_collection()
+        commit = collection.update_one
+        failed = []
+
+        async def lose_the_notice_receipt(query, update, **kwargs):
+            if update.get("$unset") == {"result_completion_pending.0.notice": ""} and not failed:
+                failed.append(True)
+                raise ConnectionError("disconnected")
+            return await commit(query, update, **kwargs)
+
+        with patch.object(collection, "update_one", new=lose_the_notice_receipt), self.assertRaises(ConnectionError):
             await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
-        raw = await self.raw()
-        self.assertEqual(["3.100", "2.90", "2.80"], raw["participants"][0]["result"])
-        self.assertEqual({"0": True}, raw["result_completion_pending"])
-        self.autoqueue.assert_not_awaited()
-
         await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
-        self.assertEqual(2, self.notify.await_count)
-        self.helper_task.assert_awaited_once_with("42", "111")
-        self.autoqueue.assert_awaited_once()
-        self.assertEqual({}, (await self.raw())["result_completion_pending"])
 
-    async def raw(self) -> dict:
-        return await Match.get_pymongo_collection().find_one({"_id": self.match_id})
+        self.assert_each_effect_ran_once()
+        self.assertEqual({"0": {"notice": False}}, await self.owed())
+
+    async def test_concurrent_retries_send_the_notice_and_autoqueue_once(self):
+        await Match.get_pymongo_collection().update_one({"_id": self.match_id}, {"$set": {
+            "participants.0.result": ["3.100", "2.90", "2.80"],
+            "result_completion_pending.0": dict.fromkeys(COMPLETION_STEPS, True),
+        }})
+
+        async def slow(*_args, **_kwargs):
+            for _ in range(3):
+                await asyncio.sleep(0)
+
+        for effect in self.effects.values():
+            effect.side_effect = slow
+        match = await Match.get(self.match_id)
+        await asyncio.gather(*(self.cog._complete_stored_side(match, 0, MagicMock(), COMPLETION_STEPS)
+                               for _ in range(2)))
+
+        self.notify.assert_awaited_once()
+        self.autoqueue.assert_awaited_once()
+        # Ending the side message, releasing the clan and removing the Helper task are conditional and idempotent,
+        # so a concurrent retry may repeat them harmlessly.
+        for step in ("side_message", "clan", "helper"):
+            self.assertIn(self.effects[step].await_count, (1, 2), step)
+        self.assertEqual({}, await self.owed())
 
     async def test_staff_store_one_side_of_an_unscheduled_legacy_war_from_the_opening_post(self):
         custom_id = await self.open_form(0)

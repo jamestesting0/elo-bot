@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from hashlib import blake2s
 import json
 import logging
@@ -51,6 +52,11 @@ from elo_bot.integrations.helper_api import HelperScoreAttackLimit
 from elo_bot.features.finals.result_ui import SCORE_PLACEHOLDER, require_source_result_role
 
 
+# What a side owes once Store Result completes its scores, in order, and the steps that must never run twice.
+COMPLETION_STEPS: tuple[str, ...] = ("notice", "side_message", "clan", "helper", "autoqueue")
+_UNREPEATABLE_STEPS = frozenset({"notice", "autoqueue"})
+
+
 def _live_result_revision(match: Match) -> str:
     scores = json.dumps([participant.result for participant in match.participants]).encode()
     return f"live_{blake2s(scores, digest_size=8).hexdigest()}"
@@ -75,6 +81,29 @@ async def _opening_store_refusal(ctx: ipy.ComponentContext | ipy.ModalContext, m
     if not match.is_war:
         return "This is a live match. Store its results from the live match message."
     return await open_run_refusal(match, index)
+
+
+async def _end_stored_side_message(bot: ipy.Client, match: Match, player: int) -> None:
+    """Mark the side's bound message ended, if it still shows this side's stored scores."""
+    old_message_id = match.old_msgs[player]
+    if old_message_id:
+        try:
+            async with match_message_lock(match.thread):
+                current = await Match.find_one({"token": match.token})
+                if (current and current.id == match.id and current.thread == match.thread
+                        and current.old_msgs[player] == old_message_id
+                        and current.participants[player].user_id == match.participants[player].user_id
+                        and current.participants[player].result == match.participants[player].result):
+                    channel = await bot.fetch_channel(int(match.thread))
+                    message = await channel.fetch_message(old_message_id) if channel else None
+                    if message is not None:
+                        await mark_match_message_ended(message)
+        except ipy.errors.NotFound:
+            pass
+        except (ipy.errors.HTTPException, PyMongoError):
+            logging.exception(
+                "Stored result message %s remains pending recovery for match %s", old_message_id, match.token,
+            )
 
 
 class MatchResultStoreCommands:
@@ -273,11 +302,11 @@ class MatchResultStoreCommands:
             updated_results[position] = value or ""
         if all(updated_results):
             updates[f"submitters.{index}"] = str(ctx.author.id)
-        # Completing the side records that its completion is owed, in the same write, so a failure before the
-        # completion ran is finished by the next submission of the same side.
+        # Completing the side records each completion step it owes, in the same write, so steps a failure left
+        # undone are finished by the next submission of the same side.
         completes = all(updated_results) and not all(current)
         if completes:
-            updates[f"result_completion_pending.{index}"] = True
+            updates[f"result_completion_pending.{index}"] = dict.fromkeys(COMPLETION_STEPS, True)
         if updates:
             write = await update_match(match,
                 {**expected.binding_filter(), "result_operation": None,
@@ -310,20 +339,9 @@ class MatchResultStoreCommands:
         if all(player_results):
             if not opening:
                 await mark_match_message_ended(ctx.message)
-            if completes or match.result_completion_pending.get(str(index)):
-                await result_store_ui.notify_stored_result(
-                    result_store_ui.StoredResultDmRequest(
-                        match=match,
-                        player=index,
-                        user=player,
-                    )
-                )
-                await self._finish_stored_result_side(match, index)
-                await Match.get_pymongo_collection().update_one(
-                    {"_id": match.id, f"result_completion_pending.{index}": True},
-                    {"$unset": {f"result_completion_pending.{index}": ""}},
-                )
-                match.result_completion_pending.pop(str(index), None)
+            owed = (COMPLETION_STEPS if completes
+                    else [step for step, due in match.result_completion_pending.get(str(index), {}).items() if due])
+            await self._complete_stored_side(match, index, player, owed)
 
         if all(player_results) and all(opponent_results):
             submit_button = ipy.Button(
@@ -412,26 +430,49 @@ class MatchResultStoreCommands:
         else:
             await ctx.send("No scores changed.", ephemeral=True)
 
+    async def _complete_stored_side(self, match: Match, player: int, user: ipy.User,
+                                    owed: Collection[str]) -> None:
+        """Run the completion steps `player`'s side still owes, each at most once.
+
+        A step's key in `result_completion_pending.<side>` is True while owed. An idempotent step runs, then removes
+        its key. A step that must not repeat claims its key (True -> False) first, so concurrent retries cannot both
+        run it; a failure hands it back, and a claim interrupted by a crash is never retried.
+        """
+        if not owed:
+            return
+        collection = Match.get_pymongo_collection()
+        user_id = match.participants[player].user_id
+        effects = {
+            "notice": lambda: result_store_ui.notify_stored_result(
+                result_store_ui.StoredResultDmRequest(match=match, player=player, user=user)),
+            "side_message": lambda: _end_stored_side_message(self.bot, match, player),
+            "clan": lambda: free_clan(match.host_clans[player], expected_thread=str(match.thread),
+                                      locked=is_final_match(match)),
+            "helper": lambda: remove_helper_task(match.thread, user_id),
+            "autoqueue": lambda: autoqueue_completed_match_participants(self.bot, match.token, (user_id,)),
+        }
+        side = f"result_completion_pending.{player}"
+        for step in COMPLETION_STEPS:
+            if step not in owed:
+                continue
+            field = f"{side}.{step}"
+            if step in _UNREPEATABLE_STEPS:
+                claim = await collection.update_one({"_id": match.id, field: True}, {"$set": {field: False}})
+                if claim.modified_count != 1:
+                    continue
+                try:
+                    await effects[step]()
+                except BaseException:
+                    await collection.update_one({"_id": match.id, field: False}, {"$set": {field: True}})
+                    raise
+                await collection.update_one({"_id": match.id, field: False}, {"$unset": {field: ""}})
+            else:
+                await effects[step]()
+                await collection.update_one({"_id": match.id, field: True}, {"$unset": {field: ""}})
+        await collection.update_one({"_id": match.id, side: {}}, {"$unset": {side: ""}})
+
     async def _finish_stored_result_side(self, match: Match, player: int, *, release_clan: bool = True) -> None:
-        old_message_id = match.old_msgs[player]
-        if old_message_id:
-            try:
-                async with match_message_lock(match.thread):
-                    current = await Match.find_one({"token": match.token})
-                    if (current and current.id == match.id and current.thread == match.thread
-                            and current.old_msgs[player] == old_message_id
-                            and current.participants[player].user_id == match.participants[player].user_id
-                            and current.participants[player].result == match.participants[player].result):
-                        channel = await self.bot.fetch_channel(int(match.thread))
-                        message = await channel.fetch_message(old_message_id) if channel else None
-                        if message is not None:
-                            await mark_match_message_ended(message)
-            except ipy.errors.NotFound:
-                pass
-            except (ipy.errors.HTTPException, PyMongoError):
-                logging.exception(
-                    "Stored result message %s remains pending recovery for match %s", old_message_id, match.token,
-                )
+        await _end_stored_side_message(self.bot, match, player)
         if release_clan:
             # A played Final side keeps its clan Locked for recording replays until a manager frees it.
             await free_clan(match.host_clans[player], expected_thread=str(match.thread), locked=is_final_match(match))

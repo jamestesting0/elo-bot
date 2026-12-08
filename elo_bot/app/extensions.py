@@ -11,7 +11,6 @@ EXTENSIONS = (
     "elo_bot.extensions.leaderboard",
     "elo_bot.extensions.match",
     "elo_bot.extensions.player",
-    "elo_bot.extensions.preset",
     "elo_bot.extensions.queue",
     "elo_bot.extensions.raid",
     "elo_bot.extensions.season",

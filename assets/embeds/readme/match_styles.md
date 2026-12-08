@@ -22,7 +22,7 @@ Use `/challenge send` to choose your opponent.
 - You cannot challenge the same player twice in a row.
 - Wins give 0 to +35 Elo; losses cost 0 to 30 Elo.
 
-Use `/challenge disable` or `/challenge enable` for all incoming challenges, and `/challenge block` or `/challenge unblock` for one player.
+Turn challenges off or block players in `/player settings`.
 
 **Raid Weekend**
 Ask helpers to store your bases before the raid weekend if you want to play during it. Raid weekend time does not count towards the time limits in Rules & Penalties.

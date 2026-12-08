@@ -7,21 +7,21 @@ import anyio
 import coc
 
 import interactions as ipy
-from elo_bot.config.ids import BOT_ID, LVL1_ROLES, MAIN_GUILD, PLAYER_ROLE
+from elo_bot.config.ids import BOT_ID, LVL1_ROLES, LVL3_ROLES, MAIN_GUILD, PLAYER_ROLE
 from elo_bot.config.presentation import FOOTER_TEXT
 from elo_bot.discord.embeds import embed_color, footer_image, profile_author
 from elo_bot.config.emojis import (
     DISTRICT_EMOJI, ERROR_EMOJI, IMPORTANT_EMOJI, LEAGUE_EMOJIS, LOSS_EMOJI, STAR_EMOJI, SUCCESS_EMOJI, TOKEN_EMOJI, WIN_EMOJI,
 )
 from elo_bot.config.game import DISTRICT_ORDER, LEAGUES
-from elo_bot.discord.decorators import lock_files, create_async_task
+from elo_bot.discord.decorators import create_async_task, ignore_repeated_clicks, lock_files
 from elo_bot.db import Match, Player, RecordedMatch, Queue, Season
 from elo_bot.features.seasons.selection import SeasonWindowRow, interpret_season_string
 from elo_bot.discord.members import fetch_member_otherwise_user, member_guild
-from elo_bot.discord.mentions import mention_user
+from elo_bot.discord.mentions import member_names, mention_user
 from elo_bot.discord.pagination import clamp_page
 from elo_bot.discord.files import memory_file
-from elo_bot.discord.interactions import confirm_prompt
+from elo_bot.discord.interactions import confirm_prompt, reply_privately
 from elo_bot.features.leaderboards.stats import (
     get_season_matches, get_winrate, get_avg_stars, get_avg_destruction, get_opponent_avg_stars,
     get_opponent_avg_destruction, get_wins,
@@ -35,6 +35,15 @@ from elo_bot.features.finals.administration import guard_deregistration, deregis
 from elo_bot.features.finals.head_to_head import matchup_avatar, render_head_to_head
 from elo_bot.core.finals import FinalError
 from elo_bot.features.tokens.wallets import ensure_wallet, wallet_summary
+from elo_bot.features.players.preferences import (
+    blocked_changes,
+    blocked_version,
+    district_changes,
+    districts_view,
+    fallback_changes,
+    settings_view,
+)
+from elo_bot.features.queue.state import autoqueue_expiry
 
 
 async def construct_match_embed(bot: ipy.Client, guild: ipy.Guild, match_id: str, player_id: str) -> ipy.Embed:
@@ -104,6 +113,10 @@ def _with_chosen_season(ctx: ipy.ComponentContext) -> list[ipy.ActionRow]:
         option.default = option.value == ctx.values[0]
     return ctx.message.components
 
+NOT_REGISTERED = (f"{ERROR_EMOJI} You are not registered in the elo system, "
+                  f"please register using the command `/player register`.")
+
+
 class PlayerCommands(ipy.Extension):
     def __init__(self, bot):
         self.bot: ipy.Client = bot
@@ -114,32 +127,106 @@ class PlayerCommands(ipy.Extension):
 
     base = ipy.SlashCommand(name="player", description="", dm_permission=True)
 
-    @base.subcommand(
-        sub_cmd_name="capital-peak",
-        sub_cmd_description="Enable or disable Capital Peak in your matches",
-    )
-    @ipy.slash_option(
-        name="enabled",
-        description="Whether Capital Peak can be included in your matches",
-        opt_type=ipy.OptionType.BOOLEAN,
-        required=True,
-    )
-    async def player_capital_peak(self, ctx: ipy.SlashContext, enabled: bool):
+    @base.subcommand(sub_cmd_name="settings",
+                     sub_cmd_description="Autoqueue, challenges, blocked challengers and Capital Peak")
+    async def player_settings(self, ctx: ipy.SlashContext):
+        await ctx.defer(ephemeral=True)
         player = await Player.find_one(Player.user_id == str(ctx.author.id))
         if not player:
-            await ctx.send(
-                f"{ERROR_EMOJI} You are not registered in the elo system, "
-                f"please register using the command `/player register`.",
-                ephemeral=True,
-            )
+            await ctx.send(NOT_REGISTERED, ephemeral=True)
             return
+        embed, components = await self._settings_view(ctx, player)
+        await ctx.send(embed=embed, components=components, ephemeral=True)
 
-        player.capital_peak_enabled = enabled
-        await player.save_changes()
-        await ctx.send(
-            f"{SUCCESS_EMOJI} Capital Peak is now {'enabled' if enabled else 'disabled'} for your matches.",
-            ephemeral=True,
-        )
+    @base.subcommand(sub_cmd_name="districts", sub_cmd_description="Choose the districts picked for you in new matches")
+    async def player_districts(self, ctx: ipy.SlashContext):
+        await ctx.defer(ephemeral=True)
+        player = await Player.find_one(Player.user_id == str(ctx.author.id))
+        if not player:
+            await ctx.send(NOT_REGISTERED, ephemeral=True)
+            return
+        embed, components = districts_view(player, ctx.author)
+        await ctx.send(embed=embed, components=components, ephemeral=True)
+
+    async def _settings_view(self, ctx: ipy.BaseContext, player: Player):
+        names = await member_names(await member_guild(ctx), player.blocked_users) if player.blocked_users else {}
+        return settings_view(player, ctx.author, names)
+
+    async def _panel_player(self, ctx: ipy.ComponentContext) -> Player | None:
+        """The clicking player, after the owner check and the deferral; None once answered."""
+        if ctx.custom_id.split("|")[2] != str(ctx.author.id):
+            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
+            return None
+        await ctx.defer(edit_origin=True)
+        player = await Player.find_one(Player.user_id == str(ctx.author.id))
+        if not player:
+            await reply_privately(ctx, NOT_REGISTERED)
+        return player
+
+    async def _redraw_settings(self, ctx: ipy.ComponentContext, player: Player) -> None:
+        # Beanie's set and update return the stored document, so `player` is already current.
+        embed, components = await self._settings_view(ctx, player)
+        await ctx.edit_origin(embed=embed, components=components)
+
+    @ipy.component_callback(re.compile(r"^settings\|autoqueue\|\d+$"))
+    async def settings_autoqueue(self, ctx: ipy.ComponentContext):
+        if not (player := await self._panel_player(ctx)):
+            return
+        choice = ctx.values[0]
+        await player.set({"auto_queue": "0" if choice == "Off" else autoqueue_expiry(choice)})
+        await self._redraw_settings(ctx, player)
+
+    @ipy.component_callback(re.compile(r"^settings\|capital_peak\|\d+\|(on|off)$"))
+    @ignore_repeated_clicks
+    async def settings_capital_peak(self, ctx: ipy.ComponentContext):
+        if not (player := await self._panel_player(ctx)):
+            return
+        # The button names the state it sets, so a repeated or stale click cannot flip it back.
+        await player.set({"capital_peak_enabled": ctx.custom_id.endswith("|on")})
+        await self._redraw_settings(ctx, player)
+
+    @ipy.component_callback(re.compile(r"^settings\|challenges\|\d+\|(on|off)$"))
+    @ipy.check(ipy.has_any_role(*LVL3_ROLES))
+    @ignore_repeated_clicks
+    async def settings_challenges(self, ctx: ipy.ComponentContext):
+        if not (player := await self._panel_player(ctx)):
+            return
+        await player.set({"challenge": ctx.custom_id.endswith("|on")})
+        await self._redraw_settings(ctx, player)
+
+    @ipy.component_callback(re.compile(r"^settings\|blocked\|\d+\|[0-9a-f]{8}$"))
+    @ipy.check(ipy.has_any_role(*LVL3_ROLES))
+    async def settings_blocked(self, ctx: ipy.ComponentContext):
+        if not (player := await self._panel_player(ctx)):
+            return
+        if ctx.custom_id.split("|")[3] != blocked_version(player):
+            await self._redraw_settings(ctx, player)
+            await reply_privately(ctx, f"{IMPORTANT_EMOJI} Your blocked challengers changed since this panel opened, "
+                                       f"so nothing changed. Choose again.")
+            return
+        selected = [str(getattr(user, "id", user)) for user in ctx.values]
+        blocked, unblocked = blocked_changes(player.blocked_users, selected)
+        # Only the difference is written, so users the select could not show stay blocked.
+        if blocked:
+            await player.update({"$addToSet": {"blocked_users": {"$each": blocked}}})
+        if unblocked:
+            await player.update({"$pull": {"blocked_users": {"$in": unblocked}}})
+        await self._redraw_settings(ctx, player)
+
+    @ipy.component_callback(re.compile(r"^districts\|(fallback)?[0-2]\|\d+$"))
+    async def districts_select(self, ctx: ipy.ComponentContext):
+        if not (player := await self._panel_player(ctx)):
+            return
+        target = ctx.custom_id.split("|")[1]
+        if target.startswith("fallback"):
+            changes = fallback_changes(player, int(target.removeprefix("fallback")), ctx.values[0])
+        else:
+            changes = district_changes(player, int(target), ctx.values[0])
+        # A stale select (its district changed in another panel) writes nothing; the redraw shows the current state.
+        if changes:
+            await player.set(changes)
+        embed, components = districts_view(player, ctx.author)
+        await ctx.edit_origin(embed=embed, components=components)
 
     @base.subcommand(sub_cmd_name="h2h", sub_cmd_description="See head to head result of 2 players")
     @ipy.slash_option(

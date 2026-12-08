@@ -74,7 +74,7 @@ heading with the season and round, such as **S15 · Quarterfinal Betting**. Use 
 Wrap every command reference in a message, embed or error in backticks, including its subcommands and any
 option it names: `` Use `/final recover`. ``, `` Use `/final dashboard` to resume. ``.
 Where a clickable link helps (registration and preset prompts), `self.bot.mention_command("player register", scope)`
-is the existing alternative. Slash-command and option descriptions are plain text in Discord, so leave them
+or `self.bot.mention_command("player districts", scope)` is the existing alternative. Slash-command and option descriptions are plain text in Discord, so leave them
 unwrapped; they are short sentence-case phrases without a final period ("Show a player's Final result history").
 
 Scope belongs in the title or a useful field. Do not repeat the season and match in every line. Use token

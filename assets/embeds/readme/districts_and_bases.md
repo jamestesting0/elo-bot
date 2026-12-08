@@ -2,15 +2,15 @@
 Every match has one district from each group:
 1. Barbarian Camp, Skeleton Park, or Wizard Valley (if both players are under 1200 Elo)
 2. Balloon Lagoon, Builder's Workshop, Golem Quarry
-3. Dragon Cliffs, Goblin Mines, or Capital Peak (if both players enable it with `/player capital-peak`)
+3. Dragon Cliffs, Goblin Mines, or Capital Peak (if both players enable it in `/player settings`)
 
 **Submitting Your Bases**
 You can use your own bases when both players have 1100+ Elo.
 - `/match base submit`: submit a base link and screenshot in the match thread
 - `/match base view`: view submitted bases in the match thread
 - `/match base remove`: remove one or all of your submitted bases
-- `/preset base add`: automatically submit a base for that district in future matches
-- `/preset base view` or `/preset base remove`: manage presets
+- `/base private add` with `preset`: automatically submit a base for that district in future matches
+- `/base private list`: manage presets
 
 *Submit within 12 hours of match creation. Any district without a submission uses a helper base.*
 

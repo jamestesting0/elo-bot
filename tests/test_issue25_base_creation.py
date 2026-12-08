@@ -16,7 +16,6 @@ from beanie.odm.settings.document import DocumentSettings
 import interactions as ipy
 from pymongo.results import InsertOneResult, UpdateResult
 
-import elo_bot.extensions.preset as presets
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from elo_bot.db import BaseLayout, PendingBaseSubmission
 from tests._patch_sites import patch_sites
@@ -36,8 +35,6 @@ class TestIssue25BaseCreation(unittest.IsolatedAsyncioTestCase):
         Path("temp").mkdir()
         clock = self.enterContext(patch_sites(('elo_bot.extensions.base.submissions.datetime', 'elo_bot.extensions.base.manage.datetime', 'elo_bot.extensions.base.private.datetime')))
         clock.now.return_value = NOW
-        preset_clock = self.enterContext(patch.object(presets, "datetime"))
-        preset_clock.now.return_value = NOW
 
         self.rows = {}
         self.pending_row = {
@@ -120,10 +117,6 @@ class TestIssue25BaseCreation(unittest.IsolatedAsyncioTestCase):
 
         self.enterContext(patch_sites(('elo_bot.extensions.base.submissions.download_base_screenshot', 'elo_bot.extensions.base.manage.download_base_screenshot', 'elo_bot.extensions.base.private.download_base_screenshot'), new=AsyncMock(side_effect=download)))
         self.enterContext(patch_sites(('elo_bot.extensions.base.submissions.capture_base_screenshot', 'elo_bot.extensions.base.manage.capture_base_screenshot', 'elo_bot.extensions.base.private.capture_base_screenshot'), new=AsyncMock(side_effect=AssertionError("Unexpected capture"))))
-        self.enterContext(patch.object(presets, "download_base_screenshot", new=AsyncMock(side_effect=download)))
-        self.enterContext(patch.object(
-            presets, "capture_base_screenshot", new=AsyncMock(side_effect=AssertionError("Unexpected capture")),
-        ))
         self.screenshot = SimpleNamespace(url="https://cdn.example/submitted.webp")
 
     def assert_created_base(self, quality: str, builder_id: str | None, *, receipt: bool = True) -> None:
@@ -195,18 +188,19 @@ class TestIssue25BaseCreation(unittest.IsolatedAsyncioTestCase):
         self.collection.update_one.assert_not_called()
 
     async def test_preset_add_persists_fifteen_day_expiration(self) -> None:
-        player = SimpleNamespace(elo=1000, base_presets={}, save_changes=AsyncMock())
+        player = SimpleNamespace(elo=1000, base_presets={}, set=AsyncMock())
         player_model = MagicMock(user_id="user_id", find_one=AsyncMock(return_value=player))
         query = MagicMock(count=AsyncMock(return_value=0))
-        cog = presets.PresetCommands(self.bot)
+        cog = self.cog
         with (
-            patch.object(presets, "Player", player_model),
+            patch("elo_bot.extensions.base.private.Player", player_model),
             patch.object(BaseLayout, "find", return_value=query),
         ):
-            await cog.preset_base_add.callback.func(
-                cog, self.ctx, base_link=BASE_LINK, base_ss=self.screenshot,
+            await cog.base_private_add.callback.func(
+                cog, self.ctx, base_link=BASE_LINK, base_ss=self.screenshot, preset=True,
             )
 
-        player.save_changes.assert_awaited_once()
-        self.assertEqual(player.base_presets["Barbarian Camp"].id, next(iter(self.rows)))
+        (fields,), _ = player.set.await_args
+        self.assertEqual(list(fields), ["base_presets.Barbarian Camp"])
+        self.assertEqual(fields["base_presets.Barbarian Camp"].id, next(iter(self.rows)))
         self.assert_created_base("Private", "789")

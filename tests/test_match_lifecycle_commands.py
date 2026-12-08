@@ -6,7 +6,7 @@ from elo_bot.extensions.challenge import ChallengeCommands
 from elo_bot.core.match_results import is_match_finished
 from elo_bot.features.matches.occupancy import is_player_occupied
 from elo_bot.features.matches.lifecycle import initiate_match
-from elo_bot.extensions.preset import PresetCommands
+from elo_bot.extensions.base import BaseCommands
 from elo_bot.db import Match, OverrideCode, Participant, ServerState
 from elo_bot.config.ids import BOT_ID
 from tests._patch_sites import patch_sites
@@ -391,27 +391,28 @@ class TestMatchCommands(MatchCommandsCase):
                 self.assertEqual(participant.districts, [None, None, None])
                 match.save_changes.assert_not_awaited()
 
-    @patch("elo_bot.extensions.preset.Player")
-    @patch("elo_bot.extensions.preset.BaseLayout")
-    async def test_base_presets_accept_new_district_codes(self, mock_base, mock_player):
+    @patch("elo_bot.extensions.base.private.download_base_screenshot", new_callable=AsyncMock, return_value=False)
+    @patch("elo_bot.extensions.base.private.Player")
+    @patch("elo_bot.extensions.base.private.BaseLayout")
+    async def test_base_presets_accept_new_district_codes(self, mock_base, mock_player, _download):
         # Given: valid private links for Wizard Valley and Capital Peak
-        cog = PresetCommands(self.bot)
+        cog = BaseCommands(self.bot)
         ctx = MagicMock(author=MagicMock(id=111), defer=AsyncMock(), send=AsyncMock())
         attachment = MagicMock(url="https://example.test/base.webp")
         mock_base.find_one = AsyncMock(return_value=None)
-        mock_player.find_one = AsyncMock(return_value=None)
+        mock_base.find.return_value.count = AsyncMock(return_value=0)
+        mock_player.find_one = AsyncMock(return_value=MagicMock(elo=1000))
 
         for district_code in ("3A2", "3A0"):
-            with self.subTest(district_code=district_code), \
-                    patch("elo_bot.extensions.preset.validators.url", return_value=True):
+            with self.subTest(district_code=district_code):
                 mock_base.find_one.reset_mock()
                 link = f"https://link.clashofclans.com/en?action=OpenLayout&id=TH16%3ACC%{district_code}%3AAAAAA"
 
-                # When: the preset callback receives either announced district code
-                await cog.preset_base_add.callback(ctx, base_link=link, base_ss=attachment)
+                # When: a preset base is added with either announced district code
+                await cog.base_private_add.callback.func(cog, ctx, link, attachment, preset=True)
 
                 # Then: it passes district validation and reaches the normal base lookup
-                mock_base.find_one.assert_awaited_once()
+                mock_base.find_one.assert_awaited()
 
     async def test_challenge_creation_snapshots_mutual_district_availability(self):
         # Given: two players at the Wizard cutoff where one has opted out of Capital Peak

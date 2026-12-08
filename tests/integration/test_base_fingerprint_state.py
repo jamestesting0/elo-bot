@@ -20,7 +20,6 @@ from tests._base_fingerprint_fixture import fingerprint
 from tests._relative_geometry_fixture import layout
 from elo_bot.db.fingerprint_types import PIPELINE_ID
 from tests._patch_sites import BASE_MODULE_FAMILY, patch_family
-import elo_bot.extensions.preset as preset_commands
 from unittest.mock import MagicMock
 
 
@@ -149,32 +148,32 @@ class TestFingerprintPersistence(FingerprintPersistenceStateMixin, unittest.Isol
             attachments=[SimpleNamespace(id=103, url="https://cdn.example/upload.png")],
         ))
         cog = base_module.BaseCommands(bot)
-        preset = preset_commands.PresetCommands(bot)
-        player = SimpleNamespace(elo=1000, base_presets={}, save_changes=AsyncMock())
+        player = SimpleNamespace(elo=1000, base_presets={})
+
+        async def set_preset(fields):
+            player.base_presets.update({path.removeprefix("base_presets."): base for path, base in fields.items()})
+
+        player.set = AsyncMock(side_effect=set_preset)
         ctx = SimpleNamespace(defer=AsyncMock(), send=AsyncMock(),
                               author=SimpleNamespace(id=123), guild=SimpleNamespace(id=456))
         self.enterContext(patch_family(BASE_MODULE_FAMILY, "download_base_screenshot", new=AsyncMock(return_value=True)))
         self.enterContext(patch_family(BASE_MODULE_FAMILY, "delete_file", new=AsyncMock()))
         self.enterContext(patch_family(BASE_MODULE_FAMILY, "Player", SimpleNamespace(
             user_id="user_id", find_one=AsyncMock(return_value=player))))
-        self.enterContext(patch.object(preset_commands, "download_base_screenshot", new=AsyncMock(return_value=True)))
-        self.enterContext(patch.object(preset_commands, "delete_file", new=AsyncMock()))
-        self.enterContext(patch.object(preset_commands, "Player", SimpleNamespace(
-            user_id="user_id", find_one=AsyncMock(return_value=player))))
         attachment = SimpleNamespace(url="https://cdn.example/input.png")
         for name, command in (("staff", cog.base_add), ("private", cog.base_private_add),
-                              ("preset", preset.preset_base_add)):
+                              ("preset", cog.base_private_add)):
             link = f"https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3A{name}"
             ctx.send.reset_mock()
-            args = (link, attachment, "Good") if name == "staff" else (link, attachment)
-            owner = preset if name == "preset" else cog
-            await command.callback.func(owner, ctx, *args)
+            args = {"staff": (link, attachment, "Good"), "private": (link, attachment),
+                    "preset": (link, attachment, True)}[name]
+            await command.callback.func(cog, ctx, *args)
             saved = await BaseLayout.find_one({"link": link})
             self.assertEqual(saved.fingerprint_extraction.status, "pending")
             self.assertEqual(saved.image_attachment.message_id, "101")
             self.assertIn("pending", ctx.send.await_args.args[0])
             first_request = saved.fingerprint_extraction.request_id
-            await command.callback.func(owner, ctx, *args)
+            await command.callback.func(cog, ctx, *args)
             changed = await BaseLayout.find_one({"link": link})
             self.assertEqual(changed.image_revision, 1)
             self.assertNotEqual(changed.fingerprint_extraction.request_id, first_request)

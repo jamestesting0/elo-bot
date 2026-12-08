@@ -14,7 +14,6 @@ from PIL import Image
 from pymongo.errors import OperationFailure
 
 import elo_bot.features.bases.screenshots as screenshots
-import elo_bot.extensions.preset as presets
 from elo_bot.integrations import helper_api
 from elo_bot.features.bases.fingerprints import images
 from elo_bot.config.emojis import ERROR_EMOJI, LOADING_EMOJI, SUCCESS_EMOJI
@@ -61,7 +60,6 @@ class TestOptionalBaseScreenshots(unittest.IsolatedAsyncioTestCase):
         self.review_channel = MagicMock(send=AsyncMock(return_value=self.review))
         self.bot.fetch_channel = AsyncMock(return_value=self.review_channel)
         self.cog = base_module.BaseCommands(self.bot)
-        self.preset = presets.PresetCommands(self.bot)
         self.ctx = MagicMock(
             spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock(side_effect=self.respond),
             edit=AsyncMock(side_effect=self.edit_progress),
@@ -73,13 +71,9 @@ class TestOptionalBaseScreenshots(unittest.IsolatedAsyncioTestCase):
         self.bases = MagicMock(side_effect=self.construct_base, find_one=AsyncMock(side_effect=self.find_base))
         self.bases.find.return_value.count = AsyncMock(return_value=0)
         self.pending = MagicMock(side_effect=self.construct_review)
-        self.player = SimpleNamespace(elo=1000, base_presets={}, save_changes=AsyncMock(side_effect=self.save_presets))
+        self.player = SimpleNamespace(elo=1000, base_presets={}, set=AsyncMock(side_effect=self.save_presets))
         self.enterContext(patch_family(BASE_MODULE_FAMILY, "BaseLayout", self.bases))
         self.enterContext(patch_family(BASE_MODULE_FAMILY, "Player", SimpleNamespace(
-            user_id="user_id", find_one=AsyncMock(return_value=self.player),
-        )))
-        self.enterContext(patch.object(presets, "BaseLayout", self.bases))
-        self.enterContext(patch.object(presets, "Player", SimpleNamespace(
             user_id="user_id", find_one=AsyncMock(return_value=self.player),
         )))
         self.enterContext(patch_sites(('elo_bot.extensions.base.search.PendingBaseSubmission', 'elo_bot.extensions.base.submissions.PendingBaseSubmission'), self.pending))
@@ -109,7 +103,7 @@ class TestOptionalBaseScreenshots(unittest.IsolatedAsyncioTestCase):
         self.upload_gate = None
         self.insert_gate = None
         for mock in (self.ctx.defer, self.ctx.send, self.ctx.edit, self.bot.owner.send, self.bot.fetch_channel,
-                     self.player.save_changes, self.bases, self.pending, self.session, self.review_channel.send):
+                     self.player.set, self.bases, self.pending, self.session, self.review_channel.send):
             mock.reset_mock()
 
     def construct_base(self, **fields):
@@ -147,10 +141,8 @@ class TestOptionalBaseScreenshots(unittest.IsolatedAsyncioTestCase):
 
     async def find_base(self, *_queries):
         self.lookups += 1
-        if self.action in ("private", "preset") and self.lookups == 1:
-            return None
-        if self.action == "private" and self.lookups == 2:
-            return None  # No other player's private base has this link.
+        if self.action in ("private", "preset") and self.lookups in (1, 2):
+            return None  # Not a helper base, and no other player's private base has this link.
         return self.existing
 
     def construct_review(self, **fields):
@@ -162,7 +154,9 @@ class TestOptionalBaseScreenshots(unittest.IsolatedAsyncioTestCase):
 
         return SimpleNamespace(insert=AsyncMock(side_effect=insert))
 
-    async def save_presets(self):
+    async def save_presets(self, fields):
+        for path, base in fields.items():
+            self.player.base_presets[path.removeprefix("base_presets.")] = base
         self.saved_presets = {district: base.id for district, base in self.player.base_presets.items()}
         self.events.append("preset_saved")
 
@@ -286,7 +280,7 @@ class TestOptionalBaseScreenshots(unittest.IsolatedAsyncioTestCase):
         elif self.action == "private":
             await self.cog.base_private_add.callback.func(self.cog, self.ctx, link, screenshot)
         elif self.action == "preset":
-            await self.preset.preset_base_add.callback.func(self.preset, self.ctx, link, screenshot)
+            await self.cog.base_private_add.callback.func(self.cog, self.ctx, link, screenshot, preset=True)
         elif self.action == "submit":
             await self.cog.base_submit.callback.func(self.cog, self.ctx, link, screenshot, "Good")
         else:
@@ -406,7 +400,7 @@ class TestOptionalBaseScreenshots(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(self.reviews, {})
                     self.bot.owner.send.assert_not_awaited()
                     self.review_channel.send.assert_not_awaited()
-                    self.player.save_changes.assert_not_awaited()
+                    self.player.set.assert_not_awaited()
                     self.assert_failure()
 
     async def test_private_capture_failure_saves_placeholder_without_extraction(self):
@@ -439,7 +433,7 @@ class TestOptionalBaseScreenshots(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(self.rows, before)
                 self.assertEqual(self.player.base_presets, previous)
                 self.assertEqual(self.saved_presets, {"Barbarian Camp": "base"})
-                self.player.save_changes.assert_not_awaited()
+                self.player.set.assert_not_awaited()
                 self.assert_failure()
 
     async def test_upload_failure_or_missing_attachment_preserves_state_for_all_commands(self):
@@ -546,7 +540,7 @@ class TestOptionalBaseScreenshots(unittest.IsolatedAsyncioTestCase):
                         await self.invoke()
                     self.assertEqual(self.rows, before)
                     self.assertEqual(self.reviews, {})
-                    self.player.save_changes.assert_not_awaited()
+                    self.player.set.assert_not_awaited()
                     self.assertNotIn("success", self.events)
                     self.assert_clean()
 
@@ -596,7 +590,7 @@ class TestOptionalBaseScreenshots(unittest.IsolatedAsyncioTestCase):
     def test_slash_inputs_are_optional_but_quality_remains_required(self):
         for command, option_name in (
             (self.cog.base_add, "base_ss"), (self.cog.base_private_add, "base_ss"),
-            (self.preset.preset_base_add, "base_ss"), (self.cog.base_submit, "base_ss"),
+            (self.cog.base_submit, "base_ss"),
             (self.cog.base_edit, "image_link"), (self.cog.base_edit, "recapture_image"),
         ):
             with self.subTest(command=command.name):

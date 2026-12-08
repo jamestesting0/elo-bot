@@ -38,39 +38,6 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         self.cog = PlayerCommands(self.bot)
 
     @patch_sites(('elo_bot.extensions.player.Player', 'elo_bot.features.players.match_choices.Player'))
-    async def test_player_capital_peak_persists_preference(self, mock_player):
-        # Given: a registered player invoking /player capital-peak
-        ctx = MagicMock(spec=ipy.SlashContext)
-        ctx.author.id = 123
-        ctx.send = AsyncMock()
-        player = MagicMock(capital_peak_enabled=True)
-        player.save_changes = AsyncMock()
-        mock_player.find_one = AsyncMock(return_value=player)
-
-        # When: the player disables Capital Peak
-        await self.cog.player_capital_peak.callback(ctx, enabled=False)
-
-        # Then: the preference is stored and the interaction is acknowledged privately
-        self.assertFalse(player.capital_peak_enabled)
-        player.save_changes.assert_awaited_once()
-        self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
-
-    @patch_sites(('elo_bot.extensions.player.Player', 'elo_bot.features.players.match_choices.Player'))
-    async def test_player_capital_peak_rejects_unregistered_user(self, mock_player):
-        # Given: an unregistered user invoking /player capital-peak
-        ctx = MagicMock(spec=ipy.SlashContext)
-        ctx.author.id = 123
-        ctx.send = AsyncMock()
-        mock_player.find_one = AsyncMock(return_value=None)
-
-        # When: the user tries to change the preference
-        await self.cog.player_capital_peak.callback(ctx, enabled=False)
-
-        # Then: the callback returns the standard registration error privately
-        self.assertIn("not registered", ctx.send.await_args.args[0].lower())
-        self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
-
-    @patch_sites(('elo_bot.extensions.player.Player', 'elo_bot.features.players.match_choices.Player'))
     async def test_player_register_success(self, mock_player):
         # Setup
         ctx = MagicMock(spec=ipy.SlashContext)

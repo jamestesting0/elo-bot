@@ -58,7 +58,14 @@ class PrivateBaseCommands:
         opt_type=ipy.OptionType.ATTACHMENT,
         required=False
     )
-    async def base_private_add(self, ctx: ipy.SlashContext, base_link: str, base_ss: ipy.Attachment | None = None):
+    @ipy.slash_option(
+        name="preset",
+        description="Use this base for its district in your new matches",
+        opt_type=ipy.OptionType.BOOLEAN,
+        required=False
+    )
+    async def base_private_add(self, ctx: ipy.SlashContext, base_link: str, base_ss: ipy.Attachment | None = None,
+                               preset: bool = False):
         await ctx.defer(ephemeral=True)
 
         player = await Player.find_one(Player.user_id == str(ctx.author.id))
@@ -147,6 +154,7 @@ class PrivateBaseCommands:
                                  attachment=attachment_identity(file_msg), metadata={
                                      "expiration_date": expiration_ts,
                                  })
+            base = existing_base
         else:
             new_base = BaseLayout(
                 district=district,
@@ -162,9 +170,13 @@ class PrivateBaseCommands:
                 ) if file_msg else None,
             )
             await new_base.insert()
+            base = new_base
 
+        if preset:
+            await player.set({f"base_presets.{district}": base})
         image_status = "Fingerprint extraction pending." if file_msg else "Screenshot unavailable."
-        await ctx.send(f"{SUCCESS_EMOJI} You have successfully added a private base for `{district}`. "
+        preset_status = " It is now your preset for this district." if preset else ""
+        await ctx.send(f"{SUCCESS_EMOJI} You have successfully added a private base for `{district}`.{preset_status} "
                        f"{image_status}", ephemeral=True)
 
     @private_group.subcommand(sub_cmd_name="list", sub_cmd_description="List your private bases")

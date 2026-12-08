@@ -31,7 +31,7 @@ from elo_bot.features.matches.queued_districts import (
 )
 from elo_bot.features.queue.matching import queue_player, run_queue_matching_trigger
 from elo_bot.features.queue.policy import QUEUE_OPERATION_LOCK, QUEUE_TIERS
-from elo_bot.features.queue.state import QueueOutcomeStatus, autoqueue_expiry, remove_player_from_queue
+from elo_bot.features.queue.state import QueueOutcomeStatus, remove_player_from_queue
 from elo_bot.features.tokens.queue_items import release_queue_items
 
 
@@ -63,41 +63,6 @@ class QueueCommands:
             await ctx.send(f"{SUCCESS_EMOJI} You have been removed from the match-making queue.", ephemeral=True)
         else:
             await ctx.send(f"{ERROR_EMOJI} You are not currently in the match-making queue.", ephemeral=True)
-
-    @base.subcommand(sub_cmd_name="autoqueue", sub_cmd_description="Automatically queue after completed matches")
-    @ipy.slash_option(
-        name="enabled",
-        description="Enable automatic queueing after completed matches",
-        opt_type=ipy.OptionType.BOOLEAN,
-        required=True,
-    )
-    @ipy.slash_option(
-        name="duration",
-        description="How long autoqueue should stay enabled",
-        opt_type=ipy.OptionType.STRING,
-        required=False,
-        choices=[
-            ipy.SlashCommandChoice(name="Forever", value="Forever"),
-            ipy.SlashCommandChoice(name="7 Days", value="7 Days"),
-            ipy.SlashCommandChoice(name="3 Days", value="3 Days"),
-            ipy.SlashCommandChoice(name="1 Day", value="1 Day"),
-        ],
-    )
-    async def match_autoqueue(self, ctx: ipy.SlashContext, enabled: bool, duration: str | None = None):
-        player = await Player.find_one(Player.user_id == str(ctx.author.id))
-        if not player:
-            await ctx.send(f"{ERROR_EMOJI} You are not registered in the elo system, "
-                           f"please register using the command `/player register`.", ephemeral=True)
-            return
-
-        expiry = autoqueue_expiry(duration) if enabled and duration else None
-        if enabled and expiry is None:
-            await ctx.send(f"{ERROR_EMOJI} Please select how long autoqueue should stay enabled.", ephemeral=True)
-            return
-
-        player.auto_queue = expiry if enabled else "0"
-        await player.save_changes()
-        await ctx.send(f"{SUCCESS_EMOJI} Autoqueue preference updated.", ephemeral=True)
 
     @base.subcommand(sub_cmd_name="queue", sub_cmd_description="Start queuing for a match based on your league")
     @ipy.slash_option(

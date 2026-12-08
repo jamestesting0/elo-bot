@@ -885,11 +885,13 @@
    "nsfw": false,
    "options": [
     "SlashCommandOption()",
+    "SlashCommandOption()",
     "SlashCommandOption()"
    ],
    "parameters": {
     "base_link": "SlashCommandParameter(name='base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "base_ss": "SlashCommandParameter(name='base_ss', type=interactions.models.discord.message.Attachment | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)"
+    "base_ss": "SlashCommandParameter(name='base_ss', type=interactions.models.discord.message.Attachment | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "preset": "SlashCommandParameter(name='preset', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=False, converter=None, _option_name=None)"
    },
    "post_run_callback": null,
    "pre_run_callback": null,
@@ -1211,187 +1213,6 @@
    "auto_defer": "Missing",
    "autocomplete_callbacks": {},
    "callback": {
-    "name": "challenge_block"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727,
-       1214058812831694858,
-       1219642440831467631
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "ChallengeCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='challenge'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "user": "SlashCommandParameter(name='user', type=<class User>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "challenge block",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='To block a user from challenging you.'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='block'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "challenge_disable"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727,
-       1214058812831694858,
-       1219642440831467631
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "ChallengeCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='challenge'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "challenge disable",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='To disable the challenge module'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='disable'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "challenge_enable"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727,
-       1214058812831694858,
-       1219642440831467631
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "ChallengeCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='challenge'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "challenge enable",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='To enable the challenge module'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='enable'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
     "closure": [
      "challenge_send"
     ],
@@ -1462,69 +1283,6 @@
    ],
    "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Send a challenge'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='send'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "challenge_unblock"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727,
-       1214058812831694858,
-       1219642440831467631
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "ChallengeCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='challenge'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "user": "SlashCommandParameter(name='user', type=<class User>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "challenge unblock",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='To unblock a user from challenging you.'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='unblock'>",
    "type": "SlashCommand"
   },
   {
@@ -4023,336 +3781,6 @@
     888075522536505394
    ],
    "type": "CommandType.MESSAGE"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "preset_base_add"
-   },
-   "checks": [],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "PresetCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='preset'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()",
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "base_link": "SlashCommandParameter(name='base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "base_ss": "SlashCommandParameter(name='base_ss', type=interactions.models.discord.message.Attachment | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "preset base add",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Add a base preset'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='add'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "preset_base_remove"
-   },
-   "checks": [],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "PresetCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='preset'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "district": "SlashCommandParameter(name='district', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "preset base remove",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Remove a base preset'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='remove'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "preset_base_remove_all"
-   },
-   "checks": [],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "PresetCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='preset'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "preset base remove_all",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Remove all base presets'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='remove_all'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "preset_base_view"
-   },
-   "checks": [],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "PresetCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='preset'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "preset base view",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='View your base presets'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='view'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "preset_district_add"
-   },
-   "checks": [],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "PresetCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='district'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='preset'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()",
-    "SlashCommandOption()",
-    "SlashCommandOption()",
-    "SlashCommandOption()",
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "district1": "SlashCommandParameter(name='district1', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "district2": "SlashCommandParameter(name='district2', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "district3": "SlashCommandParameter(name='district3', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "secondary_district1": "SlashCommandParameter(name='secondary_district1', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
-    "secondary_district_3": "SlashCommandParameter(name='secondary_district_3', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "preset district add",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Preset district for future matches'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='add'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "preset_district_remove"
-   },
-   "checks": [],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "PresetCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='district'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='preset'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "preset district remove",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Remove district presets'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='remove'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "preset_district_view"
-   },
-   "checks": [],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "PresetCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='district'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='preset'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "preset district view",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='View your district presets'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='view'>",
-   "type": "SlashCommand"
   },
   {
    "_application_id": null,
@@ -6462,11 +5890,13 @@
    "nsfw": false,
    "options": [
     "SlashCommandOption()",
+    "SlashCommandOption()",
     "SlashCommandOption()"
    ],
    "parameters": {
     "base_link": "SlashCommandParameter(name='base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "base_ss": "SlashCommandParameter(name='base_ss', type=interactions.models.discord.message.Attachment | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)"
+    "base_ss": "SlashCommandParameter(name='base_ss', type=interactions.models.discord.message.Attachment | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "preset": "SlashCommandParameter(name='preset', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=False, converter=None, _option_name=None)"
    },
    "post_run_callback": null,
    "pre_run_callback": null,
@@ -6788,187 +6218,6 @@
    "auto_defer": "Missing",
    "autocomplete_callbacks": {},
    "callback": {
-    "name": "challenge_block"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727,
-       1214058812831694858,
-       1219642440831467631
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "ChallengeCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='challenge'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "user": "SlashCommandParameter(name='user', type=<class User>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "challenge block",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='To block a user from challenging you.'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='block'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "challenge_disable"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727,
-       1214058812831694858,
-       1219642440831467631
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "ChallengeCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='challenge'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "challenge disable",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='To disable the challenge module'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='disable'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "challenge_enable"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727,
-       1214058812831694858,
-       1219642440831467631
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "ChallengeCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='challenge'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "challenge enable",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='To enable the challenge module'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='enable'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
     "closure": [
      "challenge_send"
     ],
@@ -7039,69 +6288,6 @@
    ],
    "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Send a challenge'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='send'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "challenge_unblock"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727,
-       1214058812831694858,
-       1219642440831467631
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "ChallengeCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='challenge'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "user": "SlashCommandParameter(name='user', type=<class User>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "challenge unblock",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='To unblock a user from challenging you.'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='unblock'>",
    "type": "SlashCommand"
   },
   {
@@ -9607,336 +8793,6 @@
    "auto_defer": "Missing",
    "autocomplete_callbacks": {},
    "callback": {
-    "name": "preset_base_add"
-   },
-   "checks": [],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "PresetCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='preset'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()",
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "base_link": "SlashCommandParameter(name='base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "base_ss": "SlashCommandParameter(name='base_ss', type=interactions.models.discord.message.Attachment | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "preset base add",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Add a base preset'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='add'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "preset_base_remove"
-   },
-   "checks": [],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "PresetCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='preset'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "district": "SlashCommandParameter(name='district', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "preset base remove",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Remove a base preset'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='remove'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "preset_base_remove_all"
-   },
-   "checks": [],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "PresetCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='preset'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "preset base remove_all",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Remove all base presets'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='remove_all'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "preset_base_view"
-   },
-   "checks": [],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "PresetCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='preset'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "preset base view",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='View your base presets'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='view'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "preset_district_add"
-   },
-   "checks": [],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "PresetCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='district'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='preset'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()",
-    "SlashCommandOption()",
-    "SlashCommandOption()",
-    "SlashCommandOption()",
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "district1": "SlashCommandParameter(name='district1', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "district2": "SlashCommandParameter(name='district2', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "district3": "SlashCommandParameter(name='district3', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "secondary_district1": "SlashCommandParameter(name='secondary_district1', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
-    "secondary_district_3": "SlashCommandParameter(name='secondary_district_3', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "preset district add",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Preset district for future matches'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='add'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "preset_district_remove"
-   },
-   "checks": [],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "PresetCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='district'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='preset'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "preset district remove",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Remove district presets'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='remove'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "preset_district_view"
-   },
-   "checks": [],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "PresetCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='district'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='preset'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "preset district view",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='View your district presets'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='view'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
     "name": "queue_view"
    },
    "checks": [
@@ -11195,55 +10051,6 @@
    ],
    "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "match_autoqueue"
-   },
-   "checks": [],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "MatchCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='match'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()",
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "duration": "SlashCommandParameter(name='duration', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
-    "enabled": "SlashCommandParameter(name='enabled', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "match autoqueue",
-   "scope": "0",
-   "scopes": [
-    0
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Automatically queue after completed matches'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='autoqueue'>",
    "type": "SlashCommand"
   },
   {
@@ -12666,53 +11473,6 @@
    "auto_defer": "Missing",
    "autocomplete_callbacks": {},
    "callback": {
-    "name": "player_capital_peak"
-   },
-   "checks": [],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "PlayerCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='player'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "enabled": "SlashCommandParameter(name='enabled', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "player capital-peak",
-   "scope": "0",
-   "scopes": [
-    0
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Enable or disable Capital Peak in your matches'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='capital-peak'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
     "name": "player_deregister"
    },
    "checks": [
@@ -12765,6 +11525,49 @@
    ],
    "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Deregister a player from the elo system'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='deregister'>",
+   "type": "SlashCommand"
+  },
+  {
+   "_application_id": null,
+   "_uses_arg": false,
+   "auto_defer": "Missing",
+   "autocomplete_callbacks": {},
+   "callback": {
+    "name": "player_districts"
+   },
+   "checks": [],
+   "cmd_id": {},
+   "contexts": [
+    "ContextType.GUILD",
+    "ContextType.BOT_DM",
+    "ContextType.PRIVATE_CHANNEL"
+   ],
+   "cooldown": "Missing",
+   "default_member_permissions": null,
+   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
+   "dm_permission": true,
+   "enabled": true,
+   "error_callback": null,
+   "extension": "PlayerCommands",
+   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
+   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
+   "integration_types": [
+    "IntegrationType.GUILD_INSTALL"
+   ],
+   "max_concurrency": "Missing",
+   "name": "<LocalisedName: default_locale=english_us, value='player'>",
+   "nsfw": false,
+   "options": null,
+   "parameters": {},
+   "post_run_callback": null,
+   "pre_run_callback": null,
+   "resolved": "player districts",
+   "scope": "0",
+   "scopes": [
+    0
+   ],
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Choose the districts picked for you in new matches'>",
+   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='districts'>",
    "type": "SlashCommand"
   },
   {
@@ -13014,6 +11817,49 @@
    ],
    "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Register for the elo system'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='register'>",
+   "type": "SlashCommand"
+  },
+  {
+   "_application_id": null,
+   "_uses_arg": false,
+   "auto_defer": "Missing",
+   "autocomplete_callbacks": {},
+   "callback": {
+    "name": "player_settings"
+   },
+   "checks": [],
+   "cmd_id": {},
+   "contexts": [
+    "ContextType.GUILD",
+    "ContextType.BOT_DM",
+    "ContextType.PRIVATE_CHANNEL"
+   ],
+   "cooldown": "Missing",
+   "default_member_permissions": null,
+   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
+   "dm_permission": true,
+   "enabled": true,
+   "error_callback": null,
+   "extension": "PlayerCommands",
+   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
+   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
+   "integration_types": [
+    "IntegrationType.GUILD_INSTALL"
+   ],
+   "max_concurrency": "Missing",
+   "name": "<LocalisedName: default_locale=english_us, value='player'>",
+   "nsfw": false,
+   "options": null,
+   "parameters": {},
+   "post_run_callback": null,
+   "pre_run_callback": null,
+   "resolved": "player settings",
+   "scope": "0",
+   "scopes": [
+    0
+   ],
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Autoqueue, challenges, blocked challengers and Capital Peak'>",
+   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='settings'>",
    "type": "SlashCommand"
   },
   {
@@ -17683,6 +16529,38 @@
     "_application_id": null,
     "auto_defer": "Missing",
     "callback": {
+     "name": "districts_select"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "PlayerCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^districts\\\\|(fallback)?[0-2]\\\\|\\\\d+$')]",
+    "nsfw": false,
+    "pattern": "^districts\\|(fallback)?[0-2]\\|\\d+$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
      "name": "hitrates_select"
     },
     "checks": [],
@@ -17768,6 +16646,170 @@
     "name": "ComponentCallback::[re.compile('^match_right\\\\|\\\\w+\\\\|\\\\d+$')]",
     "nsfw": false,
     "pattern": "^match_right\\|\\w+\\|\\d+$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "name": "settings_autoqueue"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "PlayerCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^settings\\\\|autoqueue\\\\|\\\\d+$')]",
+    "nsfw": false,
+    "pattern": "^settings\\|autoqueue\\|\\d+$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "name": "settings_blocked"
+    },
+    "checks": [
+     {
+      "closure": [
+       [
+        1033926947312517252,
+        1033933093633007707,
+        1079148582579470397,
+        1339318723957489727,
+        1214058812831694858,
+        1219642440831467631
+       ]
+      ],
+      "factory": "has_any_role.<locals>.check",
+      "name": "check"
+     }
+    ],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "PlayerCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^settings\\\\|blocked\\\\|\\\\d+\\\\|[0-9a-f]{8}$')]",
+    "nsfw": false,
+    "pattern": "^settings\\|blocked\\|\\d+\\|[0-9a-f]{8}$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "closure": [
+      "settings_capital_peak"
+     ],
+     "name": "settings_capital_peak"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "PlayerCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^settings\\\\|capital_peak\\\\|\\\\d+\\\\|(on|off)$')]",
+    "nsfw": false,
+    "pattern": "^settings\\|capital_peak\\|\\d+\\|(on|off)$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "closure": [
+      "settings_challenges"
+     ],
+     "name": "settings_challenges"
+    },
+    "checks": [
+     {
+      "closure": [
+       [
+        1033926947312517252,
+        1033933093633007707,
+        1079148582579470397,
+        1339318723957489727,
+        1214058812831694858,
+        1219642440831467631
+       ]
+      ],
+      "factory": "has_any_role.<locals>.check",
+      "name": "check"
+     }
+    ],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "PlayerCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^settings\\\\|challenges\\\\|\\\\d+\\\\|(on|off)$')]",
+    "nsfw": false,
+    "pattern": "^settings\\|challenges\\|\\d+\\|(on|off)$",
     "post_run_callback": null,
     "pre_run_callback": null,
     "scopes": [
@@ -18572,14 +17614,6 @@
    "checks": [],
    "description": null,
    "error": null,
-   "name": "PresetCommands",
-   "postrun": [],
-   "prerun": []
-  },
-  {
-   "checks": [],
-   "description": null,
-   "error": null,
    "name": "QueueCommands",
    "postrun": [],
    "prerun": []
@@ -19058,21 +18092,6 @@
     "disable_default_listeners": false,
     "event": "startup",
     "extension": "PlayerCommands",
-    "is_default_listener": false,
-    "pass_event_object": false,
-    "type": "Listener",
-    "warned_no_event_arg": false
-   },
-   {
-    "_binding": "<PresetCommands object>",
-    "_params": [],
-    "callback": {
-     "name": "on_start"
-    },
-    "delay_until_ready": false,
-    "disable_default_listeners": false,
-    "event": "startup",
-    "extension": "PresetCommands",
     "is_default_listener": false,
     "pass_event_object": false,
     "type": "Listener",
@@ -21657,74 +20676,6 @@
        1,
        2
       ],
-      "description": "Automatically queue after completed matches",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "autoqueue",
-      "name_localizations": null,
-      "options": [
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [],
-        "description": "Enable automatic queueing after completed matches",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "enabled",
-        "name_localizations": null,
-        "required": true,
-        "type": 5
-       },
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [
-         {
-          "name": "Forever",
-          "name_localizations": null,
-          "value": "Forever"
-         },
-         {
-          "name": "7 Days",
-          "name_localizations": null,
-          "value": "7 Days"
-         },
-         {
-          "name": "3 Days",
-          "name_localizations": null,
-          "value": "3 Days"
-         },
-         {
-          "name": "1 Day",
-          "name_localizations": null,
-          "value": "1 Day"
-         }
-        ],
-        "description": "How long autoqueue should stay enabled",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "duration",
-        "name_localizations": null,
-        "required": false,
-        "type": 3
-       }
-      ],
-      "type": 1
-     },
-     {
-      "contexts": [
-       0,
-       1,
-       2
-      ],
       "description": "Use Helper to host a match",
       "description_localizations": null,
       "integration_types": [
@@ -22464,38 +21415,6 @@
        1,
        2
       ],
-      "description": "Enable or disable Capital Peak in your matches",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "capital-peak",
-      "name_localizations": null,
-      "options": [
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [],
-        "description": "Whether Capital Peak can be included in your matches",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "enabled",
-        "name_localizations": null,
-        "required": true,
-        "type": 5
-       }
-      ],
-      "type": 1
-     },
-     {
-      "contexts": [
-       0,
-       1,
-       2
-      ],
       "description": "Deregister a player from the elo system",
       "description_localizations": null,
       "integration_types": [
@@ -22520,6 +21439,21 @@
         "type": 6
        }
       ],
+      "type": 1
+     },
+     {
+      "contexts": [
+       0,
+       1,
+       2
+      ],
+      "description": "Choose the districts picked for you in new matches",
+      "description_localizations": null,
+      "integration_types": [
+       0
+      ],
+      "name": "districts",
+      "name_localizations": null,
       "type": 1
      },
      {
@@ -22785,6 +21719,21 @@
         "type": 3
        }
       ],
+      "type": 1
+     },
+     {
+      "contexts": [
+       0,
+       1,
+       2
+      ],
+      "description": "Autoqueue, challenges, blocked challengers and Capital Peak",
+      "description_localizations": null,
+      "integration_types": [
+       0
+      ],
+      "name": "settings",
+      "name_localizations": null,
       "type": 1
      }
     ]
@@ -23389,6 +22338,21 @@
           "name_localizations": null,
           "required": false,
           "type": 11
+         },
+         {
+          "autocomplete": false,
+          "channel_types": null,
+          "choices": [],
+          "description": "Use this base for its district in your new matches",
+          "description_localizations": null,
+          "max_length": null,
+          "max_value": null,
+          "min_length": null,
+          "min_value": null,
+          "name": "preset",
+          "name_localizations": null,
+          "required": false,
+          "type": 5
          }
         ],
         "type": 1
@@ -24503,68 +23467,6 @@
        1,
        2
       ],
-      "description": "To block a user from challenging you.",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "block",
-      "name_localizations": null,
-      "options": [
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [],
-        "description": "The user you want to block",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "user",
-        "name_localizations": null,
-        "required": true,
-        "type": 6
-       }
-      ],
-      "type": 1
-     },
-     {
-      "contexts": [
-       0,
-       1,
-       2
-      ],
-      "description": "To disable the challenge module",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "disable",
-      "name_localizations": null,
-      "type": 1
-     },
-     {
-      "contexts": [
-       0,
-       1,
-       2
-      ],
-      "description": "To enable the challenge module",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "enable",
-      "name_localizations": null,
-      "type": 1
-     },
-     {
-      "contexts": [
-       0,
-       1,
-       2
-      ],
       "description": "Send a challenge",
       "description_localizations": null,
       "integration_types": [
@@ -24725,38 +23627,6 @@
         "name_localizations": null,
         "required": false,
         "type": 5
-       }
-      ],
-      "type": 1
-     },
-     {
-      "contexts": [
-       0,
-       1,
-       2
-      ],
-      "description": "To unblock a user from challenging you.",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "unblock",
-      "name_localizations": null,
-      "options": [
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [],
-        "description": "The user you want to unblock",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "user",
-        "name_localizations": null,
-        "required": true,
-        "type": 6
        }
       ],
       "type": 1
@@ -26851,389 +25721,6 @@
     "name_localizations": null,
     "nsfw": false,
     "type": 3
-   },
-   {
-    "contexts": [
-     0,
-     1,
-     2
-    ],
-    "default_member_permissions": null,
-    "description": "None",
-    "description_localizations": null,
-    "integration_types": [
-     0
-    ],
-    "name": "preset",
-    "name_localizations": null,
-    "nsfw": false,
-    "options": [
-     {
-      "description": "None",
-      "description_localizations": null,
-      "name": "base",
-      "name_localizations": null,
-      "options": [
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Add a base preset",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "add",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "The base link",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "base_link",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "Screenshot of your first base",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "base_ss",
-          "name_localizations": null,
-          "required": false,
-          "type": 11
-         }
-        ],
-        "type": 1
-       },
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Remove a base preset",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "remove",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [
-           {
-            "name": "Capital Peak",
-            "name_localizations": null,
-            "value": "Capital Peak"
-           },
-           {
-            "name": "Wizard Valley",
-            "name_localizations": null,
-            "value": "Wizard Valley"
-           },
-           {
-            "name": "Barbarian Camp",
-            "name_localizations": null,
-            "value": "Barbarian Camp"
-           },
-           {
-            "name": "Balloon Lagoon",
-            "name_localizations": null,
-            "value": "Balloon Lagoon"
-           },
-           {
-            "name": "Builder's Workshop",
-            "name_localizations": null,
-            "value": "Builder's Workshop"
-           },
-           {
-            "name": "Dragon Cliffs",
-            "name_localizations": null,
-            "value": "Dragon Cliffs"
-           },
-           {
-            "name": "Golem Quarry",
-            "name_localizations": null,
-            "value": "Golem Quarry"
-           },
-           {
-            "name": "Skeleton Park",
-            "name_localizations": null,
-            "value": "Skeleton Park"
-           },
-           {
-            "name": "Goblin Mines",
-            "name_localizations": null,
-            "value": "Goblin Mines"
-           }
-          ],
-          "description": "The base is for which district?",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "district",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         }
-        ],
-        "type": 1
-       },
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Remove all base presets",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "remove_all",
-        "name_localizations": null,
-        "type": 1
-       },
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "View your base presets",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "view",
-        "name_localizations": null,
-        "type": 1
-       }
-      ],
-      "type": 2
-     },
-     {
-      "description": "None",
-      "description_localizations": null,
-      "name": "district",
-      "name_localizations": null,
-      "options": [
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Preset district for future matches",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "add",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [
-           {
-            "name": "Barbarian Camp",
-            "name_localizations": null,
-            "value": "Barbarian Camp"
-           },
-           {
-            "name": "Skeleton Park",
-            "name_localizations": null,
-            "value": "Skeleton Park"
-           },
-           {
-            "name": "Wizard Valley",
-            "name_localizations": null,
-            "value": "Wizard Valley"
-           }
-          ],
-          "description": "The 1st district you want to attack",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "district1",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [
-           {
-            "name": "Balloon Lagoon",
-            "name_localizations": null,
-            "value": "Balloon Lagoon"
-           },
-           {
-            "name": "Builder's Workshop",
-            "name_localizations": null,
-            "value": "Builder's Workshop"
-           },
-           {
-            "name": "Golem Quarry",
-            "name_localizations": null,
-            "value": "Golem Quarry"
-           }
-          ],
-          "description": "The 2nd district you want to attack",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "district2",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [
-           {
-            "name": "Dragon Cliffs",
-            "name_localizations": null,
-            "value": "Dragon Cliffs"
-           },
-           {
-            "name": "Goblin Mines",
-            "name_localizations": null,
-            "value": "Goblin Mines"
-           },
-           {
-            "name": "Capital Peak",
-            "name_localizations": null,
-            "value": "Capital Peak"
-           }
-          ],
-          "description": "The 3rd district you want to attack",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "district3",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [
-           {
-            "name": "Barbarian Camp",
-            "name_localizations": null,
-            "value": "Barbarian Camp"
-           },
-           {
-            "name": "Skeleton Park",
-            "name_localizations": null,
-            "value": "Skeleton Park"
-           }
-          ],
-          "description": "The fallback if Wizard Valley is unavailable",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "secondary_district1",
-          "name_localizations": null,
-          "required": false,
-          "type": 3
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [
-           {
-            "name": "Dragon Cliffs",
-            "name_localizations": null,
-            "value": "Dragon Cliffs"
-           },
-           {
-            "name": "Goblin Mines",
-            "name_localizations": null,
-            "value": "Goblin Mines"
-           }
-          ],
-          "description": "The fallback if Capital Peak is unavailable",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "secondary_district_3",
-          "name_localizations": null,
-          "required": false,
-          "type": 3
-         }
-        ],
-        "type": 1
-       },
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Remove district presets",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "remove",
-        "name_localizations": null,
-        "type": 1
-       },
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "View your district presets",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "view",
-        "name_localizations": null,
-        "type": 1
-       }
-      ],
-      "type": 2
-     }
-    ]
    },
    {
     "contexts": [
@@ -28764,6 +27251,21 @@
           "name_localizations": null,
           "required": false,
           "type": 11
+         },
+         {
+          "autocomplete": false,
+          "channel_types": null,
+          "choices": [],
+          "description": "Use this base for its district in your new matches",
+          "description_localizations": null,
+          "max_length": null,
+          "max_value": null,
+          "min_length": null,
+          "min_value": null,
+          "name": "preset",
+          "name_localizations": null,
+          "required": false,
+          "type": 5
          }
         ],
         "type": 1
@@ -29878,68 +28380,6 @@
        1,
        2
       ],
-      "description": "To block a user from challenging you.",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "block",
-      "name_localizations": null,
-      "options": [
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [],
-        "description": "The user you want to block",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "user",
-        "name_localizations": null,
-        "required": true,
-        "type": 6
-       }
-      ],
-      "type": 1
-     },
-     {
-      "contexts": [
-       0,
-       1,
-       2
-      ],
-      "description": "To disable the challenge module",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "disable",
-      "name_localizations": null,
-      "type": 1
-     },
-     {
-      "contexts": [
-       0,
-       1,
-       2
-      ],
-      "description": "To enable the challenge module",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "enable",
-      "name_localizations": null,
-      "type": 1
-     },
-     {
-      "contexts": [
-       0,
-       1,
-       2
-      ],
       "description": "Send a challenge",
       "description_localizations": null,
       "integration_types": [
@@ -30100,38 +28540,6 @@
         "name_localizations": null,
         "required": false,
         "type": 5
-       }
-      ],
-      "type": 1
-     },
-     {
-      "contexts": [
-       0,
-       1,
-       2
-      ],
-      "description": "To unblock a user from challenging you.",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "unblock",
-      "name_localizations": null,
-      "options": [
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [],
-        "description": "The user you want to unblock",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "user",
-        "name_localizations": null,
-        "required": true,
-        "type": 6
        }
       ],
       "type": 1
@@ -32226,389 +30634,6 @@
     "name_localizations": null,
     "nsfw": false,
     "type": 3
-   },
-   {
-    "contexts": [
-     0,
-     1,
-     2
-    ],
-    "default_member_permissions": null,
-    "description": "None",
-    "description_localizations": null,
-    "integration_types": [
-     0
-    ],
-    "name": "preset",
-    "name_localizations": null,
-    "nsfw": false,
-    "options": [
-     {
-      "description": "None",
-      "description_localizations": null,
-      "name": "base",
-      "name_localizations": null,
-      "options": [
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Add a base preset",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "add",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "The base link",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "base_link",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "Screenshot of your first base",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "base_ss",
-          "name_localizations": null,
-          "required": false,
-          "type": 11
-         }
-        ],
-        "type": 1
-       },
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Remove a base preset",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "remove",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [
-           {
-            "name": "Capital Peak",
-            "name_localizations": null,
-            "value": "Capital Peak"
-           },
-           {
-            "name": "Wizard Valley",
-            "name_localizations": null,
-            "value": "Wizard Valley"
-           },
-           {
-            "name": "Barbarian Camp",
-            "name_localizations": null,
-            "value": "Barbarian Camp"
-           },
-           {
-            "name": "Balloon Lagoon",
-            "name_localizations": null,
-            "value": "Balloon Lagoon"
-           },
-           {
-            "name": "Builder's Workshop",
-            "name_localizations": null,
-            "value": "Builder's Workshop"
-           },
-           {
-            "name": "Dragon Cliffs",
-            "name_localizations": null,
-            "value": "Dragon Cliffs"
-           },
-           {
-            "name": "Golem Quarry",
-            "name_localizations": null,
-            "value": "Golem Quarry"
-           },
-           {
-            "name": "Skeleton Park",
-            "name_localizations": null,
-            "value": "Skeleton Park"
-           },
-           {
-            "name": "Goblin Mines",
-            "name_localizations": null,
-            "value": "Goblin Mines"
-           }
-          ],
-          "description": "The base is for which district?",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "district",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         }
-        ],
-        "type": 1
-       },
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Remove all base presets",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "remove_all",
-        "name_localizations": null,
-        "type": 1
-       },
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "View your base presets",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "view",
-        "name_localizations": null,
-        "type": 1
-       }
-      ],
-      "type": 2
-     },
-     {
-      "description": "None",
-      "description_localizations": null,
-      "name": "district",
-      "name_localizations": null,
-      "options": [
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Preset district for future matches",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "add",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [
-           {
-            "name": "Barbarian Camp",
-            "name_localizations": null,
-            "value": "Barbarian Camp"
-           },
-           {
-            "name": "Skeleton Park",
-            "name_localizations": null,
-            "value": "Skeleton Park"
-           },
-           {
-            "name": "Wizard Valley",
-            "name_localizations": null,
-            "value": "Wizard Valley"
-           }
-          ],
-          "description": "The 1st district you want to attack",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "district1",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [
-           {
-            "name": "Balloon Lagoon",
-            "name_localizations": null,
-            "value": "Balloon Lagoon"
-           },
-           {
-            "name": "Builder's Workshop",
-            "name_localizations": null,
-            "value": "Builder's Workshop"
-           },
-           {
-            "name": "Golem Quarry",
-            "name_localizations": null,
-            "value": "Golem Quarry"
-           }
-          ],
-          "description": "The 2nd district you want to attack",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "district2",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [
-           {
-            "name": "Dragon Cliffs",
-            "name_localizations": null,
-            "value": "Dragon Cliffs"
-           },
-           {
-            "name": "Goblin Mines",
-            "name_localizations": null,
-            "value": "Goblin Mines"
-           },
-           {
-            "name": "Capital Peak",
-            "name_localizations": null,
-            "value": "Capital Peak"
-           }
-          ],
-          "description": "The 3rd district you want to attack",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "district3",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [
-           {
-            "name": "Barbarian Camp",
-            "name_localizations": null,
-            "value": "Barbarian Camp"
-           },
-           {
-            "name": "Skeleton Park",
-            "name_localizations": null,
-            "value": "Skeleton Park"
-           }
-          ],
-          "description": "The fallback if Wizard Valley is unavailable",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "secondary_district1",
-          "name_localizations": null,
-          "required": false,
-          "type": 3
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [
-           {
-            "name": "Dragon Cliffs",
-            "name_localizations": null,
-            "value": "Dragon Cliffs"
-           },
-           {
-            "name": "Goblin Mines",
-            "name_localizations": null,
-            "value": "Goblin Mines"
-           }
-          ],
-          "description": "The fallback if Capital Peak is unavailable",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "secondary_district_3",
-          "name_localizations": null,
-          "required": false,
-          "type": 3
-         }
-        ],
-        "type": 1
-       },
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Remove district presets",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "remove",
-        "name_localizations": null,
-        "type": 1
-       },
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "View your district presets",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "view",
-        "name_localizations": null,
-        "type": 1
-       }
-      ],
-      "type": 2
-     }
-    ]
    },
    {
     "contexts": [

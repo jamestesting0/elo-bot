@@ -25,8 +25,16 @@ SIDE_CLAN = "<#42> <@111> <t:1:R>"
 OPPONENT_CLAN = "<#42> <@222> <t:2:R>"
 
 
+def side_message() -> dict:
+    """Discord's payload for side 0's bound war message; fresh each time, since interactions.py mutates it."""
+    return {"id": "900", "channel_id": "42", "type": 0, "content": "", "timestamp": "2026-12-08T00:00:00+00:00",
+            "author": {"id": "1", "username": "bot", "discriminator": "0", "avatar": None},
+            "embeds": [{"title": "**Match Started**", "color": 0x00FF00}], "components": []}
+
+
 class DiscordTransport:
-    """Stands in for interactions.py's aiohttp session: each request takes the next queued status."""
+    """Stands in for interactions.py's aiohttp session: each request takes the next queued status. A successful GET
+    returns the side message; a successful PATCH returns it edited."""
 
     def __init__(self, *statuses: int):
         self.statuses = list(statuses)
@@ -36,9 +44,8 @@ class DiscordTransport:
     def request(self, method: str, url: str, **kwargs):
         self.requests.append((method, url, kwargs.get("json")))
         status = self.statuses.pop(0)
-        body = {**kwargs["json"], "id": "900", "channel_id": "42", "type": 0, "content": "",
-                "author": {"id": "1", "username": "bot", "discriminator": "0", "avatar": None},
-                "timestamp": "2026-12-08T00:00:00+00:00"} if status == 200 else {"message": "Bad Gateway"}
+        body = ({**side_message(), **(kwargs.get("json") or {})} if status == 200
+                else {"message": "Bad Gateway", "code": 0})
 
         class Response:
             headers = {"content-type": "application/json"}
@@ -167,9 +174,11 @@ class TestOpeningPostResultStore(FinalMongoCase):
                     each.reset_mock(side_effect=True)
                 effect.side_effect = [RuntimeError("Discord or Mongo went away"), None]
 
-                with self.assertRaises(RuntimeError):
-                    await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
-                self.assertIn(failing, (await self.owed())["0"])
+                ctx = await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+                # Every other step still ran, the failed one stays owed, and staff get the normal reply.
+                self.assert_each_effect_ran_once()
+                self.assertEqual({"0": {failing: self.all_steps()[failing]}}, await self.owed())
+                self.assertIn("You have stored the match result for <@111>.", ctx.send.await_args.args[0])
 
                 await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
                 self.assert_each_effect_ran_once(failed=failing)
@@ -187,7 +196,7 @@ class TestOpeningPostResultStore(FinalMongoCase):
                 raise ConnectionError("disconnected")
             return await commit(query, update, **kwargs)
 
-        with patch.object(collection, "update_one", new=lose_the_notice_receipt), self.assertRaises(ConnectionError):
+        with patch.object(collection, "update_one", new=lose_the_notice_receipt):
             await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
         await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
 
@@ -207,7 +216,7 @@ class TestOpeningPostResultStore(FinalMongoCase):
         # Regression: the clan was released but the receipt was lost; the opponent then took the same clan in the
         # same thread, and the retry released the opponent's clan because it only checked the thread.
         self.free.side_effect = free_clan
-        with self.lose_the_receipt_of("clan"), self.assertRaises(ConnectionError):
+        with self.lose_the_receipt_of("clan"):
             await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
         self.assertEqual("Available", await self.clan())
         await Clan.get_pymongo_collection().update_one({"tag": "#C0"}, {"$set": {"availability_str": OPPONENT_CLAN}})
@@ -221,7 +230,7 @@ class TestOpeningPostResultStore(FinalMongoCase):
         # Regression: the side's task was deleted but the receipt was lost; a new task for the same thread and
         # player was then created, and the retry deleted it because it looked the task up by thread and player.
         self.helper_task.side_effect = remove_helper_task_by_id
-        with self.lose_the_receipt_of("helper"), self.assertRaises(ConnectionError):
+        with self.lose_the_receipt_of("helper"):
             await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
         self.assertIsNone(await HelperTask.get(self.task.id))
         fresh = await HelperTask(thread="42", player_id="111", timestamp=2).insert()
@@ -256,10 +265,7 @@ class TestOpeningPostResultStore(FinalMongoCase):
         client = ipy.Client()
         transport = DiscordTransport(502, 502, 502, 200)
         client.http._HTTPClient__session = transport
-        message = ipy.Message.from_dict({
-            "id": "900", "channel_id": "42", "type": 0, "content": "", "timestamp": "2026-12-08T00:00:00+00:00",
-            "author": {"id": "1", "username": "bot", "discriminator": "0", "avatar": None},
-            "embeds": [{"title": "**Match Started**", "color": 0x00FF00}], "components": []}, client)
+        message = ipy.Message.from_dict(side_message(), client)
         self.bot.fetch_channel = AsyncMock(return_value=MagicMock(fetch_message=AsyncMock(return_value=message)))
         self.side_message.side_effect = _end_stored_side_message
         self.ended.side_effect = mark_match_message_ended
@@ -277,6 +283,40 @@ class TestOpeningPostResultStore(FinalMongoCase):
         self.assertEqual(("PATCH", "/channels/42/messages/900"), (method, url[url.index("/channels"):]))
         self.assertEqual("**Match Ended**", payload["embeds"][0]["title"])
         self.assertEqual({}, await self.owed())
+
+    async def test_a_side_message_fetch_that_exhausted_its_retries_stays_owed_and_the_other_steps_finish(self):
+        # Regression: with the side message uncached, three 502s on its GET made interactions.py decode None and
+        # raise TypeError, so staff got the generic error and the clan, Helper task and autoqueue steps never ran.
+        await Match.get_pymongo_collection().update_one({"_id": self.match_id}, {"$set": {"old_msgs": [900, None]}})
+        client = ipy.Client()
+        transport = DiscordTransport(502, 502, 502, 200, 200)
+        client.http._HTTPClient__session = transport
+        client.cache.place_channel_data({"id": "42", "type": 0, "guild_id": "1", "name": "war"})
+
+        async def end_with_the_real_client(_bot, match, player):
+            return await _end_stored_side_message(client, match, player)
+
+        self.side_message.side_effect = end_with_the_real_client
+        self.ended.side_effect = mark_match_message_ended
+        no_wait = SimpleNamespace(**{**vars(asyncio), "sleep": AsyncMock()})
+
+        with patch("interactions.api.http.http_client.asyncio", new=no_wait):
+            ctx = await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+
+            self.assertEqual(["3.100", "2.90", "2.80"], (await self.raw())["participants"][0]["result"])
+            self.assertIn("You have stored the match result for <@111>.", ctx.send.await_args.args[0])
+            self.assertEqual([("GET", "/channels/42/messages/900")] * 3,
+                             [(method, url[url.index("/channels"):]) for method, url, _ in transport.requests])
+            for step in ("notice", "clan", "helper", "autoqueue"):
+                self.effects[step].assert_awaited_once()
+            self.assertEqual({"0": {"side_message": True}}, await self.owed())
+
+            await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+
+        self.assertEqual(["GET", "PATCH"], [method for method, _, _ in transport.requests[3:]])
+        self.assertEqual("**Match Ended**", transport.requests[-1][2]["embeds"][0]["title"])
+        self.assertEqual({}, await self.owed())
+        self.assert_each_effect_ran_once(failed="side_message")
 
     async def test_a_side_owed_under_the_old_boolean_marker_loads_and_finishes_on_store_result(self):
         # A build stored one boolean per side; such a row failed validation, so the match could not even load.

@@ -103,7 +103,7 @@ async def _completion_steps(match: Match, player: int) -> dict[str, JsonValue]:
 
 async def _end_stored_side_message(bot: ipy.Client, match: Match, player: int) -> bool:
     """Mark the side's bound message ended, if it still shows this side's stored scores; False when Discord or the
-    database failed, so the edit is still owed."""
+    database failed, so the edit is still owed. A deleted message (404) has nothing left to end."""
     old_message_id = match.old_msgs[player]
     if old_message_id:
         try:
@@ -113,8 +113,14 @@ async def _end_stored_side_message(bot: ipy.Client, match: Match, player: int) -
                         and current.old_msgs[player] == old_message_id
                         and current.participants[player].user_id == match.participants[player].user_id
                         and current.participants[player].result == match.participants[player].result):
-                    channel = await bot.fetch_channel(int(match.thread))
-                    message = await channel.fetch_message(old_message_id) if channel else None
+                    try:
+                        channel = await bot.fetch_channel(int(match.thread))
+                        message = await channel.fetch_message(old_message_id) if channel else None
+                    except TypeError:
+                        # interactions.py 6.0 hands None to its cache when a fetch exhausts its retries (e.g. 502s).
+                        logging.warning("Fetching stored result message %s for match %s failed; it remains owed",
+                                        old_message_id, match.token, exc_info=True)
+                        return False
                     if message is not None:
                         await mark_match_message_ended(message, require_confirmation=True)
         except ipy.errors.NotFound:
@@ -462,6 +468,9 @@ class MatchResultStoreCommands:
         interrupted by a crash is never retried. Any other step runs, then removes its key while it still holds the
         same value. The clan and Helper steps act only on the clan occupancy and task recorded for this side, so a
         retry never frees a clan or deletes a task someone took since.
+
+        The steps are independent: one that fails is logged and stays owed for the next submission, and the others
+        and the caller's reply still run.
         """
         if not owed:
             return
@@ -482,17 +491,13 @@ class MatchResultStoreCommands:
             "autoqueue": lambda _: autoqueue_completed_match_participants(self.bot, match.token, (user_id,)),
         }
         side = f"result_completion_pending.{player}"
-        # A row from the build that stored one boolean per side gets the per-step keys the claims below match.
-        await collection.update_one({"_id": match.id, side: True}, {"$set": {side: dict(owed)}})
-        for step in RESULT_COMPLETION_STEPS:
-            value = owed.get(step)
-            if value is None or value is False:
-                continue
+
+        async def run(step: str, value: JsonValue) -> None:
             field = f"{side}.{step}"
             if step in _UNREPEATABLE_STEPS:
                 claim = await collection.update_one({"_id": match.id, field: True}, {"$set": {field: False}})
                 if claim.modified_count != 1:
-                    continue
+                    return
                 try:
                     await effects[step](value)
                 except BaseException:
@@ -501,7 +506,27 @@ class MatchResultStoreCommands:
                 await collection.update_one({"_id": match.id, field: False}, {"$unset": {field: ""}})
             elif await effects[step](value) is not False:
                 await collection.update_one({"_id": match.id, field: value}, {"$unset": {field: ""}})
-        await collection.update_one({"_id": match.id, side: {}}, {"$unset": {side: ""}})
+
+        try:
+            # A row from the build that stored one boolean per side gets the per-step keys the claims match.
+            await collection.update_one({"_id": match.id, side: True}, {"$set": {side: dict(owed)}})
+        except PyMongoError:
+            logging.warning("Store Result steps for side %s of match %s remain owed", player, match.token,
+                            exc_info=True)
+            return
+        for step in RESULT_COMPLETION_STEPS:
+            value = owed.get(step)
+            if value is None or value is False:
+                continue
+            try:
+                await run(step, value)
+            except Exception:
+                logging.warning("Store Result step %s for side %s of match %s remains owed", step, player,
+                                match.token, exc_info=True)
+        try:
+            await collection.update_one({"_id": match.id, side: {}}, {"$unset": {side: ""}})
+        except PyMongoError:
+            logging.warning("Clearing the finished side %s of match %s failed", player, match.token, exc_info=True)
 
     async def _finish_stored_result_side(self, match: Match, player: int, *, release_clan: bool = True) -> None:
         await _end_stored_side_message(self.bot, match, player)

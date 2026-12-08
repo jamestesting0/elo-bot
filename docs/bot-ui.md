@@ -235,6 +235,10 @@ builds one screen with `tests._visual.screen(...)`.
   files go in `files=` (or the captured `file=` argument); images from `ASSETS_URL` are read from this tree.
 - A screen must build the same payload every time (fixed clock, no randomness): `test_visual_catalog.py`
   checks it, because a nondeterministic screen would show as changed on every pull request.
+- `where` names the command and situation (`/player profile during API maintenance`); `title` names the state
+  that screen shows (`Name never fetched`) and differs between screens sharing a `where`. The pull request
+  comment groups screens under their `where`, one row per `title`. For a command's reply, pass
+  `invoked={"user": ..., "command": "/..."}` so the render shows who ran which command, as Discord does.
 - Keys are lowercase with underscores and unique across modules. Add a screen when a change alters something
   users see that no screen covers yet.
 

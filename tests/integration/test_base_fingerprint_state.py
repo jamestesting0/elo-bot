@@ -15,6 +15,7 @@ from elo_bot.features.bases.fingerprints.types import ExtractionResult
 from elo_bot.db.fingerprint_types import ExtractionState, utcnow
 from elo_bot.features.bases.fingerprints.types import FingerprintError
 from elo_bot.db import BaseExtractionRun, BaseFingerprintTask, BaseLayout
+from elo_bot.config.emojis import SUCCESS_EMOJI
 from tests._base_fingerprint_fixture import fingerprint
 from tests._relative_geometry_fixture import layout
 from elo_bot.db.fingerprint_types import PIPELINE_ID
@@ -184,6 +185,32 @@ class TestFingerprintPersistence(FingerprintPersistenceStateMixin, unittest.Isol
             edited = await BaseLayout.get(saved.id)
             self.assertEqual((edited.image_revision, edited.quality), (2, "Great"))
             self.assertIn("Fingerprint extraction pending", ctx.send.await_args.args[0])
+
+    async def test_autocompleted_edit_keeps_its_base_when_a_lower_id_base_is_deleted(self):
+        bases = [BaseLayout(id=ObjectId(), district=district, link=district, image_url="https://cdn.example/b.png",
+                            quality="Good", expiration_date=1, fingerprint_extraction=ExtractionState(source_revision=0))
+                 for district in ("Wizard Valley", "Goblin Mines")]
+        for base in bases:
+            await base.insert()
+        target, other = bases
+        bot = MagicMock(builder_names={})
+        bot.owner.id = 123
+        cog = base_module.BaseCommands(bot)
+        suggest = MagicMock(spec=ipy.AutocompleteContext, input_text="", send=AsyncMock())
+        suggest.author.id = 123
+        await cog.base_autocomplete(suggest)
+        [choice] = [choice for choice in suggest.send.await_args.args[0] if choice["name"].startswith("Wizard Valley")]
+
+        # A base suggested before it is deleted shifts every later base's position.
+        await self.base.delete()
+        ctx = SimpleNamespace(defer=AsyncMock(), send=AsyncMock(), author=SimpleNamespace(id=123))
+        # Discord sends the chosen value back as the option's string.
+        await cog.base_edit.callback.func(cog, ctx, str(choice["value"]), quality="Great")
+
+        self.assertEqual((await BaseLayout.get(target.id)).quality, "Great")
+        self.assertEqual((await BaseLayout.get(other.id)).quality, "Good")
+        self.assertEqual(ctx.send.await_args.args[0],
+                         f"{SUCCESS_EMOJI} The `Wizard Valley` base was updated.\n**Quality:** Good → Great")
 
     async def test_database_failure_before_commit_never_marks_success(self):
         task = await self.claim()

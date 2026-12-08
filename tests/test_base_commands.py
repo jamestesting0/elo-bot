@@ -6,7 +6,8 @@ import interactions as ipy
 import unittest
 from unittest.mock import MagicMock, patch, AsyncMock
 
-from elo_bot.features.bases.layouts.queries import BaseAutocompleteRow
+from beanie import PydanticObjectId
+from elo_bot.features.bases.layouts.queries import BaseExtractionAutocompleteRow
 from elo_bot.extensions.base import BaseCommands
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from tests._patch_sites import patch_sites
@@ -325,15 +326,14 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
                 layouts.find_one.assert_not_awaited()
                 ctx.send.assert_awaited_once_with(f"{ERROR_EMOJI} {reply}", ephemeral=True)
 
-    async def test_base_edit_finds_an_autocompleted_base_by_its_position(self):
-        # `base_autocomplete` suggests positions in the `_id` order, not links.
-        first, second = stored_base(LINK), stored_base(LINK + "B")
+    async def test_base_edit_finds_an_autocompleted_base_by_its_id(self):
+        stored = stored_base(LINK)
         ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
         with patch("elo_bot.extensions.base.manage.BaseLayout") as layouts:
-            layouts.find_all.return_value.sort.return_value.to_list = AsyncMock(return_value=[first, second])
-            await self.cog.base_edit.callback.func(self.cog, ctx, "1", quality="Great")
-        first.get_pymongo_collection.return_value.update_one.assert_not_awaited()
-        second.get_pymongo_collection.return_value.update_one.assert_awaited_once()
+            layouts.get = AsyncMock(return_value=stored)
+            await self.cog.base_edit.callback.func(self.cog, ctx, "0000000000000000000000a1", quality="Great")
+        layouts.get.assert_awaited_once_with(PydanticObjectId("0000000000000000000000a1"))
+        stored.get_pymongo_collection.return_value.update_one.assert_awaited_once()
 
     @patch("elo_bot.extensions.base.manage.download_base_screenshot")
     async def test_base_edit_writes_the_new_image_and_fields_together(self, mock_download_screenshot):
@@ -452,8 +452,8 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
     @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
     async def test_base_autocomplete_uses_cached_builder_and_sends_once(self, mock_base_layout):
         rows = [
-            MagicMock(district="Barbarian Camp", builder_id="12345"),
-            MagicMock(district="Wizard Valley", builder_id="222"),
+            MagicMock(id=PydanticObjectId("0000000000000000000000a1"), district="Barbarian Camp", builder_id="12345"),
+            MagicMock(id=PydanticObjectId("0000000000000000000000b2"), district="Wizard Valley", builder_id="222"),
         ]
         self._mock_autocomplete_query(mock_base_layout, rows)
         member = MagicMock()
@@ -463,17 +463,17 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         await self._run_base_autocomplete(ctx)
 
         mock_base_layout.find_all.return_value.sort.assert_called_once_with("_id")
-        mock_base_layout.find_all.return_value.sort.return_value.project.assert_called_once_with(BaseAutocompleteRow)
+        mock_base_layout.find_all.return_value.sort.return_value.project.assert_called_once_with(BaseExtractionAutocompleteRow)
         self.bot.fetch_user.assert_not_called()
         ctx.send.assert_awaited_once_with([
-            {"name": "Barbarian Camp by @BuilderOne (1)", "value": 0},
+            {"name": "Barbarian Camp by @BuilderOne (0000a1)", "value": "0000000000000000000000a1"},
         ])
 
     @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
     async def test_base_autocomplete_owner_sees_all_bases_without_fetching_users(self, mock_base_layout):
         rows = [
-            MagicMock(district="Barbarian Camp", builder_id="111"),
-            MagicMock(district="Dragon Cliffs", builder_id=None),
+            MagicMock(id=PydanticObjectId("0000000000000000000000a1"), district="Barbarian Camp", builder_id="111"),
+            MagicMock(id=PydanticObjectId("0000000000000000000000b2"), district="Dragon Cliffs", builder_id=None),
         ]
         self._mock_autocomplete_query(mock_base_layout, rows)
         ctx = self._autocomplete_ctx(author_id=99999, owner_id=99999)
@@ -485,16 +485,16 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
 
         self.bot.fetch_user.assert_not_called()
         ctx.send.assert_awaited_once_with([
-            {"name": "Barbarian Camp by @OtherBuilder (1)", "value": 0},
-            {"name": "Dragon Cliffs by @anonymous (2)", "value": 1},
+            {"name": "Barbarian Camp by @OtherBuilder (0000a1)", "value": "0000000000000000000000a1"},
+            {"name": "Dragon Cliffs by @anonymous (0000b2)", "value": "0000000000000000000000b2"},
         ])
 
     @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
-    async def test_base_autocomplete_matches_input_and_keeps_global_index(self, mock_base_layout):
+    async def test_base_autocomplete_matches_input_and_suggests_base_ids(self, mock_base_layout):
         rows = [
-            MagicMock(district="Barbarian Camp", builder_id="111"),
-            MagicMock(district="Wizard Valley", builder_id="12345"),
-            MagicMock(district="Dragon Cliffs", builder_id="12345"),
+            MagicMock(id=PydanticObjectId("0000000000000000000000a1"), district="Barbarian Camp", builder_id="111"),
+            MagicMock(id=PydanticObjectId("0000000000000000000000b2"), district="Wizard Valley", builder_id="12345"),
+            MagicMock(id=PydanticObjectId("0000000000000000000000c3"), district="Dragon Cliffs", builder_id="12345"),
         ]
         self._mock_autocomplete_query(mock_base_layout, rows)
         member = MagicMock()
@@ -504,12 +504,12 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         await self._run_base_autocomplete(ctx)
 
         ctx.send.assert_awaited_once_with([
-            {"name": "Wizard Valley by @BuilderOne (2)", "value": 1},
+            {"name": "Wizard Valley by @BuilderOne (0000b2)", "value": "0000000000000000000000b2"},
         ])
 
     @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
     async def test_base_autocomplete_uses_builder_name_cache(self, mock_base_layout):
-        rows = [MagicMock(district="Barbarian Camp", builder_id="12345")]
+        rows = [MagicMock(id=PydanticObjectId("0000000000000000000000a1"), district="Barbarian Camp", builder_id="12345")]
         self._mock_autocomplete_query(mock_base_layout, rows)
         self.bot.builder_names = {"12345": "@CachedBuilder"}
         ctx = self._autocomplete_ctx(author_id=12345)
@@ -520,7 +520,7 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
 
         self.bot.fetch_user.assert_not_called()
         ctx.send.assert_awaited_once_with([
-            {"name": "Barbarian Camp by @CachedBuilder (1)", "value": 0},
+            {"name": "Barbarian Camp by @CachedBuilder (0000a1)", "value": "0000000000000000000000a1"},
         ])
 
     @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))

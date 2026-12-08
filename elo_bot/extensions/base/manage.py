@@ -8,6 +8,7 @@ from datetime import datetime
 import anyio
 import interactions as ipy
 import validators
+from beanie import PydanticObjectId
 from interactions import utils
 
 import elo_bot.extensions.base.groups as groups
@@ -38,7 +39,7 @@ from elo_bot.features.bases.fingerprints.images import attachment_identity, down
 from elo_bot.features.bases.fingerprints.ingestion import replace_source
 from elo_bot.features.bases.fingerprints.types import FingerprintError
 from elo_bot.db.fingerprint_types import PIPELINE_ID, ExtractionState
-from elo_bot.features.bases.layouts.queries import BaseAutocompleteRow
+from elo_bot.features.bases.layouts.queries import BaseAutocompleteRow, BaseExtractionAutocompleteRow
 from elo_bot.features.bases.layouts.ui import (
     _builder_choice_label,
     _builder_names,
@@ -96,11 +97,9 @@ def _mention(user_id: str | None) -> str:
 
 
 async def find_base(base_link: str) -> BaseLayout | None:
-    """A pasted link, or the position `base_autocomplete` suggests for a base."""
-    if base_link.isdigit():
-        bases = await BaseLayout.find_all().sort("_id").to_list()
-        index = int(base_link)
-        return bases[index] if index < len(bases) else None
+    """A pasted link, or the base ID `base_autocomplete` suggests, which stays the same when other bases change."""
+    if PydanticObjectId.is_valid(base_link):
+        return await BaseLayout.get(PydanticObjectId(base_link))
     return await BaseLayout.find_one(BaseLayout.link == base_link)
 
 
@@ -154,21 +153,10 @@ class BaseManagementCommands:
                         hidden: bool = True):
         await ctx.defer(ephemeral=hidden)
 
-        if base_link.isdigit():
-            try:
-                index = int(base_link)
-                bases = await BaseLayout.find_all().sort("_id").to_list()
-                base = bases[index]
-            except (ValueError, IndexError):
-                await ctx.send(f"{ERROR_EMOJI} The provided base link is invalid.", ephemeral=hidden)
-                return
-        else:
-            base = await BaseLayout.find_one(BaseLayout.link == base_link)
-            if not base:
-                await ctx.send(f"{ERROR_EMOJI} The base is not part of the helper's bases.",
-                               ephemeral=hidden)
-
-                return
+        base = await find_base(base_link)
+        if not base:
+            await ctx.send(f"{ERROR_EMOJI} The base is not part of the helper's bases.", ephemeral=hidden)
+            return
 
         if base.builder_id != str(ctx.author.id) and str(ctx.author.id) != str(self.bot.owner.id):
             await ctx.send(f"{ERROR_EMOJI} You may not access bases built by others.",
@@ -183,18 +171,19 @@ class BaseManagementCommands:
 
     @base_info.autocomplete(option_name="base_link")
     async def base_autocomplete(self, ctx: ipy.AutocompleteContext):
-        bases = await BaseLayout.find_all().sort("_id").project(BaseAutocompleteRow).to_list()
+        bases = await BaseLayout.find_all().sort("_id").project(BaseExtractionAutocompleteRow).to_list()
         author_id = str(ctx.author.id)
         is_owner = author_id == str(self.bot.owner.id)
 
         choices = {}
-        for index, base in enumerate(bases, start=1):
+        for base in bases:
             if not is_owner and base.builder_id != author_id:
                 continue
             builder = _builder_choice_label(self.bot, ctx.guild, base.builder_id)
-            choices[f"{base.district} {builder} {index}".lower()] = {
-                "name": f"{base.district} by {builder} ({index})"[:100],
-                "value": index - 1,
+            short_id = str(base.id)[-6:]
+            choices[f"{base.district} {builder} {short_id}".lower()] = {
+                "name": f"{base.district} by {builder} ({short_id})"[:100],
+                "value": str(base.id),
             }
 
         if not choices:

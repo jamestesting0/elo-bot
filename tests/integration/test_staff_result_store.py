@@ -34,13 +34,18 @@ class TestOpeningPostResultStore(FinalMongoCase):
         match = Match(token="TOKEN", matched_time=1, thread="42", thread_message_id=OPENING_POST,
                       participants=[Participant(user_id="111"), Participant(user_id="222")])
         await match.insert()
-        # A legacy war played without a bot schedule or start: no mode flag, message IDs, times, hosts or clans.
+        # A legacy war played without a bot schedule or start: no message IDs, times, hosts, clans or owed
+        # completions.
         await Match.get_pymongo_collection().update_one({"_id": match.id}, {"$unset": {
-            "is_war": "", "old_msgs": "", "times": "", "hosts": "", "host_clans": "",
+            "old_msgs": "", "times": "", "hosts": "", "host_clans": "", "result_completion_pending": "",
         }})
         self.match_id = match.id
-        for target in ("invite_eligible_players", "autoqueue_completed_match_participants", "remove_helper_task"):
-            self.enterContext(patch(f"elo_bot.extensions.match.result_store.{target}", new=AsyncMock()))
+        self.invite = self.enterContext(patch("elo_bot.extensions.match.result_store.invite_eligible_players",
+                                              new=AsyncMock()))
+        self.autoqueue = self.enterContext(patch(
+            "elo_bot.extensions.match.result_store.autoqueue_completed_match_participants", new=AsyncMock()))
+        self.helper_task = self.enterContext(patch("elo_bot.extensions.match.result_store.remove_helper_task",
+                                                   new=AsyncMock()))
         self.notify = self.enterContext(patch(
             "elo_bot.extensions.match.result_store.result_store_ui.notify_stored_result", new=AsyncMock()))
         self.ended = self.enterContext(patch("elo_bot.extensions.match.result_store.mark_match_message_ended",
@@ -55,10 +60,42 @@ class TestOpeningPostResultStore(FinalMongoCase):
         ctx.send.assert_not_awaited()
         return ctx.send_modal.await_args.args[0].custom_id
 
-    async def submit(self, custom_id: str, results: str) -> MagicMock:
+    async def submit(self, custom_id: str, results: str, *, reply_error: Exception | None = None) -> MagicMock:
         ctx = staff_context(ipy.ModalContext, custom_id)
+        ctx.send.side_effect = reply_error
         await self.cog.result_store_modal.callback.func(self.cog, ctx, results=results)
         return ctx
+
+    def assert_completed_once(self) -> None:
+        self.notify.assert_awaited_once()
+        self.helper_task.assert_awaited_once_with("42", "111")
+        self.autoqueue.assert_awaited_once()
+
+    async def test_a_failed_reply_neither_skips_nor_repeats_the_sides_completion(self):
+        # Regression: the completion ran after the reply, so a failed reply skipped it for good.
+        error = ipy.errors.HTTPException(MagicMock(status=503, reason="Unavailable"))
+        with self.assertRaises(ipy.errors.HTTPException):
+            await self.submit(await self.open_form(0), "3.100\n2.90\n2.80", reply_error=error)
+        self.assert_completed_once()
+        self.assertEqual({}, (await self.raw())["result_completion_pending"])
+
+        await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+        self.assert_completed_once()
+
+    async def test_a_completion_that_failed_runs_on_the_next_submission(self):
+        self.notify.side_effect = [ipy.errors.HTTPException(MagicMock(status=503, reason="Unavailable")), None]
+        with self.assertRaises(ipy.errors.HTTPException):
+            await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+        raw = await self.raw()
+        self.assertEqual(["3.100", "2.90", "2.80"], raw["participants"][0]["result"])
+        self.assertEqual({"0": True}, raw["result_completion_pending"])
+        self.autoqueue.assert_not_awaited()
+
+        await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+        self.assertEqual(2, self.notify.await_count)
+        self.helper_task.assert_awaited_once_with("42", "111")
+        self.autoqueue.assert_awaited_once()
+        self.assertEqual({}, (await self.raw())["result_completion_pending"])
 
     async def raw(self) -> dict:
         return await Match.get_pymongo_collection().find_one({"_id": self.match_id})

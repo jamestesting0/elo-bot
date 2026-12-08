@@ -578,7 +578,8 @@ class TestMatchCommands(MatchCommandsCase):
         ctx.message = old_message
         ctx.author.id = 999
         ctx.send = AsyncMock()
-        confirm = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock(), author=ctx.author)
+        confirm = MagicMock(custom_id=PROMPT_CONFIRM, payload_role_ids=frozenset(), defer=AsyncMock(),
+                            edit_origin=AsyncMock(), author=ctx.author)
         prompt_context(ctx, MagicMock(wait_for_component=AsyncMock(return_value=MagicMock(ctx=confirm))))
         match = MagicMock(
             thread="12345",

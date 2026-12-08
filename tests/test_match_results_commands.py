@@ -301,6 +301,7 @@ class TestMatchCommands(MatchCommandsCase):
         match.hosts = [None, None]
         match.host_clans = [None, None]
         match.submitters = [None, None]
+        match.result_completion_pending = {}
         match.participants = [
             MagicMock(user_id="111", result=["3.100", "2.90", "2.80"]),
             MagicMock(user_id="222", result=[None, None, None]),

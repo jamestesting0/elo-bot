@@ -17,15 +17,6 @@ from elo_bot.db import Match, Participant
 from tests._patch_sites import MATCH_MODULE_FAMILY, patch_family
 
 
-
-def condition_holds(document: Mapping[str, JsonValue | PydanticObjectId], key: str, value: JsonValue) -> bool:
-    """The equality, `$exists: False` and `$ne` conditions that match bindings use."""
-    if value == {"$exists": False}:
-        return key not in document
-    if isinstance(value, dict) and set(value) == {"$ne"}:
-        return document.get(key) != value["$ne"]
-    return document.get(key) == value
-
 class WarStartFixture(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         settings = patch.object(Match, "_document_settings", DocumentSettings(name="matches", use_state_management=True))
@@ -90,7 +81,10 @@ class WarStartFixture(unittest.IsolatedAsyncioTestCase):
             self, query: Mapping[str, JsonValue | PydanticObjectId], update: Mapping[str, Mapping[str, JsonValue]],
     ) -> UpdateResult:
         self.trace.append("bind")
-        matched = all(condition_holds(self.persisted, key, value) for key, value in query.items())
+        matched = all(
+            key not in self.persisted if value == {"$exists": False} else self.persisted.get(key) == value
+            for key, value in query.items()
+        )
         if matched:
             self.persisted.update(update["$set"])
         return UpdateResult({"n": int(matched), "nModified": int(matched)}, acknowledged=True)
@@ -99,8 +93,7 @@ class WarStartFixture(unittest.IsolatedAsyncioTestCase):
             self, query: Mapping[str, JsonValue | PydanticObjectId], _projection: Mapping[str, int],
     ) -> Mapping[str, PydanticObjectId] | None:
         self.trace.append("read")
-        return ({"_id": self.match.id} if all(condition_holds(self.persisted, key, value) for key, value in query.items())
-                else None)
+        return {"_id": self.match.id} if all(self.persisted.get(key) == value for key, value in query.items()) else None
 
     def war_request(self) -> war_start.WarStart:
         return war_start.WarStart(

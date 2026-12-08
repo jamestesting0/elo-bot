@@ -273,6 +273,11 @@ class MatchResultStoreCommands:
             updated_results[position] = value or ""
         if all(updated_results):
             updates[f"submitters.{index}"] = str(ctx.author.id)
+        # Completing the side records that its completion is owed, in the same write, so a failure before the
+        # completion ran is finished by the next submission of the same side.
+        completes = all(updated_results) and not all(current)
+        if completes:
+            updates[f"result_completion_pending.{index}"] = True
         if updates:
             write = await update_match(match,
                 {**expected.binding_filter(), "result_operation": None,
@@ -301,6 +306,25 @@ class MatchResultStoreCommands:
         player_results = match.participants[index].result
         opponent_results = match.participants[opponent_index].result
 
+        # Completion runs before the reply, so a failed reply cannot skip it.
+        if all(player_results):
+            if not opening:
+                await mark_match_message_ended(ctx.message)
+            if completes or match.result_completion_pending.get(str(index)):
+                await result_store_ui.notify_stored_result(
+                    result_store_ui.StoredResultDmRequest(
+                        match=match,
+                        player=index,
+                        user=player,
+                    )
+                )
+                await self._finish_stored_result_side(match, index)
+                await Match.get_pymongo_collection().update_one(
+                    {"_id": match.id, f"result_completion_pending.{index}": True},
+                    {"$unset": {f"result_completion_pending.{index}": ""}},
+                )
+                match.result_completion_pending.pop(str(index), None)
+
         if all(player_results) and all(opponent_results):
             submit_button = ipy.Button(
                 style=ipy.ButtonStyle.GRAY,
@@ -321,28 +345,6 @@ class MatchResultStoreCommands:
                 f"{IMPORTANT_EMOJI} *Please kick the player out of the clan once the attacks are done!*",
                 ephemeral=True,
             )
-
-        if all(player_results):
-            if opening:
-                # The side is finished once, when its results first become complete.
-                if all(current):
-                    return
-            else:
-                already_ended = ctx.message.embeds[0].title == "**Match Ended**"
-                await mark_match_message_ended(ctx.message)
-                if already_ended:
-                    return
-
-            # ensure submitters exists and set the submitter for this side
-            await result_store_ui.notify_stored_result(
-                result_store_ui.StoredResultDmRequest(
-                    match=match,
-                    player=index,
-                    user=player,
-                )
-            )
-
-            await self._finish_stored_result_side(match, index)
 
     async def _check_live_result_control(self, ctx: ipy.ComponentContext | ipy.ModalContext, match: Match) -> bool:
         if not match.times[0] or not match.host_clans[0]:

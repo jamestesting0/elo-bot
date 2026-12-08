@@ -5606,6 +5606,13 @@
       "default": null,
       "title": "Recorded Match Id"
      },
+     "result_completion_pending": {
+      "additionalProperties": {
+       "type": "boolean"
+      },
+      "title": "Result Completion Pending",
+      "type": "object"
+     },
      "result_operation": {
       "anyOf": [
        {

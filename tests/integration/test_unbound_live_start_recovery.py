@@ -5,6 +5,8 @@ from unittest.mock import AsyncMock, MagicMock
 import interactions as ipy
 
 from elo_bot.db import Match, Participant
+from elo_bot.features.matches.controls import update_match_control
+from elo_bot.features.matches.messages import MatchMessageState
 from elo_bot.features.matches.recovery import _repair_match
 from tests.integration._final_fixture import FinalMongoCase
 
@@ -101,3 +103,22 @@ class TestScheduledWarControlRefresh(FinalMongoCase):
         self.assertIn("match_result_store|TOKEN|0", controls)
         self.assertIn("scheduled_match_start|TOKEN|0", controls)
         channel.send.assert_not_awaited()
+
+
+class TestLegacyStartBinding(FinalMongoCase):
+    async def test_a_war_row_without_is_war_is_refused_and_left_unchanged(self):
+        # Such a row may also lack the side arrays; a bound start's `times.0` write would turn them into objects.
+        match = Match(token="TOKEN", matched_time=1, thread="42", is_war=True,
+                      participants=[Participant(user_id="111"), Participant(user_id="222")])
+        await match.insert()
+        collection = Match.get_pymongo_collection()
+        await collection.update_one({"_id": match.id}, {"$unset": {
+            "is_war": "", "times": "", "hosts": "", "host_clans": "", "old_msgs": ""}})
+        before = await collection.find_one({"_id": match.id})
+        loaded = await Match.get(match.id)
+
+        started = await update_match_control(loaded, MatchMessageState.capture(loaded, 0),
+                                             {"times.0": 100, "hosts.0": "555", "host_clans.0": "#CLAN"})
+
+        self.assertFalse(started)
+        self.assertEqual(before, await collection.find_one({"_id": match.id}))

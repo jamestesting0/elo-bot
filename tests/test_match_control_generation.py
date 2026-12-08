@@ -116,13 +116,18 @@ class TestMatchControlGeneration(unittest.IsolatedAsyncioTestCase):
         self.ctx.custom_id = f"store_modal|TOKEN|0|{side_result_revision([None, None, None])}"
         collection = MagicMock(update_one=AsyncMock(return_value=UpdateResult({"n": 1}, True)))
         with (patch.object(Match, "get_pymongo_collection", return_value=collection),
-              patch.object(Player, "find_one", new=AsyncMock(return_value=None))):
+              patch.object(Player, "find_one", new=AsyncMock(return_value=None)),
+              patch("elo_bot.extensions.match.result_store.result_store_ui.notify_stored_result", new=AsyncMock()),
+              patch.object(self.cog, "_finish_stored_result_side", new=AsyncMock())):
             await self.cog.result_store_modal.callback.func(
                 self.cog, self.ctx, results="3.100\n2.90\n1.80",
             )
-        collection.update_one.assert_awaited_once()
-        _, update = collection.update_one.await_args.args
+        # The score write also records the owed completion, which is cleared once it ran.
+        (_, update), (cleared, removal) = (call.args for call in collection.update_one.await_args_list)
         self.assertEqual(update["$set"]["submitters.0"], "999")
+        self.assertIs(update["$set"]["result_completion_pending.0"], True)
+        self.assertEqual(cleared["result_completion_pending.0"], True)
+        self.assertEqual(removal, {"$unset": {"result_completion_pending.0": ""}})
         self.assertEqual(self.match.participants[0].result, ["3.100", "2.90", "1.80"])
         self.assertIn(str(SUCCESS_EMOJI), self.ctx.send.await_args.args[0])
 

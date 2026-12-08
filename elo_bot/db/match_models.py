@@ -136,6 +136,10 @@ class Match(Document):
     submitters: conlist(Optional[str], min_length=2, max_length=2) = Field(
         default_factory=lambda: [None, None]
     )
+    # Sides ("0", "1") whose Store Result completed their scores but whose completion (player notice, clan release,
+    # Helper task, autoqueue) has not finished. Set with the completing score write, removed once completion ran.
+    # A dict, so `result_completion_pending.<side>` is valid on rows stored before the field existed.
+    result_completion_pending: dict[str, bool] = Field(default_factory=dict)
     hosts: conlist(Optional[str], min_length=2, max_length=2) = Field(
         default_factory=lambda: [None, None]
     )

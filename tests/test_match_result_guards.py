@@ -6,6 +6,7 @@ import interactions as ipy
 from elo_bot.extensions.match import MatchCommands
 from elo_bot.features.players.data_boundary import PLAYER_DATA_BOUNDARY
 from elo_bot.db import Match
+from elo_bot.extensions.match.result_store import side_result_revision
 from tests._patch_sites import patch_sites
 
 
@@ -141,7 +142,7 @@ class TestMatchResultGuards(unittest.IsolatedAsyncioTestCase):
             with self.subTest(invalid_entry=invalid_entry):
                 # Given: an incremental result modal with one out-of-range entry.
                 ctx = MagicMock(spec=ipy.ModalContext)
-                ctx.custom_id = "store_modal|token|0"
+                ctx.custom_id = f"store_modal|token|0|{side_result_revision([None, None, None])}"
                 ctx.defer = AsyncMock()
                 ctx.send = AsyncMock()
                 match = MagicMock(spec=Match)

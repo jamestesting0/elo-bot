@@ -71,6 +71,7 @@ from elo_bot.features.hosting.war.confirmation import PendingBaseConfirmation, c
 from elo_bot.features.hosting.war.district_selection import match_district_index, started_host_clan_tag
 from elo_bot.features.matches.controls import (
     check_match_control, reject_outdated_match_control, update_match_control, check_current_match,
+    is_non_player_staff,
 )
 from elo_bot.features.matches.lifecycle import send_warnings
 from elo_bot.features.matches.message_lock import coordinated_match_message, match_message_lock
@@ -555,7 +556,7 @@ class MatchHostingCommands:
             if not any(ctx.author.has_role(role) for role in LVL2_ROLES):
                 await reply_privately(ctx, f"{ERROR_EMOJI} You do not have permission to interact with this component!")
                 return
-            if match.hosts[index] and str(ctx.author.id) != match.hosts[index]:
+            if match.hosts[index] and str(ctx.author.id) != match.hosts[index] and not is_non_player_staff(match, ctx.author):
                 await reply_privately(ctx, f"{ERROR_EMOJI} You are not the host of this match.")
                 return
             clan = await self.coc_client.get_clan(ctx.values[0])
@@ -580,7 +581,9 @@ class MatchHostingCommands:
             )
             return
 
-        if (not match.is_war or match.hosts[index]) and str(ctx.author.id) != match.hosts[index]:
+        # The host sets the clan; staff who are not playing may too, as `/match set clan` let them.
+        if ((not match.is_war or match.hosts[index]) and str(ctx.author.id) != match.hosts[index]
+                and not is_non_player_staff(match, ctx.author)):
             await reply_privately(ctx, f"{ERROR_EMOJI} You are not the host of this match.")
             return
 

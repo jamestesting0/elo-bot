@@ -4,6 +4,7 @@ from beanie import PydanticObjectId
 from elo_bot.config.presentation import RED_COLOR
 from elo_bot.config.ids import STAFF_ROLE
 from elo_bot.db import Match, Participant, Player
+from elo_bot.extensions.match.result_store import side_result_revision
 from tests._patch_sites import patch_sites
 from tests._match_commands_case import MatchCommandsCase
 
@@ -207,6 +208,7 @@ class TestMatchCommands(MatchCommandsCase):
         match.old_msgs = [123, None]
         match.final_districts = ["Barbarian Camp", "Skeleton Park", "Dragon Cliffs"]
         match.hosts = [None, None]
+        match.scheduled_times = [None, None]
         match.participants = [
             MagicMock(user_id="111", result=["3.100", "2.90", "2.80"]),
             MagicMock(user_id="222", result=[None, None, None]),
@@ -216,7 +218,8 @@ class TestMatchCommands(MatchCommandsCase):
         await self.cog.result_store_button.callback(ctx)
 
         ctx.send_modal.assert_awaited_once()
-        self.assertEqual("store_modal|token|0", ctx.send_modal.call_args.args[0].custom_id)
+        self.assertEqual(f"store_modal|token|0|{side_result_revision(['3.100', '2.90', '2.80'])}",
+                         ctx.send_modal.call_args.args[0].custom_id)
 
     @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))
     async def test_result_store_button_modal_title_stays_within_discord_limits(self, mock_match):
@@ -234,6 +237,7 @@ class TestMatchCommands(MatchCommandsCase):
         match.old_msgs = [123, None]
         match.final_districts = ["Barbarian Camp", "Skeleton Park", "Dragon Cliffs"]
         match.hosts = [None, None]
+        match.scheduled_times = [None, None]
         match.participants = [
             MagicMock(user_id="111", result=["3.100", None, None]),
             MagicMock(user_id="222", result=[None, None, None]),
@@ -278,7 +282,7 @@ class TestMatchCommands(MatchCommandsCase):
     @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))
     async def test_result_store_modal_allows_finished_war_player_correction(self, mock_match):
         ctx = MagicMock(spec=ipy.ModalContext)
-        ctx.custom_id = "store_modal|token|0"
+        ctx.custom_id = f"store_modal|token|0|{side_result_revision(['3.100', '2.90', '2.80'])}"
         ctx.author.id = 999
         ctx.message.id = 123
         ctx.defer = AsyncMock()

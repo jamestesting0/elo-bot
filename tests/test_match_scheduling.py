@@ -91,7 +91,8 @@ class TestMatchScheduling(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.publications.await_args.kwargs["content"], "<@200>")
         clan, actions = [row.components for row in self.publications.await_args.kwargs["components"]]
         self.assertEqual(clan[0].custom_id, "host_clan_select|TOKEN|1")
-        self.assertEqual([button.label for button in actions], ["Host", "Start Match", "Abort"])
+        # A scheduled war side also offers Store Result, for staff to record a side played outside the bot.
+        self.assertEqual([button.label for button in actions], ["Host", "Start Match", "Store Result", "Abort"])
         ctx.send.assert_awaited_once_with(
             f"{SUCCESS_EMOJI} Match scheduled for <@200> at <t:1800000200:F>.", ephemeral=True,
         )

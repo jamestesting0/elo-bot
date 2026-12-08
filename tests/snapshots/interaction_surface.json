@@ -21700,9 +21700,9 @@
     "flags": 32,
     "integration_types": [],
     "max_concurrency": "Missing",
-    "name": "ModalCallback::[re.compile('^store_modal\\\\|\\\\w+\\\\|\\\\w+$')]",
+    "name": "ModalCallback::[re.compile('^store_modal\\\\|\\\\w+\\\\|\\\\w+(\\\\|[0-9a-f]{16})?$')]",
     "nsfw": false,
-    "pattern": "^store_modal\\|\\w+\\|\\w+$",
+    "pattern": "^store_modal\\|\\w+\\|\\w+(\\|[0-9a-f]{16})?$",
     "post_run_callback": null,
     "pre_run_callback": null,
     "scopes": [

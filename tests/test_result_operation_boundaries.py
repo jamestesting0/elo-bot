@@ -9,9 +9,10 @@ from pymongo.errors import OperationFailure
 from elo_bot.extensions import data as data_commands
 from elo_bot.features.hosting.war import result_store
 from elo_bot.features.hosting.war.helper_store import HelperScoreStoreOutcome
-from elo_bot.config.emojis import SUCCESS_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from elo_bot.features.results.operations import ResultOperationConflict, begin_result_operation
 from elo_bot.db import Match
+from elo_bot.extensions.match.result_store import side_result_revision
 from tests import _result_retry_store as retry_fixture
 from tests._edit_card_deletion_fixture import EditCardDeletion
 
@@ -26,7 +27,7 @@ class TestResultOperationBoundaries(unittest.IsolatedAsyncioTestCase):
         self.runtime.state.bot.fetch_user = AsyncMock(return_value=MagicMock(mention="<@111>"))
 
     def store_context(self) -> MagicMock:
-        return MagicMock(custom_id="store_modal|TOKEN|0", author=MagicMock(id=999), defer=AsyncMock(), send=AsyncMock(),
+        return MagicMock(custom_id=f"store_modal|TOKEN|0|{side_result_revision(self.runtime.match['participants'][0]['result'])}", author=MagicMock(id=999), defer=AsyncMock(), send=AsyncMock(),
             message=MagicMock(id=99, embeds=[ipy.Embed(title="**Match Ended**")], edit=AsyncMock()))
 
     async def delete_record(self, ctx: MagicMock) -> None:
@@ -112,10 +113,26 @@ class TestResultOperationBoundaries(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.runtime.match["participants"][0]["result"], ["2.90", "3.100", "3.100"])
         self.assertTrue(ctx.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
 
+    async def test_an_older_form_cannot_overwrite_results_stored_after_it_opened(self) -> None:
+        # Given: a form opened on one stored result, then another form stored a newer one.
+        self.runtime.match["participants"][0]["result"] = ["2.90", None, None]
+        self.runtime.match["participants"][1]["result"] = [None, None, None]
+        older = self.store_context()
+        self.runtime.match["participants"][0]["result"] = ["2.90", "3.100", None]
+        # When: the older form is submitted with its own, stale view.
+        await self.runtime.cog.result_store_modal.callback.func(
+            self.runtime.cog, older, results="1.50\n\n",
+        )
+        # Then: the newer result stays, and the submitter sees it.
+        self.assertEqual(self.runtime.match["participants"][0]["result"], ["2.90", "3.100", None])
+        older.send.assert_awaited_once_with(
+            f"{ERROR_EMOJI} These results changed after the form opened. They are now `2.90`, `3.100`, not set. "
+            "Reopen **Store Result** to change them.", ephemeral=True)
+
     async def test_stored_modal_checks_only_player_after_persisting_their_results(self) -> None:
-        ctx = self.store_context()
         self.runtime.match["participants"][0]["result"] = [None, None, None]
         self.runtime.match["participants"][1]["result"] = [None, None, None]
+        ctx = self.store_context()
         observed_results = []
 
         async def check_after_write(_bot, user_ids):

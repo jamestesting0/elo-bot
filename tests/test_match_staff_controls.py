@@ -8,6 +8,8 @@ from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.config.ids import MANAGER_ROLE, STAFF_ROLE
 from elo_bot.db import Participant
 from elo_bot.extensions.match import MatchCommands
+from elo_bot.extensions.match.result_store import side_result_revision
+from elo_bot.features.hosting.start_ui import start_components
 from tests._contexts import private_reply, private_reply_context
 
 FORMER_MODERATOR_ROLE = 1034850287082553414
@@ -86,7 +88,7 @@ class TestMatchStaffControls(unittest.IsolatedAsyncioTestCase):
         ctx.send.assert_awaited_once_with(PERMISSION_REPLY, ephemeral=True)
         ctx.send_modal.assert_not_awaited()
 
-        ctx = self.context(ipy.ModalContext, outsider, "store_modal|TOKEN|0")
+        ctx = self.context(ipy.ModalContext, outsider, f"store_modal|TOKEN|0|{side_result_revision([None, None, None])}")
         ctx.defer = AsyncMock()
         with patch("elo_bot.extensions.match.result_store.match_message_lock") as lock:
             lock.return_value.__aenter__ = AsyncMock()
@@ -104,6 +106,43 @@ class TestMatchStaffControls(unittest.IsolatedAsyncioTestCase):
                 await self.cog.result_store_button.callback.func(self.cog, ctx)
                 ctx.send.assert_not_awaited()
                 ctx.send_modal.assert_awaited_once()
+
+    async def test_scheduled_war_side_offers_store_result_to_staff_only(self) -> None:
+        # A scheduled side played outside the bot still needs a score, as `/match result store` allowed staff.
+        self.match.scheduled_times = [100, None]
+        self.match.scheduled_host_clans = [None, None]
+        buttons = [button.label for button in start_components(self.match, 0, show_clan_select=False,
+                                                               scheduled=True)[0].components]
+        self.assertEqual(buttons, ["Host", "Start Match", "Store Result", "Abort"])
+
+        ctx = self.context(ipy.ComponentContext, member(300, STAFF_ROLE), "match_result_store|TOKEN|0")
+        await self.cog.result_store_button.callback.func(self.cog, ctx)
+        ctx.send_modal.assert_awaited_once()
+
+        self.match.participants[0] = Participant(user_id="555")
+        ctx = self.context(ipy.ComponentContext, member(555), "match_result_store|TOKEN|0")
+        await self.cog.result_store_button.callback.func(self.cog, ctx)
+        ctx.send.assert_awaited_once_with(PERMISSION_REPLY, ephemeral=True)
+        ctx.send_modal.assert_not_awaited()
+
+    async def test_non_player_staff_may_set_the_host_clan_but_another_player_may_not(self) -> None:
+        self.match.is_war = False
+        self.match.times = [100, None]
+        self.match.scheduled_times = [None, None]
+        self.match.participants = [Participant(user_id="111"), Participant(user_id="222")]
+        self.bot.coc_client = MagicMock(get_clan=AsyncMock(side_effect=RuntimeError("clan looked up")))
+        with patch("elo_bot.extensions.match.hosting.is_match_finished", return_value=False):
+            ctx = private_reply_context(self.context(ipy.ComponentContext, member(222), "host_clan_select|TOKEN|0"))
+            ctx.values = ["#CLAN"]
+            await self.cog.host_clan_select.callback.func(self.cog, ctx)
+            self.assertEqual(private_reply(ctx), f"{ERROR_EMOJI} You are not the host of this match.")
+
+            # Staff who are not playing get past the host check to the clan lookup.
+            ctx = private_reply_context(self.context(ipy.ComponentContext, member(300, STAFF_ROLE),
+                                                     "host_clan_select|TOKEN|0"))
+            ctx.values = ["#CLAN"]
+            with self.assertRaisesRegex(RuntimeError, "clan looked up"):
+                await self.cog.host_clan_select.callback.func(self.cog, ctx)
 
 
 if __name__ == "__main__":

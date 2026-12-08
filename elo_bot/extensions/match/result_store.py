@@ -33,8 +33,9 @@ from elo_bot.discord.interactions import reply_privately
 from elo_bot.extensions.match.groups import result_group
 from elo_bot.features.hosting.self_hosted.invitations import invite_eligible_players
 from elo_bot.features.matches.controls import (
-    check_match_control, reject_outdated_match_control, check_current_match, update_match,
+    check_match_control, reject_outdated_match_control, check_current_match, update_match, is_non_player_staff,
 )
+from elo_bot.features.matches.timing import awaiting_scheduled_start
 from elo_bot.features.matches.message_lock import coordinated_match_message, match_message_lock
 from elo_bot.features.matches.messages import (
     MatchMessageState,
@@ -53,6 +54,15 @@ from elo_bot.features.finals.result_ui import SCORE_PLACEHOLDER, require_source_
 def _live_result_revision(match: Match) -> str:
     scores = json.dumps([participant.result for participant in match.participants]).encode()
     return f"live_{blake2s(scores, digest_size=8).hexdigest()}"
+
+
+def side_result_revision(results: list[str]) -> str:
+    """The version of one side's results that a war Store Result form was prefilled with."""
+    return blake2s(json.dumps(list(results)).encode(), digest_size=8).hexdigest()
+
+
+def _results_text(results: list[str]) -> str:
+    return ", ".join(f"`{result}`" if result else "not set" for result in results)
 
 
 class MatchResultStoreCommands:
@@ -85,6 +95,10 @@ class MatchResultStoreCommands:
         if refusal := await open_run_refusal(match, index):
             await ctx.send(f"{ERROR_EMOJI} {refusal}", ephemeral=True)
             return
+        if awaiting_scheduled_start(match, index) and not is_non_player_staff(match, ctx.author):
+            await ctx.send(f"{ERROR_EMOJI} You do not have permission to interact with this component!",
+                           ephemeral=True)
+            return
 
         # identify whether the clicker is one of the two players
         user_ids = [p.user_id for p in (match.participants or [])[:2]]
@@ -111,7 +125,7 @@ class MatchResultStoreCommands:
                 value="\n".join(results) if all(results) else None,
                 placeholder=SCORE_PLACEHOLDER,
             ), title=f"Season {final.season_number} Final · {match.final_node_id}",
-                custom_id=f"store_modal|{token}|{index}"))
+                custom_id=f"store_modal|{token}|{index}|{side_result_revision(results)}"))
             return
 
         title = f"{player} Result Submission" if player else "Result Submission"
@@ -132,16 +146,18 @@ class MatchResultStoreCommands:
                 required=False,
             ),
             title=title,
-            custom_id=f"store_modal|{token}|{index}",
+            custom_id=f"store_modal|{token}|{index}|{side_result_revision(results)}",
         )
 
         await ctx.send_modal(modal)
 
-    @ipy.modal_callback(re.compile(r"^store_modal\|\w+\|\w+$"))
+    # A war side's form carries the version of the results it was prefilled with; forms opened before it did
+    # have none and are refused as outdated.
+    @ipy.modal_callback(re.compile(r"^store_modal\|\w+\|\w+(\|[0-9a-f]{16})?$"))
     @acknowledge_privately
     @coordinated_match_message
     async def result_store_modal(self, ctx: ipy.ModalContext, **response):
-        _, token, selection = ctx.custom_id.split("|")
+        _, token, selection, *prefilled = ctx.custom_id.split("|")
         is_live_form = selection.startswith("live_")
         index = 0 if is_live_form else int(selection)
         opponent_index = 0 if index else 1
@@ -194,9 +210,15 @@ class MatchResultStoreCommands:
         if is_player and str(ctx.author.id) != str(match.hosts[index]):
             await ctx.send(f"{ERROR_EMOJI} You cannot use submit results as one of the players.", ephemeral=True)
             return
-        if not is_player and not any(ctx.author.has_role(role) for role in LVL2_ROLES):
+        if (not is_player or awaiting_scheduled_start(match, index)) and not is_non_player_staff(match, ctx.author):
             await ctx.send(f"{ERROR_EMOJI} You do not have permission to interact with this component!",
                            ephemeral=True)
+            return
+        # An older form must not overwrite results stored after it opened.
+        current = match.participants[index].result
+        if prefilled != [side_result_revision(current)]:
+            await ctx.send(f"{ERROR_EMOJI} These results changed after the form opened. They are now "
+                           f"{_results_text(current)}. Reopen **Store Result** to change them.", ephemeral=True)
             return
         player_id = match.participants[index].user_id
         player = await self.bot.fetch_user(int(player_id))

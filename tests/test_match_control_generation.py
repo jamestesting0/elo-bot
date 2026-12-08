@@ -10,6 +10,7 @@ from elo_bot.config.ids import STAFF_ROLE
 from elo_bot.config.emojis import SUCCESS_EMOJI
 from elo_bot.db import Match, Player
 from elo_bot.features.matches.message_lock import match_message_lock
+from elo_bot.extensions.match.result_store import side_result_revision
 from tests._contexts import private_reply, private_reply_context
 from tests._patch_sites import patch_sites
 
@@ -74,7 +75,7 @@ class TestMatchControlGeneration(unittest.IsolatedAsyncioTestCase):
                 self.ctx.defer.assert_awaited_once_with(edit_origin=True)
 
     async def test_already_open_old_result_modal_cannot_write_after_restart(self) -> None:
-        self.ctx.custom_id = "store_modal|TOKEN|0"
+        self.ctx.custom_id = f"store_modal|TOKEN|0|{side_result_revision([None, None, None])}"
         with patch.object(Match, "set", new_callable=AsyncMock) as write:
             await self.cog.result_store_modal.callback.func(
                 self.cog, self.ctx, results="3.100",
@@ -97,7 +98,7 @@ class TestMatchControlGeneration(unittest.IsolatedAsyncioTestCase):
 
     async def test_result_modal_commit_rejects_restart_during_user_lookup(self) -> None:
         self.ctx.message.id = 200
-        self.ctx.custom_id = "store_modal|TOKEN|0"
+        self.ctx.custom_id = f"store_modal|TOKEN|0|{side_result_revision([None, None, None])}"
         collection = MagicMock(update_one=AsyncMock(return_value=UpdateResult({"n": 0}, True)))
         with patch.object(Match, "get_pymongo_collection", return_value=collection):
             await self.cog.result_store_modal.callback.func(
@@ -112,7 +113,7 @@ class TestMatchControlGeneration(unittest.IsolatedAsyncioTestCase):
     async def test_current_result_modal_commits_results_and_submitter_together(self) -> None:
         self.ctx.message.id = 200
         self.ctx.message.embeds[0].title = "**Match Ended**"
-        self.ctx.custom_id = "store_modal|TOKEN|0"
+        self.ctx.custom_id = f"store_modal|TOKEN|0|{side_result_revision([None, None, None])}"
         collection = MagicMock(update_one=AsyncMock(return_value=UpdateResult({"n": 1}, True)))
         with (patch.object(Match, "get_pymongo_collection", return_value=collection),
               patch.object(Player, "find_one", new=AsyncMock(return_value=None))):

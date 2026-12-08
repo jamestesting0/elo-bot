@@ -589,9 +589,11 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
 - Schedule commands require a future time. In a match thread, **Match Schedule** and **Match War Schedule**
   under a message's Apps menu use its first future Discord timestamp. The war action schedules the
   author’s side and requires the author to be a player in the match.
-- Scheduled thread posts show **Set the host clan**, **Host**, **Start Match**, and **Abort**. **Start Match**
-  starts Helper hosting immediately in the selected clan and uses ready stored bases when available. Finals
-  start sequentially. The same post shows **Match Started** and **Store Result** after hosting starts.
+- Scheduled thread posts show **Set the host clan**, **Host**, **Start Match**, and **Abort**; a scheduled war
+  side also shows **Store Result**, which only staff who are not playing may use, for a side played outside the
+  bot. **Start Match** starts Helper hosting immediately in the selected clan and uses ready stored bases when
+  available. Finals start sequentially. The same post shows **Match Started** and **Store Result** after hosting
+  starts. Staff who are not playing may set the host clan on any side, as the host may.
 - `/match base store` and `/match base autostore` take `player:` Player 1, Player 2 or Both and an optional
   `clan:`; storage does not depend on whether the match is war-style or live. **Both** reserves Slot 1 for Player 1
   and Slot 2 for Player 2 in one clan. Without `clan:`, storage prefers the scheduled host clan. A scheduled side's

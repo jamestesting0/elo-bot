@@ -41,7 +41,8 @@ def start_components(match: Match, player: int, *, show_clan_select: bool, sched
     if scheduled:
         buttons.append(ipy.Button(style=ipy.ButtonStyle.GRAY, label="Start Match", emoji="⚔️",
                                   custom_id=f"{SCHEDULED_START}|{token}|{player}"))
-    else:
+    # A scheduled war side played outside the bot still needs its score; staff store it there.
+    if not scheduled or match.is_war:
         buttons.append(ipy.Button(style=ipy.ButtonStyle.GRAY, label="Store Result", emoji="💾",
                                   custom_id=f"match_result_store|{token}|{player}"))
     if match.is_war and not scheduled:

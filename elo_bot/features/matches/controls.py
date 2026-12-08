@@ -8,10 +8,17 @@ from beanie import PydanticObjectId
 from elo_bot.discord.interactions import reply_privately
 from elo_bot.discord.message_edits import edit_channel_message
 from elo_bot.config.emojis import ERROR_EMOJI
+from elo_bot.config.ids import LVL2_ROLES
 from elo_bot.features.matches.messages import MatchMessageState
 from elo_bot.db import Match
 from elo_bot.core.finals import FinalError, is_final_match
 from elo_bot.features.finals.matches import require_ongoing_match
+
+
+def is_non_player_staff(match: Match, member: ipy.Member) -> bool:
+    """LVL2 staff who are not playing in `match`, who may act on either side as the removed staff commands did."""
+    return (str(member.id) not in {participant.user_id for participant in match.participants}
+            and any(member.has_role(role) for role in LVL2_ROLES))
 
 
 async def reject_outdated_match_control(ctx: ipy.ComponentContext | ipy.ModalContext) -> None:

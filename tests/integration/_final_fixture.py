@@ -13,6 +13,7 @@ from elo_bot.db import BaseLayout, Clan, EloFinal, Helper, Match, Player, Player
 from elo_bot.db.sequential_models import HelperSequentialRun
 from elo_bot.db.chat_reset_models import ClanChatReset
 from elo_bot.db.thread_cleanup_models import DeletedThreadCleanup
+from elo_bot.features.finals.lifecycle import final_for_view
 
 
 class FinalMongoCase(unittest.IsolatedAsyncioTestCase):
@@ -52,6 +53,13 @@ class FinalScenarioCase(FinalMongoCase):
         for user in range(1, count + 1):
             final = await add_entrant(final, str(user), f"Player {user}")
         return final
+
+    @staticmethod
+    async def press_dashboard(cog, ctx, action):
+        """Press a `/final dashboard` button as `ctx.author`; the outcome replaces the dashboard."""
+        ctx.custom_id = f"finaldash|{action}|{(await final_for_view()).id}|{ctx.author.id}"
+        await cog.final_dashboard_action.callback.func(cog, ctx)
+        return ctx.edit_origin.await_args.kwargs
 
     async def scheduled_pairing(self, final, node_id, *, is_war=True):
         from elo_bot.features.finals.matches import prepare_match, schedule_final_match

@@ -110,52 +110,6 @@ class EmbedAuditFixture(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fields_by_name(public_payload)["**Host**"], "**[User 999](<https://discordapp.com/users/999>)**")
         self.assertEqual(fields_by_name(public_payload)["**Host Clan**"], "[New Clan](https://example.test/clan)")
 
-    async def test_set_clan_preserves_started_title_and_updates_public_clan(self) -> None:
-        match = self.make_match(
-            is_war=False, times=[1000, 1000], hosts=["999", "999"],
-            host_clans=["#OLD", "#OLD"], old_msgs=[123, None], msg="888",
-        )
-        old_message = MagicMock(
-            embeds=[ipy.Embed(title="**Match Started**", description="Details")],
-            edit=AsyncMock(),
-        )
-        public_message = MagicMock(
-            embeds=[ipy.Embed(
-                title="**Match Started**", fields=[
-                    ipy.EmbedField(name="**Players**", value="players"),
-                    ipy.EmbedField(name="**Time**", value="time"),
-                    ipy.EmbedField(name="**Host Clan**", value="old clan"),
-                ],
-            )],
-            edit=AsyncMock(),
-        )
-        public_channel = MagicMock(fetch_message=AsyncMock(return_value=public_message))
-        ctx = MagicMock(spec=ipy.SlashContext)
-        ctx.defer = AsyncMock()
-        ctx.send = AsyncMock()
-        ctx.channel.id = 42
-        ctx.channel.fetch_message = AsyncMock(return_value=old_message)
-        self.bot.fetch_channel.return_value = public_channel
-        self.bot.coc_client.get_clan.return_value = self.clan("#NEW")
-
-        with (
-            patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'), new=MagicMock(find_one=AsyncMock(return_value=match))),
-            patch_sites(('elo_bot.extensions.match.base_store.try_reserve_resource_clan', 'elo_bot.extensions.match.hosting.try_reserve_resource_clan', 'elo_bot.extensions.match.settings.try_reserve_resource_clan', 'elo_bot.features.matches.resources.try_reserve_resource_clan'), new=AsyncMock(return_value=MagicMock())),
-            patch_sites(('elo_bot.extensions.match.hosting.claim_resource_clan', 'elo_bot.extensions.match.settings.claim_resource_clan', 'elo_bot.features.matches.resources.claim_resource_clan'), new=AsyncMock(return_value=True)),
-            patch_sites(('elo_bot.extensions.match.hosting.publish_match_message', 'elo_bot.extensions.match.settings.publish_match_message'), new=AsyncMock()) as published,
-        ):
-            await self.cog.match_set_clan.callback.func(self.cog, ctx, clan="#NEW")
-
-        thread_payload = published.await_args_list[0].kwargs["embed"].to_dict()
-        public_payload = process_message_payload(embeds=published.await_args_list[1].kwargs["embed"])
-        self.assertIs(published.await_args_list[1].kwargs["public_channel"], public_channel)
-        self.assertIs(published.await_args_list[1].kwargs["existing_message"], public_message)
-        self.assertIs(published.await_args_list[0].kwargs["existing_message"], old_message)
-        self.assertEqual(thread_payload["title"], "**Match Started**")
-        self.assertEqual(public_payload["embeds"][0]["title"], "**Match Started**")
-        self.assertEqual(fields_by_name(public_payload["embeds"][0])["**Host Clan**"],
-                         "[New Clan](https://example.test/clan)")
-
     async def test_war_schedule_retains_existing_host_clan_in_thread_embed(self) -> None:
         match = self.make_match(
             is_war=True, times=[None, None], hosts=["999", None],

@@ -1,13 +1,8 @@
-import coc
 import interactions as ipy
-from beanie import PydanticObjectId
 
 from elo_bot.config.emojis import (
     ERROR_EMOJI,
     SUCCESS_EMOJI,
-)
-from elo_bot.config.game import (
-    HOST_CLAN_CHOICES,
 )
 from elo_bot.config.ids import (
     LVL2_ROLES,
@@ -33,11 +28,6 @@ from elo_bot.features.matches.announcements import (
 from elo_bot.features.matches.messages import (
     MatchMessageState,
     publish_match_message,
-)
-from elo_bot.features.matches.resources import (
-    available_resource_clans_text,
-    claim_resource_clan,
-    try_reserve_resource_clan,
 )
 from elo_bot.features.matches.tips import choose_tip
 
@@ -168,110 +158,3 @@ class MatchSettingsCommands:
 
         await ctx.send(f"{SUCCESS_EMOJI} Successfully set the host of the match!", ephemeral=True)
         schedule_channel_name_edit(ctx.channel, "🟢")
-
-    @set_group.subcommand(sub_cmd_name="clan", sub_cmd_description="Set a host clan for the match")
-    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
-    @ipy.slash_option(
-        name="clan",
-        description="The clan that will be used for the match",
-        opt_type=ipy.OptionType.STRING,
-        choices=HOST_CLAN_CHOICES,
-        required=True
-    )
-    @acknowledge_privately
-    @coordinated_match_message
-    async def match_set_clan(self, ctx: ipy.SlashContext, clan: str):
-        match = await Match.find_one(Match.thread == str(ctx.channel.id))
-        if match is None:
-            await ctx.send(
-                f"{ERROR_EMOJI} Unable to fetch a valid match, please make sure to use this command in a 1v1 thread!",
-                ephemeral=True
-            )
-            return
-
-        if not await check_current_match(ctx, match):
-            return
-        if isinstance(match.final_replay_run_id, PydanticObjectId):
-            await ctx.send(f"{ERROR_EMOJI} Wait for the district replay to finish before changing the host clan.",
-                           ephemeral=True)
-            return
-        if is_match_finished(match):
-            await ctx.send(f"{ERROR_EMOJI} The match has already finished.", ephemeral=True)
-            return
-
-        # original logic: disallow when "war" (live match) flag is on
-        if match.is_war:
-            await ctx.send(f"{ERROR_EMOJI} A live match has not been initiated.", ephemeral=True)
-            return
-
-        # require a scheduled time (use the first non-empty timestamp)
-        ts = next((t for t in (match.times or []) if t), None)
-        if not ts:
-            await ctx.send(
-                f"{ERROR_EMOJI} Please schedule a time using the command `/match schedule` "
-                f"before setting the host clan!",
-                ephemeral=True
-            )
-            return
-
-        # fetch clan and update host clan in DB
-        coc_clan: coc.Clan = await self.coc_client.get_clan(clan)
-        reservation = await try_reserve_resource_clan(coc_clan.tag)
-        if not reservation or not await claim_resource_clan(
-                reservation,
-                match,
-                0,
-                player2_index=1,
-                allow_current_owner=True,
-        ):
-            await ctx.send(
-                f"{ERROR_EMOJI} **{coc_clan.name}** is currently occupied.\n\n"
-                f"{await available_resource_clans_text()}",
-                ephemeral=True,
-            )
-            return
-
-        # resolve the host user if already set on either side
-        host_id = None
-        if match.hosts:
-            host_id = next((h for h in match.hosts if h), None)
-        host = await self.bot.fetch_user(int(host_id)) if host_id else None
-
-        long_ts = ipy.Timestamp.fromtimestamp(ts).format(ipy.TimestampStyles.LongDateTime)
-        relative_ts = ipy.Timestamp.fromtimestamp(ts).format(ipy.TimestampStyles.RelativeTime)
-
-        # thread message (pin/edit)
-        embed = match_embed("**Match Scheduled**", THREAD_FIELDS, {
-            "**Time**": f"{long_ts}\n{relative_ts}", "**Host**": host_value(host, host_id),
-            "**Host Clan**": clan_value(coc_clan)}, color=embed_color())
-
-        old_msg = None
-        if match.old_msgs[0]:
-            old_msg = await ctx.channel.fetch_message(int(match.old_msgs[0]))
-
-        if old_msg:
-            if old_msg.embeds and old_msg.embeds[0].title in (
-                    "**Match Started**", "**Match Scheduled**", "**Match Rescheduled**",
-            ):
-                embed.title = old_msg.embeds[0].title
-            await publish_match_message(
-                ctx, match, MatchMessageState.capture(match, 0), embed=embed, existing_message=old_msg,
-            )
-        else:
-            await publish_match_message(ctx, match, MatchMessageState.capture(match, 0), embed=embed)
-
-        # public message in MATCH_CHANNEL
-        channel = await self.bot.fetch_channel(match.routing_channel_id if is_final_match(match)
-                                              else MATCH_CHANNEL)
-        public_msg = None
-        if match.msg:
-            public_msg = await channel.fetch_message(int(match.msg))
-
-        if public_msg:
-            update_announcement(public_msg.embeds[0], host=host_value(host, host_id), host_clan=clan_value(coc_clan))
-            await publish_match_message(
-                ctx, match, MatchMessageState.capture(match, 0), embed=public_msg.embeds[0],
-                existing_message=public_msg, public_channel=channel,
-            )
-
-        await ctx.send(f"{SUCCESS_EMOJI} Successfully set the host clan of the match!", ephemeral=True)

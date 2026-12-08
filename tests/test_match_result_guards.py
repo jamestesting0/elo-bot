@@ -173,20 +173,6 @@ class TestMatchResultGuards(unittest.IsolatedAsyncioTestCase):
                 write.assert_not_awaited()
                 self.assertIn(error, ctx.send.await_args.args[0].lower())
 
-    def test_match_result_store_options_enforce_numeric_bounds(self):
-        # Given: the single-district slash command options.
-        options = {
-            str(option.name): option
-            for option in MatchCommands.match_result_store.options
-        }
-
-        # When/Then: Discord constrains both numeric inputs to their domain ranges.
-        self.assertEqual((options["stars"].min_value, options["stars"].max_value), (0, 3))
-        self.assertEqual(
-            (options["destruction"].min_value, options["destruction"].max_value),
-            (0, 100),
-        )
-
 
 if __name__ == "__main__":
     unittest.main()

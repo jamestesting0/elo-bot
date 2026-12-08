@@ -103,7 +103,7 @@ class MatchLifecycleCommands:
             return
         if is_final_match(match):
             await reply_privately(ctx, f"{ERROR_EMOJI} Final districts are fixed. "
-                                       "A manager can resume its thread with `/final round start`.")
+                                       "A manager can resume its thread from `/final dashboard`.")
             return
         if match.thread:
             await ctx.edit_origin(content=f"{ERROR_EMOJI} The match is already in process, is too late to select "
@@ -143,7 +143,7 @@ class MatchLifecycleCommands:
             return
         if is_final_match(match):
             await ctx.send(f"{ERROR_EMOJI} Final districts are fixed. "
-                           "A manager can resume its thread with `/final round start`.", ephemeral=True)
+                           "A manager can resume its thread from `/final dashboard`.", ephemeral=True)
             return
 
         await ctx.send_modal(build_district_confirmation_modal(
@@ -167,7 +167,7 @@ class MatchLifecycleCommands:
             return
         if is_final_match(match):
             await reply_privately(ctx, f"{ERROR_EMOJI} Final districts are fixed. "
-                                       "A manager can resume its thread with `/final round start`.")
+                                       "A manager can resume its thread from `/final dashboard`.")
             return
 
         selected_districts = [

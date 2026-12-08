@@ -41,9 +41,9 @@ class TestFinalRedesignCommands(FinalScenarioCase):
         bot, channel = self.bot()
         cog = FinalCommands(bot)
         ctx = self.context(final)
-        await cog.final_bracket_create.callback.func(cog, ctx)
+        editor = await self.press_dashboard(cog, ctx, "bracket")
         self.assertEqual((await final_for_view()).state, "REGISTRATION")
-        ctx.custom_id = ctx.send.await_args.kwargs["components"][1].components[1].custom_id
+        ctx.custom_id = editor["components"][1].components[1].custom_id
         await cog.final_pairing_action.callback.func(cog, ctx)
         final = await final_for_view()
         self.assertEqual(final.bracket_message_id, "800")
@@ -115,8 +115,8 @@ class TestFinalRedesignCommands(FinalScenarioCase):
         final = await self.roster(5)
         cog = FinalCommands(MagicMock(ext={}))
         ctx = self.context(final)
-        await cog.final_bracket_create.callback.func(cog, ctx)
-        ctx.custom_id = ctx.send.await_args.kwargs["components"][1].components[1].custom_id
+        editor = await self.press_dashboard(cog, ctx, "bracket")
+        ctx.custom_id = editor["components"][1].components[1].custom_id
         with patch("elo_bot.extensions.final.bracket.publish_bracket", new=AsyncMock(side_effect=PyMongoError("Metadata write failed"))):
             await cog.final_pairing_action.callback.func(cog, ctx)
         current = await final_for_view()
@@ -124,7 +124,6 @@ class TestFinalRedesignCommands(FinalScenarioCase):
         self.assertEqual(len(current.nodes), 7)
         self.assertTrue(current.publication_pending)
         self.assertTrue(ctx.edit_origin.await_args.kwargs["content"].startswith(str(IMPORTANT_EMOJI)))
-        self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
 
     async def test_autocomplete_filters_current_playable_pairings_and_markets(self):
         final = await confirm_bracket(await self.roster(8), "9")
@@ -171,9 +170,9 @@ class TestFinalRedesignCommands(FinalScenarioCase):
             return source.thread
 
         with patch("elo_bot.extensions.final.rounds.lifecycle_module.confirm_match", new=AsyncMock(side_effect=confirm)):
-            await cog.final_round_start.callback.func(cog, ctx)
+            started = await self.press_dashboard(cog, ctx, "round")
         self.assertEqual(attempted, ["QF2", "QF3", "QF4"])
-        self.assertTrue(ctx.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
+        self.assertTrue(started["content"].startswith(str(SUCCESS_EMOJI)))
 
     async def test_wallet_open_bets_and_dated_history_hide_identity_receipts(self):
         final = await confirm_bracket(await self.roster(8), "9")

@@ -10,6 +10,7 @@ from elo_bot.core.finals import FINAL_PICK_WINDOW
 from elo_bot.db import EloFinal
 from elo_bot.db.final_invitation_models import FinalInvitation
 from elo_bot.features.finals.bracket import automatic_pairs
+from elo_bot.features.finals.dashboard import FINAL_CHANGED
 from elo_bot.features.finals.invitations import accept_invitation, invite_players
 from elo_bot.features.finals.lifecycle import (
     add_entrant, confirm_lineup, remove_entrant, reset_bracket, save_pairing_draft, set_nickname, start_final,
@@ -67,9 +68,9 @@ class TestFinalOpponentPicks(FinalUICase):
         self.bot.cache.fetch_dm_channel.assert_not_awaited()
         saved = await EloFinal.get(self.final.id)
         self.assertIsNone(pick_turn(saved))
-        bracket = self.context()
-        await self.cog.final_bracket_create.callback.func(self.cog, bracket)
-        self.assertIn("Confirm the lineup", bracket.send.await_args.args[0])
+        # Until the lineup is confirmed the dashboard offers no Create Bracket, and a forged press is refused.
+        refused = await self.press_dashboard(self.cog, self.context(component=True), "bracket")
+        self.assertEqual(refused["content"], FINAL_CHANGED)
         self.assertIsNone((await EloFinal.get(saved.id)).draft_owner)
 
         dashboard = self.context()
@@ -222,19 +223,17 @@ class TestFinalOpponentPicks(FinalUICase):
         await self.fill_roster()
         self.final = await confirm_lineup(self.final)
         await sync_registration_posts(self.bot, self.final)
-        opener = self.context()
-        await self.cog.final_bracket_create.callback.func(self.cog, opener)
+        opened = await self.press_dashboard(self.cog, self.context(component=True), "bracket")
         old = self.context(component=True)
-        old.custom_id = opener.send.await_args.kwargs["components"][1].components[1].custom_id
+        old.custom_id = opened["components"][1].components[1].custom_id
         await self.choose(1, "5")
         await self.cog.final_pairing_action.callback.func(self.cog, old)
         self.assertIn("outdated", old.send.await_args.args[0])
 
-        opener = self.context()
-        await self.cog.final_bracket_create.callback.func(self.cog, opener)
-        self.assertIn("close opponent picks", opener.send.await_args.kwargs["embed"].description)
+        opened = await self.press_dashboard(self.cog, self.context(component=True), "bracket")
+        self.assertIn("close opponent picks", opened["embed"].description)
         confirm = self.context(component=True)
-        confirm.custom_id = opener.send.await_args.kwargs["components"][1].components[1].custom_id
+        confirm.custom_id = opened["components"][1].components[1].custom_id
         fetch_channel = self.bot.fetch_channel.side_effect
         self.bot.fetch_channel.side_effect = lambda channel_id: self.dm if channel_id == self.dm.id else None
         await self.cog.final_pairing_action.callback.func(self.cog, confirm)
@@ -376,8 +375,7 @@ class TestFinalOpponentPicks(FinalUICase):
                       lineup.edit.await_args.kwargs["embed"].description.splitlines())
         self.assertEqual(old_dm.edit.await_args.kwargs["components"], [])
         self.assertNotEqual(self.prompt_message(current, 0).dm_message_id, str(old_dm.id))
-        editor = self.context()
-        await self.cog.final_bracket_create.callback.func(self.cog, editor)
+        await self.press_dashboard(self.cog, self.context(component=True), "bracket")
         self.assertEqual((await EloFinal.get(current.id)).draft_owner, "9")
 
     async def test_inactive_final_remains_eligible_for_recovering_a_failed_lineup_edit(self):

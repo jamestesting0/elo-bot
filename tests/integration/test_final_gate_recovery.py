@@ -92,17 +92,15 @@ class TestFinalGateRecovery(FinalUICase):
         with patch("elo_bot.extensions.final.rounds.lifecycle_module.confirm_match", creator):
             with patch("elo_bot.extensions.final.rounds.open_market", new=AsyncMock(
                     side_effect=OperationFailure("Temporary market failure"))):
-                first = self.context()
-                await self.cog.final_round_start.callback.func(self.cog, first)
+                first = await self.press_dashboard(self.cog, self.context(component=True), "round")
             current = await final_for_view()
             bindings = {key: node.thread_id for key, node in current.nodes.items()}
             self.assertTrue(all(bindings[key] for key in ("QF1", "QF2", "QF3", "QF4")))
             self.assertEqual(await FinalBettingMarket.count(), 0)
-            self.assertTrue(first.send.await_args.args[0].startswith(str(IMPORTANT_EMOJI)))
+            self.assertTrue(first["content"].startswith(str(IMPORTANT_EMOJI)))
             self.assertIn("round", dict(available_actions(DashboardState(current))))
             self.bot.fetch_channel.side_effect = ipy.errors.Forbidden(MagicMock(status=403, reason="Post unavailable"))
-            second = self.context()
-            await self.cog.final_round_start.callback.func(self.cog, second)
+            await self.press_dashboard(self.cog, self.context(component=True), "round")
             markets = await FinalBettingMarket.find_all().to_list()
             self.assertEqual(len(markets), 4)
             self.assertTrue(all(not market.announcement_id for market in markets))
@@ -130,15 +128,14 @@ class TestFinalGateRecovery(FinalUICase):
             await bind_thread(await final_for_view(), source, source.thread)
             await open_market(await final_for_view(), node)
             await accept_final_start(source, "9")
-        ctx = self.context()
-        await self.cog.final_round_start.callback.func(self.cog, ctx)
+        started = await self.press_dashboard(self.cog, self.context(component=True), "round")
         markets = await FinalBettingMarket.find_all().to_list()
         self.assertEqual(len(markets), 4)
         self.assertTrue(all(market.state == "CLOSED" for market in markets))
         board = await self.betting_message()
         self.assertIsNone(round_select(board.payload))
         self.assertEqual(board.payload["components"][0][1].content.count(" · Closed · "), 4)
-        self.assertTrue(ctx.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
+        self.assertTrue(started["content"].startswith(str(SUCCESS_EMOJI)))
         self.assertEqual(await Match.count(), 4)
 
     async def test_betting_closure_publication_failure_has_one_warning_and_recovers(self):

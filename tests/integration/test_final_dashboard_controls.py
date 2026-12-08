@@ -55,15 +55,13 @@ class TestFinalDashboardControls(FinalUICase):
         self.assertEqual({button.custom_id for row in shown["components"] for button in row.components}, actions)
 
     async def test_editor_owns_complete_seeded_draft_and_rejects_stale_or_foreign_swaps(self):
-        ctx = self.context()
-        await self.cog.final_bracket_create.callback.func(self.cog, ctx)
+        editor = await self.press_dashboard(self.cog, self.context(component=True), "bracket")
         draft = await final_for_view()
-        menu = ctx.send.await_args.kwargs["components"][0].components[0]
+        menu = editor["components"][0].components[0]
         self.assertEqual(draft.manual_draft["QF1"], ["1", "8"])
         self.assertEqual(draft.draft_owner, "9")
-        other = self.context(user=8)
-        await self.cog.final_bracket_create.callback.func(self.cog, other)
-        self.assertIn("is editing the bracket", other.send.await_args.args[0])
+        other = await self.press_dashboard(self.cog, self.context(user=8, component=True), "bracket")
+        self.assertIn("is editing the bracket", other["content"])
         swap = self.context(component=True)
         swap.custom_id, swap.values = menu.custom_id, ["QF1:0", "QF2:0"]
         await self.cog.final_pairing_action.callback.func(self.cog, swap)
@@ -102,17 +100,16 @@ class TestFinalDashboardControls(FinalUICase):
             await source.set({"thread": str(700 + len(attempted))})
             return source.thread
 
-        ctx = self.context()
         with patch("elo_bot.extensions.final.rounds.lifecycle_module.confirm_match", new=AsyncMock(side_effect=confirm)):
-            await self.cog.final_round_start.callback.func(self.cog, ctx)
+            started = await self.press_dashboard(self.cog, self.context(component=True), "round")
         current = await final_for_view()
         self.assertEqual(attempted, ["QF1", "QF2", "QF3", "QF4"])
         self.assertIsNone(current.nodes["QF2"].thread_id)
         self.assertTrue(all(current.nodes[key].thread_id for key in ("QF1", "QF3", "QF4")))
         self.assertEqual(await FinalBettingMarket.count(), 3)
         self.assertIsNotNone(current.betting_posts["Quarterfinals"].message_id)
-        self.assertTrue(ctx.send.await_args.args[0].startswith(f"{IMPORTANT_EMOJI} Quarterfinals partly started."))
-        self.assertIn("Fixture refusal", ctx.send.await_args.args[0])
+        self.assertTrue(started["content"].startswith(f"{IMPORTANT_EMOJI} Quarterfinals partly started."))
+        self.assertIn("Fixture refusal", started["content"])
         self.assertEqual(len(self.posts), 1)
         self.assertEqual((await EloFinal.get(current.id)).prediction_state, "NEVER_OPENED")
 
@@ -120,10 +117,8 @@ class TestFinalDashboardControls(FinalUICase):
         for user in ("8", "7", "6"):
             current = await final_for_view()
             await remove_entrant(current, user)
-        ctx = self.context()
-        await self.cog.final_bracket_create.callback.func(self.cog, ctx)
+        payload = await self.press_dashboard(self.cog, self.context(component=True), "bracket")
         draft = await final_for_view()
-        payload = ctx.send.await_args.kwargs
         bad = self.context(component=True)
         bad.custom_id = payload["components"][0].components[0].custom_id
         bad.values = ["QF1:0", "QF3:1"]

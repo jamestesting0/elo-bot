@@ -16,6 +16,7 @@ from pymongo.errors import AutoReconnect
 
 import elo_bot.features.hosting.sequential.service as service
 from elo_bot.core.finals import FINAL_DISTRICTS
+from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.config.ids import PLAYER_ROLE, STAFF_ROLE
 from elo_bot.db import Match, Participant
 from elo_bot.db.sequential_models import LIVE_SIDE, HelperSequentialRun
@@ -1121,21 +1122,20 @@ class TestRunList(unittest.IsolatedAsyncioTestCase):
 
 
 class TestGuardAndForm(unittest.IsolatedAsyncioTestCase):
-    async def test_manual_district_store_is_refused_while_a_run_is_open(self) -> None:
+    async def test_store_result_button_is_refused_while_a_run_is_open(self) -> None:
         cog = MatchCommands(MagicMock())
-        match = MagicMock(format="elo_final_seven", final_districts=list(FINAL_DISTRICTS))
-        match.get_pymongo_collection.return_value.update_one = AsyncMock()
-        ctx = MagicMock(channel=MagicMock(id=55), defer=AsyncMock(), send=AsyncMock())
+        match = MagicMock(format="elo_final_seven", final_districts=list(FINAL_DISTRICTS), is_war=True)
+        ctx = MagicMock(custom_id="match_result_store|T|0", send=AsyncMock(), send_modal=AsyncMock())
         with patch("elo_bot.extensions.match.result_store.Match") as model, \
                 patch("elo_bot.extensions.match.result_store.result_input_error", return_value=None), \
                 patch("elo_bot.extensions.match.result_store.require_source_result_role", new=AsyncMock()), \
+                patch("elo_bot.extensions.match.result_store.check_match_control", new=AsyncMock(return_value=True)), \
                 patch("elo_bot.extensions.match.result_store.open_run_refusal",
                       new=AsyncMock(return_value="Helper is running a sequential match here.")):
             model.find_one = AsyncMock(return_value=match)
-            await cog.match_result_store.callback.func(cog, ctx, player=0, district=FINAL_DISTRICTS[0],
-                                                      stars=3, destruction=100)
-        match.get_pymongo_collection.return_value.update_one.assert_not_awaited()
-        self.assertIn("sequential match", ctx.send.await_args.args[0])
+            await cog.result_store_button.callback.func(cog, ctx)
+        ctx.send_modal.assert_not_awaited()
+        self.assertEqual(ctx.send.await_args.args[0], f"{ERROR_EMOJI} Helper is running a sequential match here.")
 
     async def test_guard_only_queries_final_matches(self) -> None:
         with patch.object(runs, "open_runs", new=AsyncMock(return_value=[MagicMock()])) as open_runs:

@@ -855,29 +855,8 @@ class MatchHostingCommands:
         if not scheduled and (not match.is_war or all(match.hosts)):
             schedule_channel_name_edit(ctx.channel, "🟢")
 
-    @base.subcommand(sub_cmd_name="abort", sub_cmd_description="Abort a live match")
-    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
-    @acknowledge_privately
-    @coordinated_match_message
-    async def match_abort(self, ctx: ipy.SlashContext):
-        match = await Match.find_one(Match.thread == str(ctx.channel.id))
-        if match is None:
-            await ctx.send(
-                f"{ERROR_EMOJI} Unable to fetch a valid match, please make sure to use this command in a 1v1 thread!",
-                ephemeral=True
-            )
-            return
-
-        if not await check_current_match(ctx, match):
-            return
-
-        async def report(outcome: str) -> None:
-            await ctx.send(outcome, ephemeral=True)
-
-        await self._abort_live_match(ctx, match, report)
-
     async def _abort_live_match(
-            self, ctx: ipy.SlashContext | ipy.ComponentContext, match: Match, report: Callable[[str], Awaitable[None]],
+            self, ctx: ipy.ComponentContext, match: Match, report: Callable[[str], Awaitable[None]],
     ) -> None:
         if is_match_finished(match):
             await report(f"{ERROR_EMOJI} The match has already finished.")
@@ -891,13 +870,8 @@ class MatchHostingCommands:
             await report(f"{ERROR_EMOJI} A live match has not been initiated.")
             return
 
-        # only the assigned host(s) can abort (mirrors "you are not the host")
-        if match.hosts and any(match.hosts):
-            if str(ctx.author.id) not in {h for h in match.hosts if h}:
-                await report(f"{ERROR_EMOJI} You are not the host of this match.")
-                return
-        elif isinstance(ctx, ipy.ComponentContext) and not any(ctx.author.has_role(role) for role in LVL2_ROLES):
-            await report(f"{ERROR_EMOJI} You are not the host of this match.")
+        if refusal := abort_permission_refusal(match, 0, ctx.author):
+            await report(refusal)
             return
 
         # disallow abort if any result already stored for either player
@@ -908,14 +882,9 @@ class MatchHostingCommands:
             await report(f"{ERROR_EMOJI} You cannot abort a match that already has a stored result.")
             return
 
-        old_msg = None
-        if isinstance(ctx, ipy.ComponentContext):
-            old_msg = ctx.message
-        elif match.old_msgs and match.old_msgs[0]:
-            old_msg = await ctx.channel.fetch_message(match.old_msgs[0])
         aborted = await live_start.abort_live_start(
             ctx,
-            live_start.LiveAbort(match=match, message=old_msg, pause_scouting=True),
+            live_start.LiveAbort(match=match, message=ctx.message, pause_scouting=True),
         )
         if not aborted:
             await report(f"{ERROR_EMOJI} The match changed before it could be aborted safely. Please contact an operator.")

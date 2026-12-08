@@ -13,6 +13,7 @@ from elo_bot.config.emojis import SUCCESS_EMOJI
 from elo_bot.features.results.operations import ResultOperationConflict, begin_result_operation
 from elo_bot.db import Match
 from tests import _result_retry_store as retry_fixture
+from tests._edit_card_deletion_fixture import EditCardDeletion
 
 
 class TestResultOperationBoundaries(unittest.IsolatedAsyncioTestCase):
@@ -20,6 +21,7 @@ class TestResultOperationBoundaries(unittest.IsolatedAsyncioTestCase):
         self.runtime = retry_fixture.ResultRetryState(self)
         self.runtime.setUp()
         self.data = data_commands.DataCommands(self.runtime.state.bot)
+        self.delete_from_card = EditCardDeletion(self, self.data)
         self.runtime.match["old_msgs"] = [99, None]
         self.runtime.state.bot.fetch_user = AsyncMock(return_value=MagicMock(mention="<@111>"))
 
@@ -28,7 +30,7 @@ class TestResultOperationBoundaries(unittest.IsolatedAsyncioTestCase):
             message=MagicMock(id=99, embeds=[ipy.Embed(title="**Match Ended**")], edit=AsyncMock()))
 
     async def delete_record(self, ctx: MagicMock) -> None:
-        await self.data.data_delete_match.callback.func(self.data, ctx, "11")
+        await self.delete_from_card(ctx, self.runtime.state.records["11"])
 
     async def test_pending_record_deleted_by_an_operator_is_not_recreated_on_retry(self) -> None:
         # Given: Player 1 commits, Player 2 fails, then an operator deletes that pending record.
@@ -39,7 +41,7 @@ class TestResultOperationBoundaries(unittest.IsolatedAsyncioTestCase):
         self.runtime.state.before_player_update = fail_second
         with self.assertRaises(OperationFailure):
             await self.runtime.cog._finalize_match_results("TOKEN", retry_fixture.RESULTS)
-        await self.delete_record(MagicMock(defer=AsyncMock(), send=AsyncMock()))
+        await self.delete_record(MagicMock(defer=AsyncMock(), edit_origin=AsyncMock()))
         self.runtime.state.player_collection.update_one.reset_mock()
         ctx = MagicMock(send=AsyncMock(), message=None)
         # When
@@ -61,7 +63,7 @@ class TestResultOperationBoundaries(unittest.IsolatedAsyncioTestCase):
                 await release_writer.wait()
             return await original_update(query, updates, **kwargs)
         self.runtime.state.player_collection.update_one.side_effect = paused_update
-        ctx = MagicMock(defer=AsyncMock(side_effect=lambda **_kwargs: delete_started.set()), send=AsyncMock())
+        ctx = MagicMock(defer=AsyncMock(side_effect=lambda **_kwargs: delete_started.set()), edit_origin=AsyncMock())
         async def delete() -> None:
             await self.delete_record(ctx)
             delete_finished.set()
@@ -153,18 +155,6 @@ class TestResultOperationBoundaries(unittest.IsolatedAsyncioTestCase):
             match = await Match.find_one({"token": "TOKEN"})
             await begin_result_operation(match, retry_fixture.RESULTS)
 
-    async def test_slash_storage_loses_to_a_result_claim_at_the_write_boundary(self) -> None:
-        # Given: the slash callback reads an editable result before finalization claims it.
-        ctx = MagicMock(defer=AsyncMock(), send=AsyncMock(), author=MagicMock(id=999), channel=MagicMock(id=321))
-        self.runtime.before_match_write = self.claim_before_result_write
-        # When
-        await self.runtime.cog.match_result_store.callback.func(self.runtime.cog, ctx,
-            player=0, district=retry_fixture.DISTRICTS[0], stars=2, destruction=90)
-        # Then: the operation's input remains authoritative and no score-storage success is sent.
-        self.assertEqual(self.runtime.match["participants"][0]["result"], ["3.100"] * 3)
-        self.assertIn("being recorded", ctx.send.await_args.args[0])
-        self.assertFalse(ctx.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
-
     async def test_helper_storage_loses_to_a_result_claim_at_the_write_boundary(self) -> None:
         # Given: Helper returns complete scores while finalization claims the match before their write.
         self.runtime.match["is_war"] = True
@@ -189,17 +179,17 @@ class TestResultOperationBoundaries(unittest.IsolatedAsyncioTestCase):
         # Given: a legacy record carries another operation key while this match has a pending result.
         self.runtime.state.records["10"].operation_key = "another-match:older-operation"
         await self.runtime.cog._finalize_match_results("TOKEN", retry_fixture.RESULTS)
-        ctx = MagicMock(defer=AsyncMock(), send=AsyncMock())
+        ctx = MagicMock(defer=AsyncMock(), edit_origin=AsyncMock())
         # When
-        await self.data.data_delete_match.callback.func(self.data, ctx, "10")
+        await self.delete_from_card(ctx, self.runtime.state.records["10"])
         # Then: only the explicitly selected history record is deleted.
         self.assertEqual(set(self.runtime.state.records), {"11"})
         self.assertFalse(self.runtime.match["result_operation"]["cancelled"])
-        self.assertTrue(ctx.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
+        self.assertTrue(ctx.edit_origin.await_args.kwargs["content"].startswith(str(SUCCESS_EMOJI)))
 
     async def test_cancelled_completed_retry_explains_deletion_while_rename_is_pending(self) -> None:
         await self.runtime.cog._finalize_match_results("TOKEN", retry_fixture.RESULTS)
-        await self.delete_record(MagicMock(defer=AsyncMock(), send=AsyncMock()))
+        await self.delete_record(MagicMock(defer=AsyncMock(), edit_origin=AsyncMock()))
         ctx = MagicMock(send=AsyncMock())
         self.assertFalse(await self.runtime.cog._finalize_match_results("TOKEN", retry_fixture.RESULTS, ctx))
         self.assertIn("deleted and will not be recreated", ctx.send.await_args.args[0])
@@ -215,7 +205,7 @@ class TestResultOperationBoundaries(unittest.IsolatedAsyncioTestCase):
         self.runtime.state.before_player_update = fail_second
         with self.assertRaises(OperationFailure):
             await self.runtime.cog.resubmit_modal.callback.func(self.runtime.cog, ctx, **corrected)
-        await self.delete_record(MagicMock(defer=AsyncMock(), send=AsyncMock()))
+        await self.delete_record(MagicMock(defer=AsyncMock(), edit_origin=AsyncMock()))
         players = deepcopy(self.runtime.state.players)
         self.runtime.state.player_collection.update_one.reset_mock()
         await self.runtime.cog.resubmit_modal.callback.func(self.runtime.cog, ctx, **corrected)

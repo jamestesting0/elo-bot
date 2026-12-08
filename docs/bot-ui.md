@@ -363,7 +363,7 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   for an active bracket can still retry. Recovery edits a cancelled bracket only if it can find the original post.
   Recovery edits the existing bracket post only when its fingerprint (`bracket_signature`) changes, so a change
   to the bracket post's layout or controls must bump that fingerprint's `presentation` number.
-- A nickname set with `/final add nickname:` or `/final nick` belongs to that Final. It survives bracket
+- A nickname set with `/final nick` belongs to that Final. It survives bracket
   resets and appears in the lineup, bracket, dashboard, match, prediction, betting and result views. The
   bot refreshes the existing Final posts as names change. With no override, Final views use Discord
   display names and match thread titles use usernames (`🟡 QF1 · user1 vs. user8`).
@@ -494,14 +494,14 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   Use `put 500 {TOKEN_EMOJI} at stake`, `matches the stake with 500 {TOKEN_EMOJI}`, or `went all in (500 {TOKEN_EMOJI})`.
   Edit the offer's existing line when it changes. Show the actual held amount if a short all-in reduces the offer.
   Wallet balance lists locked match stakes separately from spectator bets.
-- `/final bracket create` opens one seeded draft owned by the manager after lineup confirmation. The select swaps exactly two
-  slots. Reset restores Elo seeding; Confirm publishes and pins the saved bracket; Cancel discards the
-  draft. Confirm uses `SUCCESS` and `TICK_EMOJI`; Cancel uses `DANGER` and `CROSS_EMOJI`.
+- Create Bracket on `/final dashboard` opens one seeded draft owned by the manager after lineup confirmation.
+  The select swaps exactly two slots. Reset restores Elo seeding; Confirm publishes and pins the saved bracket;
+  Cancel discards the draft. Confirm uses `SUCCESS` and `TICK_EMOJI`; Cancel uses `DANGER` and `CROSS_EMOJI`.
 - A pairing starts as soon as its own players are known: once QF1 and QF2 are decided, SF1 can start while QF3
   and QF4 are still played. The dashboard's start button names what it starts, `Start Quarterfinals` or
-  `Start Semifinals` when a whole round starts together, otherwise the pairings (`Start SF1`), and `/final round
-  start` does the same. Starting lists each thread or its error, opens those pairings' betting markets and their
-  round's betting board, and offers Close Predictions while predictions remain open. Scheduling, accepting a start
+  `Start Semifinals` when a whole round starts together, otherwise the pairings (`Start SF1`). Starting lists
+  each thread or its error, opens those pairings' betting markets and their round's betting board, and offers
+  Close Predictions while predictions remain open. Scheduling, accepting a start
   and submitting a result likewise check only that pairing's own players (`require_pairing_ready`).
 - Match posts push the bracket up the Final channel, so once every match of the semifinals (or the Final) has
   started, the bracket is posted again (pinned; the old post is deleted) and then the round's betting board below

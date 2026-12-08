@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from beanie import PydanticObjectId, init_beanie
 
+from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.core.finals import FINAL_DISTRICTS, FinalError
 from elo_bot.db import BaseStore, Clan, HelperTask, Match, Participant
 from elo_bot.db.sequential_models import LIVE_SIDE, HelperSequentialRun
@@ -18,6 +19,7 @@ from elo_bot.features.hosting.sequential.replay import open_replay, replay_score
 from elo_bot.features.hosting.sequential.runs import open_regular_run
 from elo_bot.features.matches.resources import claim_resource_clan, free_clan, try_reserve_resource_clan
 from elo_bot.integrations.helper_api import HelperJobCreated, HelperSequentialJob
+from tests._contexts import track_acknowledgement
 from tests.integration._final_fixture import FinalScenarioCase
 
 JOB_ID = "a" * 32
@@ -151,17 +153,20 @@ class TestFinalReplay(FinalScenarioCase):
         self.assertEqual([p.result[0] for p in saved.participants], ["2.70", "2.82"])
         self.assertEqual((await HelperSequentialRun.get(run.id)).replay_conflicts, ["Barbarian Camp"])
 
-    async def test_open_replay_refuses_host_clan_changes_through_command_and_claim(self):
+    async def test_open_replay_refuses_host_clan_changes_through_select_and_claim(self):
         await self.setup_replay(LIVE_SIDE)
-        await self.source.set({"participants.1.result.0": None})
+        await self.source.set({"participants.1.result.0": None, "old_msgs": [888, None]})
         run, _, _ = await self.press_replay(["Barbarian Camp"])
         await Clan(tag="#OTHER", name="Another Clan", availability_str="Available").insert()
         bot = MagicMock(ext={})
         cog = MatchCommands(bot)
-        ctx = MagicMock(author=MagicMock(id=9), defer=AsyncMock(), send=AsyncMock())
-        ctx.channel.id = 777
-        await cog.match_set_clan.callback.func(cog, ctx, clan="#CLAN")
-        self.assertIn("before changing the host clan", ctx.send.await_args.args[0])
+        ctx = track_acknowledgement(MagicMock(
+            author=MagicMock(id=9), custom_id=f"host_clan_select|{self.source.token}|0", values=["#OTHER"],
+            message=MagicMock(id=888, embeds=[MagicMock(title="**Match Started**")]), send=AsyncMock()))
+        await cog.host_clan_select.callback.func(cog, ctx)
+        ctx.send.assert_awaited_once_with(
+            f"{ERROR_EMOJI} A district replay is running. Check it with `/match helper status`.",
+            embeds=None, components=None, ephemeral=True)
 
         reservation = await try_reserve_resource_clan("#OTHER")
         self.assertFalse(await claim_resource_clan(reservation, self.source, 0, player2_index=1, allow_current_owner=True))

@@ -16,10 +16,6 @@ from elo_bot.config.emojis import (
     IMPORTANT_EMOJI,
     SUCCESS_EMOJI,
 )
-from elo_bot.config.game import (
-    DISTRICT_CHOICES,
-    DISTRICT_INDEX,
-)
 from elo_bot.config.ids import LVL2_ROLES
 from elo_bot.config.presentation import (
     ORDINAL_REPRESENTATIONS,
@@ -543,93 +539,3 @@ class MatchResultStoreCommands:
             player,
             max_allowed_attacks=max_allowed_attacks,
         )
-
-    @result_group.subcommand(sub_cmd_name="store", sub_cmd_description="Store the result on a single district")
-    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
-    @ipy.slash_option(
-        name="player",
-        description="The player to store result for",
-        opt_type=ipy.OptionType.INTEGER,
-        choices=[
-            ipy.SlashCommandChoice(name="Player 1", value=0),
-            ipy.SlashCommandChoice(name="Player 2", value=1)
-        ],
-        required=True
-    )
-    @ipy.slash_option(
-        name="district",
-        description="The district that got attacked?",
-        opt_type=ipy.OptionType.STRING,
-        choices=DISTRICT_CHOICES,
-        required=True
-    )
-    @ipy.slash_option(
-        name="stars",
-        description="The number of stars the player scored",
-        opt_type=ipy.OptionType.INTEGER,
-        max_value=3,
-        min_value=0,
-        required=True
-    )
-    @ipy.slash_option(
-        name="destruction",
-        description="The destruction the player scored",
-        opt_type=ipy.OptionType.INTEGER,
-        max_value=100,
-        min_value=0,
-        required=True
-    )
-    async def match_result_store(self, ctx: ipy.SlashContext, player: int, district: str, stars: int, destruction: int):
-        await ctx.defer(ephemeral=True)
-
-        match = await Match.find_one(Match.thread == str(ctx.channel.id))
-        if match is None:
-            await ctx.send(f"{ERROR_EMOJI} Unable to fetch a valid match, please make sure to use "
-                           f"this command in a 1v1 thread!", ephemeral=True)
-            return
-        if is_final_match(match):
-            try:
-                await require_source_result_role(ctx, match)
-            except FinalError as error:
-                await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
-                return
-        if reason := result_input_error(match):
-            await ctx.send(f"{ERROR_EMOJI} {reason}", ephemeral=True)
-            return
-        if refusal := await open_run_refusal(match, player):
-            await ctx.send(f"{ERROR_EMOJI} {refusal}", ephemeral=True)
-            return
-
-        # the district must be one of the chosen final districts
-        if district not in (match.final_districts or []):
-            await ctx.send(f"{ERROR_EMOJI} **{district}** is not chosen as part of the match!", ephemeral=True)
-            return
-
-        # if the clicker is a player, they can only store if they are the host for that side
-        player_ids = [p.user_id for p in match.participants]
-        is_player = str(ctx.author.id) in {str(pid) for pid in player_ids if pid}
-        current_host = match.hosts[player]
-        if is_player and str(ctx.author.id) != str(current_host):
-            await ctx.send(f"{ERROR_EMOJI} You cannot store result as one of the players in the match.",
-                           ephemeral=True)
-            return
-
-        # update the participant's result for the specified district
-        district_idx = match.final_districts.index(district) if is_final_match(match) else DISTRICT_INDEX[district]
-        field = f"participants.{player}.result.{district_idx}"
-        write = await update_match(match,
-            {**MatchMessageState.capture(match, player).binding_filter(), "result_operation": None,
-             "$or": [{"autowin_winner_id": None}, {"autowin_completed": True}],
-             field: match.participants[player].result[district_idx]},
-            {"$set": {field: f"{stars}.{destruction}"}},
-        )
-        if not write:
-            fresh = await Match.find_one(Match.token == match.token)
-            reason = result_input_error(fresh) if fresh else None
-            await ctx.send(f"{ERROR_EMOJI} {reason or 'The match changed. Check the current result before retrying.'}",
-                           ephemeral=True)
-            return
-
-        player_id = match.participants[player].user_id
-        await ctx.send(f"{SUCCESS_EMOJI} You have recorded <@{player_id}>'s score on **{district}**.",
-                       ephemeral=True)

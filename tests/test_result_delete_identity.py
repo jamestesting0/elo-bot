@@ -6,6 +6,7 @@ import anyio
 from elo_bot.extensions import data as data_commands
 from elo_bot.config.emojis import SUCCESS_EMOJI
 from tests import _result_retry_store as retry_fixture
+from tests._edit_card_deletion_fixture import EditCardDeletion
 
 
 class TestResultDeleteIdentity(unittest.IsolatedAsyncioTestCase):
@@ -15,6 +16,7 @@ class TestResultDeleteIdentity(unittest.IsolatedAsyncioTestCase):
         self.runtime = retry_fixture.ResultRetryState(self)
         self.runtime.setUp()
         self.data = data_commands.DataCommands(self.runtime.state.bot)
+        self.delete_from_card = EditCardDeletion(self, self.data)
 
     async def test_two_legacy_deletes_cannot_remove_a_replacement_with_the_reused_id(self) -> None:
         first_paused, release_first, second_started, first_completed = (anyio.Event() for _ in range(4))
@@ -36,14 +38,17 @@ class TestResultDeleteIdentity(unittest.IsolatedAsyncioTestCase):
                 player["matches"] = [replacement.to_ref()]
                 player["elo"] = 1100
             first_completed.set()
-        first_ctx = MagicMock(defer=AsyncMock(), send=AsyncMock(side_effect=replace_deleted_record))
-        second_ctx = MagicMock(defer=AsyncMock(side_effect=lambda **_kwargs: second_started.set()), send=AsyncMock())
+        first_ctx = MagicMock(defer=AsyncMock(), edit_origin=AsyncMock(side_effect=replace_deleted_record))
+        second_ctx = MagicMock(defer=AsyncMock(side_effect=lambda **_kwargs: second_started.set()),
+                               edit_origin=AsyncMock())
+        # Both cards were opened on the original record.
+        original = self.runtime.state.records["10"]
         async def first() -> None:
             callers[anyio.get_current_task().id] = "first"
-            await self.data.data_delete_match.callback.func(self.data, first_ctx, "10")
+            await self.delete_from_card(first_ctx, original)
         async def second() -> None:
             callers[anyio.get_current_task().id] = "second"
-            await self.data.data_delete_match.callback.func(self.data, second_ctx, "10")
+            await self.delete_from_card(second_ctx, original)
         with anyio.fail_after(2):
             async with anyio.create_task_group() as tasks:
                 tasks.start_soon(first)
@@ -54,5 +59,5 @@ class TestResultDeleteIdentity(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(self.runtime.state.records), {"10"})
         self.assertEqual(self.runtime.state.records["10"].operation_key, "replacement-match:new-operation")
         self.assertEqual([player["elo"] for player in self.runtime.state.players.values()], [1100, 1100])
-        self.assertFalse(second_ctx.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
-        self.assertIn("already deleted or replaced", second_ctx.send.await_args.args[0])
+        self.assertFalse(second_ctx.edit_origin.await_args.kwargs["content"].startswith(str(SUCCESS_EMOJI)))
+        self.assertIn("already deleted or replaced", second_ctx.edit_origin.await_args.kwargs["content"])

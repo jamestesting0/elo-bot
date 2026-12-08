@@ -1999,67 +1999,6 @@
    "auto_defer": "Missing",
    "autocomplete_callbacks": {},
    "callback": {
-    "name": "data_delete_match"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "DataCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='delete'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='data'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "match_id": "SlashCommandParameter(name='match_id', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "data delete match",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Delete a player's match'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='match'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
     "name": "data_edit_elo"
    },
    "checks": [
@@ -2811,64 +2750,6 @@
    "autocomplete_callbacks": {},
    "callback": {
     "closure": [
-     "final_bracket_create"
-    ],
-    "name": "final_bracket_create"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='Elo Final management commands'>",
-   "dm_permission": false,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "FinalCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='Create and view the Final bracket'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='bracket'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='final'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "final bracket create",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Edit and confirm the seeded bracket'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='create'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "closure": [
      "final_bracket_reset"
     ],
     "name": "final_bracket_reset"
@@ -3085,64 +2966,6 @@
    "autocomplete_callbacks": {},
    "callback": {
     "closure": [
-     "final_end"
-    ],
-    "name": "final_end"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='Elo Final management commands'>",
-   "dm_permission": false,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "FinalCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='final'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "final end",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Archive the completed Final'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='end'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "closure": [
      "final_match_forfeit"
     ],
     "name": "final_match_forfeit"
@@ -3315,70 +3138,6 @@
    ],
    "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Show Final results and corrections'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='matches'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "closure": [
-     "final_player_add"
-    ],
-    "name": "final_player_add"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='Elo Final management commands'>",
-   "dm_permission": false,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "FinalCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='final'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()",
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "nickname": "SlashCommandParameter(name='nickname', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
-    "player": "SlashCommandParameter(name='player', type=<class User>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "final add",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Add a player to the Elo Final'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='add'>",
    "type": "SlashCommand"
   },
   {
@@ -3562,116 +3321,6 @@
    "auto_defer": "Missing",
    "autocomplete_callbacks": {},
    "callback": {
-    "name": "final_predictions_close"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='Elo Final management commands'>",
-   "dm_permission": false,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "FinalCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='Open, close or view predictions'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='predictions'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='final'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "final predictions close",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Manually close prediction submissions'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='close'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "final_predictions_open"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='Elo Final management commands'>",
-   "dm_permission": false,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "FinalCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='Open, close or view predictions'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='predictions'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='final'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "final predictions open",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Open bracket predictions before play'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='open'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
     "closure": [
      "final_predictions_view"
     ],
@@ -3689,7 +3338,7 @@
    "enabled": true,
    "error_callback": null,
    "extension": "FinalCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='Open, close or view predictions'>",
+   "group_description": "<LocalisedDesc: default_locale=english_us, value='View predictions'>",
    "group_name": "<LocalisedName: default_locale=english_us, value='predictions'>",
    "integration_types": [
     "IntegrationType.GUILD_INSTALL"
@@ -3828,64 +3477,6 @@
    ],
    "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Resume unfinished Final updates'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='recover'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "closure": [
-     "final_round_start"
-    ],
-    "name": "final_round_start"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='Elo Final management commands'>",
-   "dm_permission": false,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "FinalCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='Prepare Final rounds'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='round'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='final'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "final round start",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Start every match whose players are known'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='start'>",
    "type": "SlashCommand"
   },
   {
@@ -8565,67 +8156,6 @@
    "auto_defer": "Missing",
    "autocomplete_callbacks": {},
    "callback": {
-    "name": "data_delete_match"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "DataCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='delete'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='data'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "match_id": "SlashCommandParameter(name='match_id', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "data delete match",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Delete a player's match'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='match'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
     "name": "data_edit_elo"
    },
    "checks": [
@@ -9377,64 +8907,6 @@
    "autocomplete_callbacks": {},
    "callback": {
     "closure": [
-     "final_bracket_create"
-    ],
-    "name": "final_bracket_create"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='Elo Final management commands'>",
-   "dm_permission": false,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "FinalCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='Create and view the Final bracket'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='bracket'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='final'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "final bracket create",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Edit and confirm the seeded bracket'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='create'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "closure": [
      "final_bracket_reset"
     ],
     "name": "final_bracket_reset"
@@ -9651,64 +9123,6 @@
    "autocomplete_callbacks": {},
    "callback": {
     "closure": [
-     "final_end"
-    ],
-    "name": "final_end"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='Elo Final management commands'>",
-   "dm_permission": false,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "FinalCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='final'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "final end",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Archive the completed Final'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='end'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "closure": [
      "final_match_forfeit"
     ],
     "name": "final_match_forfeit"
@@ -9881,70 +9295,6 @@
    ],
    "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Show Final results and corrections'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='matches'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "closure": [
-     "final_player_add"
-    ],
-    "name": "final_player_add"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='Elo Final management commands'>",
-   "dm_permission": false,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "FinalCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='final'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()",
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "nickname": "SlashCommandParameter(name='nickname', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
-    "player": "SlashCommandParameter(name='player', type=<class User>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "final add",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Add a player to the Elo Final'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='add'>",
    "type": "SlashCommand"
   },
   {
@@ -10128,116 +9478,6 @@
    "auto_defer": "Missing",
    "autocomplete_callbacks": {},
    "callback": {
-    "name": "final_predictions_close"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='Elo Final management commands'>",
-   "dm_permission": false,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "FinalCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='Open, close or view predictions'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='predictions'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='final'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "final predictions close",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Manually close prediction submissions'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='close'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "final_predictions_open"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='Elo Final management commands'>",
-   "dm_permission": false,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "FinalCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='Open, close or view predictions'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='predictions'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='final'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "final predictions open",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Open bracket predictions before play'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='open'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
     "closure": [
      "final_predictions_view"
     ],
@@ -10255,7 +9495,7 @@
    "enabled": true,
    "error_callback": null,
    "extension": "FinalCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='Open, close or view predictions'>",
+   "group_description": "<LocalisedDesc: default_locale=english_us, value='View predictions'>",
    "group_name": "<LocalisedName: default_locale=english_us, value='predictions'>",
    "integration_types": [
     "IntegrationType.GUILD_INSTALL"
@@ -10394,64 +9634,6 @@
    ],
    "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Resume unfinished Final updates'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='recover'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "closure": [
-     "final_round_start"
-    ],
-    "name": "final_round_start"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='Elo Final management commands'>",
-   "dm_permission": false,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "FinalCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='Prepare Final rounds'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='round'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='final'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "final round start",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Start every match whose players are known'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='start'>",
    "type": "SlashCommand"
   },
   {
@@ -13181,66 +12363,6 @@
    "auto_defer": "Missing",
    "autocomplete_callbacks": {},
    "callback": {
-    "closure": [
-     "match_abort"
-    ],
-    "name": "match_abort"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727,
-       1214058812831694858
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "MatchCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='match'>",
-   "nsfw": false,
-   "options": null,
-   "parameters": {},
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "match abort",
-   "scope": "0",
-   "scopes": [
-    0
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Abort a live match'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='abort'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
     "name": "match_autoqueue"
    },
    "checks": [],
@@ -14442,73 +13564,6 @@
    "auto_defer": "Missing",
    "autocomplete_callbacks": {},
    "callback": {
-    "name": "match_result_store"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727,
-       1214058812831694858
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "MatchCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='result'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='match'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()",
-    "SlashCommandOption()",
-    "SlashCommandOption()",
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "destruction": "SlashCommandParameter(name='destruction', type=<class int>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "district": "SlashCommandParameter(name='district', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "player": "SlashCommandParameter(name='player', type=<class int>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "stars": "SlashCommandParameter(name='stars', type=<class int>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "match result store",
-   "scope": "0",
-   "scopes": [
-    0
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Store the result on a single district'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='store'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
     "name": "match_schedule"
    },
    "checks": [
@@ -14562,70 +13617,6 @@
    ],
    "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Schedule a live match'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='schedule'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "closure": [
-     "match_set_clan"
-    ],
-    "name": "match_set_clan"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727,
-       1214058812831694858
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "MatchCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='set'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='match'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "clan": "SlashCommandParameter(name='clan', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "match set clan",
-   "scope": "0",
-   "scopes": [
-    0
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Set a host clan for the match'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='clan'>",
    "type": "SlashCommand"
   },
   {
@@ -24118,140 +23109,6 @@
          }
         ],
         "type": 1
-       },
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Store the result on a single district",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "store",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [
-           {
-            "name": "Player 1",
-            "name_localizations": null,
-            "value": 0
-           },
-           {
-            "name": "Player 2",
-            "name_localizations": null,
-            "value": 1
-           }
-          ],
-          "description": "The player to store result for",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "player",
-          "name_localizations": null,
-          "required": true,
-          "type": 4
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [
-           {
-            "name": "Capital Peak",
-            "name_localizations": null,
-            "value": "Capital Peak"
-           },
-           {
-            "name": "Wizard Valley",
-            "name_localizations": null,
-            "value": "Wizard Valley"
-           },
-           {
-            "name": "Barbarian Camp",
-            "name_localizations": null,
-            "value": "Barbarian Camp"
-           },
-           {
-            "name": "Balloon Lagoon",
-            "name_localizations": null,
-            "value": "Balloon Lagoon"
-           },
-           {
-            "name": "Builder's Workshop",
-            "name_localizations": null,
-            "value": "Builder's Workshop"
-           },
-           {
-            "name": "Dragon Cliffs",
-            "name_localizations": null,
-            "value": "Dragon Cliffs"
-           },
-           {
-            "name": "Golem Quarry",
-            "name_localizations": null,
-            "value": "Golem Quarry"
-           },
-           {
-            "name": "Skeleton Park",
-            "name_localizations": null,
-            "value": "Skeleton Park"
-           },
-           {
-            "name": "Goblin Mines",
-            "name_localizations": null,
-            "value": "Goblin Mines"
-           }
-          ],
-          "description": "The district that got attacked?",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "district",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "The number of stars the player scored",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": 3,
-          "min_length": null,
-          "min_value": 0,
-          "name": "stars",
-          "name_localizations": null,
-          "required": true,
-          "type": 4
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "The destruction the player scored",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": 100,
-          "min_length": null,
-          "min_value": 0,
-          "name": "destruction",
-          "name_localizations": null,
-          "required": true,
-          "type": 4
-         }
-        ],
-        "type": 1
        }
       ],
       "type": 2
@@ -24262,89 +23119,6 @@
       "name": "set",
       "name_localizations": null,
       "options": [
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Set a host clan for the match",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "clan",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [
-           {
-            "name": "Balloon Moon",
-            "name_localizations": null,
-            "value": "#2RY0QP8GY"
-           },
-           {
-            "name": "Sen's Fortress",
-            "name_localizations": null,
-            "value": "#2JGGGR2QL"
-           },
-           {
-            "name": "BAMBOO DONATER",
-            "name_localizations": null,
-            "value": "#2YVGQ2YQL"
-           },
-           {
-            "name": "2 duals in 1",
-            "name_localizations": null,
-            "value": "#2J9GV29RV"
-           },
-           {
-            "name": "Helper's Forge",
-            "name_localizations": null,
-            "value": "#2J9CYJG88"
-           },
-           {
-            "name": "The Senate",
-            "name_localizations": null,
-            "value": "#2RGULPGUY"
-           },
-           {
-            "name": "Silent Stock",
-            "name_localizations": null,
-            "value": "#2GYQQGPUP"
-           },
-           {
-            "name": "✨✨✨✨✨✨✨✨✨✨",
-            "name_localizations": null,
-            "value": "#2R0VLCRPV"
-           },
-           {
-            "name": "Star ⭐️",
-            "name_localizations": null,
-            "value": "#2RRPQYCQY"
-           },
-           {
-            "name": "Asterism",
-            "name_localizations": null,
-            "value": "#2JYGQG9G0"
-           }
-          ],
-          "description": "The clan that will be used for the match",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "clan",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         }
-        ],
-        "type": 1
-       },
        {
         "contexts": [
          0,
@@ -24740,21 +23514,6 @@
        }
       ],
       "type": 2
-     },
-     {
-      "contexts": [
-       0,
-       1,
-       2
-      ],
-      "description": "Abort a live match",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "abort",
-      "name_localizations": null,
-      "type": 1
      },
      {
       "contexts": [
@@ -28010,47 +26769,6 @@
      {
       "description": "None",
       "description_localizations": null,
-      "name": "delete",
-      "name_localizations": null,
-      "options": [
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Delete a player's match",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "match",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": true,
-          "channel_types": null,
-          "choices": [],
-          "description": "The ID of the match to delete",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "match_id",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         }
-        ],
-        "type": 1
-       }
-      ],
-      "type": 2
-     },
-     {
-      "description": "None",
-      "description_localizations": null,
       "name": "edit",
       "name_localizations": null,
       "options": [
@@ -28629,19 +27347,6 @@
         "contexts": [
          0
         ],
-        "description": "Edit and confirm the seeded bracket",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "create",
-        "name_localizations": null,
-        "type": 1
-       },
-       {
-        "contexts": [
-         0
-        ],
         "description": "Reset an unused bracket",
         "description_localizations": null,
         "integration_types": [
@@ -28784,37 +27489,11 @@
       "type": 2
      },
      {
-      "description": "Open, close or view predictions",
+      "description": "View predictions",
       "description_localizations": null,
       "name": "predictions",
       "name_localizations": null,
       "options": [
-       {
-        "contexts": [
-         0
-        ],
-        "description": "Manually close prediction submissions",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "close",
-        "name_localizations": null,
-        "type": 1
-       },
-       {
-        "contexts": [
-         0
-        ],
-        "description": "Open bracket predictions before play",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "open",
-        "name_localizations": null,
-        "type": 1
-       },
        {
         "contexts": [
          0
@@ -28879,28 +27558,6 @@
       "type": 2
      },
      {
-      "description": "Prepare Final rounds",
-      "description_localizations": null,
-      "name": "round",
-      "name_localizations": null,
-      "options": [
-       {
-        "contexts": [
-         0
-        ],
-        "description": "Start every match whose players are known",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "start",
-        "name_localizations": null,
-        "type": 1
-       }
-      ],
-      "type": 2
-     },
-     {
       "contexts": [
        0
       ],
@@ -28940,19 +27597,6 @@
        0
       ],
       "name": "dashboard",
-      "name_localizations": null,
-      "type": 1
-     },
-     {
-      "contexts": [
-       0
-      ],
-      "description": "Archive the completed Final",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "end",
       "name_localizations": null,
       "type": 1
      },
@@ -29012,51 +27656,6 @@
         "name_localizations": null,
         "required": false,
         "type": 5
-       }
-      ],
-      "type": 1
-     },
-     {
-      "contexts": [
-       0
-      ],
-      "description": "Add a player to the Elo Final",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "add",
-      "name_localizations": null,
-      "options": [
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [],
-        "description": "The player to add",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "player",
-        "name_localizations": null,
-        "required": true,
-        "type": 6
-       },
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [],
-        "description": "Display nickname",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "nickname",
-        "name_localizations": null,
-        "required": false,
-        "type": 3
        }
       ],
       "type": 1
@@ -33705,47 +32304,6 @@
      {
       "description": "None",
       "description_localizations": null,
-      "name": "delete",
-      "name_localizations": null,
-      "options": [
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Delete a player's match",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "match",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": true,
-          "channel_types": null,
-          "choices": [],
-          "description": "The ID of the match to delete",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "match_id",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         }
-        ],
-        "type": 1
-       }
-      ],
-      "type": 2
-     },
-     {
-      "description": "None",
-      "description_localizations": null,
       "name": "edit",
       "name_localizations": null,
       "options": [
@@ -34324,19 +32882,6 @@
         "contexts": [
          0
         ],
-        "description": "Edit and confirm the seeded bracket",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "create",
-        "name_localizations": null,
-        "type": 1
-       },
-       {
-        "contexts": [
-         0
-        ],
         "description": "Reset an unused bracket",
         "description_localizations": null,
         "integration_types": [
@@ -34479,37 +33024,11 @@
       "type": 2
      },
      {
-      "description": "Open, close or view predictions",
+      "description": "View predictions",
       "description_localizations": null,
       "name": "predictions",
       "name_localizations": null,
       "options": [
-       {
-        "contexts": [
-         0
-        ],
-        "description": "Manually close prediction submissions",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "close",
-        "name_localizations": null,
-        "type": 1
-       },
-       {
-        "contexts": [
-         0
-        ],
-        "description": "Open bracket predictions before play",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "open",
-        "name_localizations": null,
-        "type": 1
-       },
        {
         "contexts": [
          0
@@ -34574,28 +33093,6 @@
       "type": 2
      },
      {
-      "description": "Prepare Final rounds",
-      "description_localizations": null,
-      "name": "round",
-      "name_localizations": null,
-      "options": [
-       {
-        "contexts": [
-         0
-        ],
-        "description": "Start every match whose players are known",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "start",
-        "name_localizations": null,
-        "type": 1
-       }
-      ],
-      "type": 2
-     },
-     {
       "contexts": [
        0
       ],
@@ -34635,19 +33132,6 @@
        0
       ],
       "name": "dashboard",
-      "name_localizations": null,
-      "type": 1
-     },
-     {
-      "contexts": [
-       0
-      ],
-      "description": "Archive the completed Final",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "end",
       "name_localizations": null,
       "type": 1
      },
@@ -34707,51 +33191,6 @@
         "name_localizations": null,
         "required": false,
         "type": 5
-       }
-      ],
-      "type": 1
-     },
-     {
-      "contexts": [
-       0
-      ],
-      "description": "Add a player to the Elo Final",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "add",
-      "name_localizations": null,
-      "options": [
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [],
-        "description": "The player to add",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "player",
-        "name_localizations": null,
-        "required": true,
-        "type": 6
-       },
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [],
-        "description": "Display nickname",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "nickname",
-        "name_localizations": null,
-        "required": false,
-        "type": 3
        }
       ],
       "type": 1

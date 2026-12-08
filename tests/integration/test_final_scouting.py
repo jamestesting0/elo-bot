@@ -90,23 +90,19 @@ class TestFinalScouting(FinalUICase):
         panel = player.send.await_args
         self.assertEqual(panel.kwargs["embed"].image.url, base.image)
 
-        ctx = self.context(component=war)
+        ctx = self.context(component=True)
         ctx.channel.id = 777
         ctx.bot = self.bot
         ctx.message = MagicMock(id=555, embeds=[ipy.Embed(title="**Match Started**")])
         ctx.channel.fetch_message = AsyncMock(return_value=ctx.message)
-        # The war button asks first; the typed live command does not. Either way the outcome is what the user sees.
-        confirm = MagicMock(custom_id=PROMPT_CONFIRM, payload_role_ids=frozenset(), defer=AsyncMock(), edit_origin=AsyncMock())
-        if war:
-            ctx.custom_id = f"match_abort|{self.source.token}|0"
-            prompt_context(ctx, MagicMock(wait_for_component=AsyncMock(return_value=MagicMock(ctx=confirm))))
-            callback = self.cog.abort_match_button
-            module = "elo_bot.features.hosting.war.war_start"
-            outcome = confirm.edit_origin
-        else:
-            callback = self.cog.match_abort
-            module = "elo_bot.features.hosting.live.live_start"
-            outcome = ctx.send
+        # Both aborts ask first; the outcome replaces the prompt.
+        confirm = MagicMock(custom_id=PROMPT_CONFIRM, payload_role_ids=frozenset(), defer=AsyncMock(),
+                            edit_origin=AsyncMock())
+        ctx.custom_id = f"match_abort|{self.source.token}|0"
+        prompt_context(ctx, MagicMock(wait_for_component=AsyncMock(return_value=MagicMock(ctx=confirm))))
+        callback = self.cog.abort_match_button
+        module = "elo_bot.features.hosting.war.war_start" if war else "elo_bot.features.hosting.live.live_start"
+        outcome = confirm.edit_origin
         error = ipy.errors.HTTPException(MagicMock(status=502, reason="Bad Gateway")) if publication_fails else None
         # Both aborts edit through the shared mark_match_message_aborted.
         with patch("elo_bot.features.matches.messages.edit_channel_message", new=AsyncMock(side_effect=error)), \
@@ -119,8 +115,7 @@ class TestFinalScouting(FinalUICase):
             else:
                 await callback.callback.func(self.cog, ctx)
                 reported = outcome.await_args
-                self.assertEqual(reported.kwargs["content"] if war else reported.args[0],
-                                 f"{SUCCESS_EMOJI} The match has been aborted.")
+                self.assertEqual(reported.kwargs["content"], f"{SUCCESS_EMOJI} The match has been aborted.")
 
         saved = await Match.get(self.source.id)
         self.assertEqual(saved.scheduled_times, [at, at])

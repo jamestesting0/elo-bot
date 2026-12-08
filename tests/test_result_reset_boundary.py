@@ -11,6 +11,7 @@ from elo_bot.config.emojis import SUCCESS_EMOJI
 from elo_bot.features.players.data_boundary import PlayerDataBoundary
 from elo_bot.db import Match
 from tests import _result_retry_store as retry_fixture
+from tests._edit_card_deletion_fixture import EditCardDeletion
 from tests._patch_sites import MATCH_MODULE_FAMILY, patch_family
 
 
@@ -67,8 +68,11 @@ class TestResultResetBoundary(unittest.IsolatedAsyncioTestCase):
     async def test_operation_record_deletion_queued_before_reset_is_rejected(self) -> None:
         await self.runtime.invoke_record()
         self.runtime.state.player_collection.update_one.reset_mock()
-        await self.resume_after_reset(lambda: self.data.data_delete_match.callback.func(self.data, self.ctx, "11"))
-        self.assert_reset_rejection()
+        delete_from_card = EditCardDeletion(self, self.data)
+        self.ctx.edit_origin = AsyncMock()
+        await self.resume_after_reset(lambda: delete_from_card(self.ctx, self.runtime.state.records["11"]))
+        self.assertIn("Player data was reset or is being reset", self.ctx.edit_origin.await_args.kwargs["content"])
+        self.runtime.state.player_collection.update_one.assert_not_awaited()
         self.assertFalse(self.runtime.match["result_operation"]["cancelled"])
         self.assertEqual(set(self.runtime.state.records), {"10", "11"})
 

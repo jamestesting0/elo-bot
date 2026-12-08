@@ -38,7 +38,7 @@ class TestWarStartStorageRace(unittest.IsolatedAsyncioTestCase):
         runtime = match_module.MatchCommands(self.case.bot)
         with patch.object(match_adapters_module.Match, "thread", ExpressionField("thread"), create=True), \
                 patch.object(match_adapters_module.Match, "find_one", new=AsyncMock(return_value=match)), \
-                patch_sites(('elo_bot.extensions.match.base_store.try_reserve_resource_clan', 'elo_bot.extensions.match.hosting.try_reserve_resource_clan', 'elo_bot.extensions.match.settings.try_reserve_resource_clan', 'elo_bot.features.matches.resources.try_reserve_resource_clan'), new=AsyncMock()) as claim:
+                patch_sites(('elo_bot.extensions.match.base_store.try_reserve_resource_clan', 'elo_bot.extensions.match.hosting.try_reserve_resource_clan', 'elo_bot.features.matches.resources.try_reserve_resource_clan'), new=AsyncMock()) as claim:
             await runtime.match_war_start.callback.func(runtime, self.case.ctx, player=0, clan="#STORE")
 
         self.case.ctx.send.assert_awaited_once()
@@ -56,7 +56,7 @@ class TestWarStartStorageRace(unittest.IsolatedAsyncioTestCase):
             clan_tag="#STORE", slot="Slot 1", reservation_id="PENDING", ready=False,
         )
         match.participants[0].opponent_bases_stored = True
-        with patch_sites(('elo_bot.extensions.match.hosting.claim_resource_clan', 'elo_bot.extensions.match.settings.claim_resource_clan', 'elo_bot.features.matches.resources.claim_resource_clan'), new=AsyncMock()) as claim, \
+        with patch_sites(('elo_bot.extensions.match.hosting.claim_resource_clan', 'elo_bot.features.matches.resources.claim_resource_clan'), new=AsyncMock()) as claim, \
                 patch.object(war_start, "complete_war_start", new=AsyncMock()) as publish:
             # When a manual Start Match tries to start this side.
             with self.assertRaises(war_start.WarStartRefused) as refused:

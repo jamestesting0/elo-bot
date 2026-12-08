@@ -11,13 +11,14 @@ from pymongo.results import DeleteResult, UpdateResult
 
 from elo_bot.extensions import data as data_commands
 from tests import _data_reset_fixture as reset_fixture
+from tests._edit_card_deletion_fixture import EditCardDeletion
 from elo_bot.config.game import BASE_STORE_SLOTS
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from elo_bot.db import Match, MatchPlayerStats, Player, RecordedMatch
 
 
 def context() -> MagicMock:
-    return MagicMock(defer=AsyncMock(), send=AsyncMock())
+    return MagicMock(defer=AsyncMock(), send=AsyncMock(), edit_origin=AsyncMock())
 
 
 class TestDeleteMatchConsistency(unittest.IsolatedAsyncioTestCase):
@@ -45,6 +46,7 @@ class TestDeleteMatchConsistency(unittest.IsolatedAsyncioTestCase):
         for player in self.players.values():
             player._save_state()
         self.cog = data_commands.DataCommands(MagicMock())
+        self.delete_from_card = EditCardDeletion(self, self.cog)
         self.failure_user: str | None = None
         self.fail_delete = False
         self.events: list[str] = []
@@ -106,7 +108,7 @@ class TestDeleteMatchConsistency(unittest.IsolatedAsyncioTestCase):
             raise OperationFailure("injected player update failure")
 
     async def invoke(self, ctx: MagicMock) -> None:
-        await self.cog.data_delete_match.callback.func(self.cog, ctx, "R1")
+        await self.delete_from_card(ctx, self.recorded)
 
     async def test_retry_only_rolls_back_participants_with_the_match_link(self) -> None:
         # Given: Player 2 fails after Player 1's rollback commits.
@@ -115,7 +117,7 @@ class TestDeleteMatchConsistency(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(OperationFailure):
             await self.invoke(failed)
         self.assertEqual([p.elo for p in self.players.values()], [980, 1000])
-        failed.send.assert_not_awaited()
+        failed.edit_origin.assert_not_awaited()
         self.assertNotIn("delete", self.events)
         # When: the same deletion is retried.
         succeeded = context()
@@ -123,7 +125,7 @@ class TestDeleteMatchConsistency(unittest.IsolatedAsyncioTestCase):
         # Then: each original change is reversed exactly once before deletion succeeds.
         self.assertEqual([p.elo for p in self.players.values()], [980, 1020])
         self.assertEqual(self.events, ["111", "222", "delete"])
-        self.assertTrue(succeeded.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
+        self.assertTrue(succeeded.edit_origin.await_args.kwargs["content"].startswith(str(SUCCESS_EMOJI)))
         self.assertEqual([p.matches for p in self.players.values()], [[], []])
         self.assertEqual([p.wins for p in self.players.values()], [7, 7])
 
@@ -154,7 +156,7 @@ class TestDeleteMatchConsistency(unittest.IsolatedAsyncioTestCase):
         failed = context()
         with self.assertRaises(OperationFailure):
             await self.invoke(failed)
-        failed.send.assert_not_awaited()
+        failed.edit_origin.assert_not_awaited()
         self.assertEqual([choice["value"] for choice in self.cog.bot.match_id_choices["all"]], ["R1"])
         self.assertEqual([choice["value"] for choice in self.cog.bot.match_id_choices["111"]], ["R1"])
         self.assertNotIn("delete", self.events)

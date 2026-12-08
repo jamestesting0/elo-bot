@@ -29,18 +29,10 @@ class Bracket:
         await lifecycle.reset_bracket(await self._ongoing_edition(ctx, access="manager"))
         await ctx.send(f"{SUCCESS_EMOJI} Bracket reset. Manage entrants with `/final dashboard`.", ephemeral=True)
 
-    @bracket_group.subcommand(sub_cmd_name="create", sub_cmd_description="Edit and confirm the seeded bracket")
-    @ipy.check(ipy.has_any_role(*LVL1_ROLES))
-    @final_action
-    async def final_bracket_create(self, ctx: SlashContext):
-        await ctx.defer(ephemeral=True)
-        edition = await self._ongoing_edition(ctx, access="manager")
-        await self._open_bracket_editor(ctx, edition)
-
     async def _open_bracket_editor(self, ctx, edition, *, edit=False):
         owner = str(ctx.author.id)
         if edition.state != "REGISTRATION":
-            raise FinalError("This view is outdated. Run `/final bracket create` again.")
+            raise FinalError("This view is outdated. Reopen it from `/final dashboard`.")
         require_lineup_confirmation(edition)
         draft_owner = lifecycle.current_pairing_draft_owner(edition)
         if draft_owner not in {None, owner}:
@@ -62,13 +54,13 @@ class Bracket:
         parts = ctx.custom_id.split("|")
         edition = await self._ongoing_edition(ctx, parts[1], access="manager")
         if len(parts) != 5:
-            raise FinalError("This view is outdated. Run `/final bracket create` again.")
+            raise FinalError("This view is outdated. Reopen it from `/final dashboard`.")
         _, final_id, owner, revision, action = parts
         if owner != str(ctx.author.id) or edition.draft_owner != owner:
             raise FinalError("You cannot interact with another user's components.")
         if (int(revision) != edition.draft_revision or edition.state != "REGISTRATION"
                 or edition.draft_setup_revision != edition.setup_revision):
-            raise FinalError("This view is outdated. Run `/final bracket create` again.")
+            raise FinalError("This view is outdated. Reopen it from `/final dashboard`.")
         match action:
             case "swap":
                 pairs = swapped_pairs(edition, ctx.values)
@@ -93,7 +85,7 @@ class Bracket:
                 await sync_registration_posts(self.bot, edition)
                 return
             case _:
-                raise FinalError("This view is outdated. Run `/final bracket create` again.")
+                raise FinalError("This view is outdated. Reopen it from `/final dashboard`.")
         guild = await member_guild(ctx)
         names = await final_member_names(edition, guild, edition.entrant_ids)
         embed, controls = editor_view(edition, names)

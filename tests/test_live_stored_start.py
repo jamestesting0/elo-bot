@@ -95,7 +95,7 @@ class TestLiveStoredStart(unittest.IsolatedAsyncioTestCase):
             player1_elo=1000, player2_elo=1000,
             reply=live_start.AutomaticLiveStartReply(), stored_reservation_id=PAIR,
         )
-        with patch_sites(('elo_bot.extensions.match.hosting.claim_resource_clan', 'elo_bot.extensions.match.settings.claim_resource_clan', 'elo_bot.features.matches.resources.claim_resource_clan'), new=claim):
+        with patch_sites(('elo_bot.extensions.match.hosting.claim_resource_clan', 'elo_bot.features.matches.resources.claim_resource_clan'), new=claim):
             outcome = await live_start.start_live_match(self.f.bot, self.f.ctx, request)
         self.assertIsInstance(outcome, live_start.LiveStartClanUnavailable)
         self.assertFalse(any(self.f.document["times"]))

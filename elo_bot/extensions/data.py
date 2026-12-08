@@ -582,24 +582,7 @@ class DataCommands(ipy.Extension):
         )
         request_leaderboard_player_reload(self.bot)
 
-    export_group = base.group(name="delete", description="")
-
-    @export_group.subcommand(sub_cmd_name="match", sub_cmd_description="Delete a player's match")
-    @ipy.check(ipy.has_any_role(*LVL1_ROLES))
-    @ipy.slash_option(
-        name="match_id",
-        description="The ID of the match to delete",
-        opt_type=ipy.OptionType.STRING,
-        autocomplete=True,
-        required=True
-    )
-    async def data_delete_match(self, ctx: ipy.SlashContext, match_id: str):
-        data_generation = PLAYER_DATA_BOUNDARY.generation
-        await ctx.defer(ephemeral=True)
-        await ctx.send(await self._delete_match(match_id, data_generation), ephemeral=True)
-
-    async def _delete_match(self, match_id: str, data_generation: int,
-                            expected: ResultRecordSnapshot | None = None) -> str:
+    async def _delete_match(self, match_id: str, data_generation: int, expected: ResultRecordSnapshot) -> str:
         """`expected` is the record an editor showed; a match that changed since then is not deleted."""
         try:
             await guard_result_deletion(match_id)
@@ -630,7 +613,7 @@ class DataCommands(ipy.Extension):
             if not current or current.operation_key != recorded_match.operation_key:
                 return replaced
             # Saving an edit takes this lock too, so the record's contents cannot change after this check.
-            if expected is not None and ResultRecordSnapshot.model_validate(current.model_dump()) != expected:
+            if ResultRecordSnapshot.model_validate(current.model_dump()) != expected:
                 return f"{ERROR_EMOJI} {MATCH_CHANGED}"
             recorded_match = current
             association = {

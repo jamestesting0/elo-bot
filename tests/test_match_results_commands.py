@@ -192,64 +192,6 @@ class TestMatchCommands(MatchCommandsCase):
         )
 
     @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))
-    async def test_match_result_store_allows_finished_war_player_correction(self, mock_match):
-        ctx = MagicMock(spec=ipy.SlashContext)
-        ctx.author.id = 999
-        ctx.channel.id = 123
-        ctx.defer = AsyncMock()
-        ctx.send = AsyncMock()
-
-        match = MagicMock(spec=Match)
-        match.id = PydanticObjectId("000000000000000000000001")
-        match.result_operation = None
-        match.autowin_winner_id = None
-        match.autowin_completed = False
-        match.is_autowin = False
-        match.is_war = True
-        match.final_districts = ["Barbarian Camp", "Skeleton Park", "Dragon Cliffs"]
-        match.times = [100, 200]
-        match.hosts = [None, None]
-        match.host_clans = ["#FIRST", "#SECOND"]
-        match.old_msgs = [123, 456]
-        match.participants = [
-            MagicMock(user_id="111", result=["3.100", "2.90", "2.80"]),
-            MagicMock(user_id="222", result=[None, None, None]),
-        ]
-        match.set = AsyncMock()
-        collection = match.get_pymongo_collection.return_value
-        collection.update_one = AsyncMock(return_value=MagicMock(matched_count=1))
-        mock_match.find_one = AsyncMock(return_value=match)
-
-        await self.cog.match_result_store.callback(
-            ctx, player=0, district="Barbarian Camp", stars=2, destruction=88
-        )
-
-        collection.update_one.assert_awaited_once_with(
-            {"_id": match.id, "is_war": True, "participants.0.user_id": "111", "times.0": 100,
-             "hosts.0": None, "host_clans.0": "#FIRST", "old_msgs.0": 123, "result_operation": None,
-             "$or": [{"autowin_winner_id": None}, {"autowin_completed": True}],
-             "participants.0.result.0": "3.100"},
-            {"$set": {"participants.0.result.0": "2.88"}},
-        )
-        self.assertIn("recorded", ctx.send.call_args[0][0].lower())
-
-        ctx.send.reset_mock()
-        collection.update_one.reset_mock()
-        await self.cog.match_result_store.callback(
-            ctx, player=1, district="Barbarian Camp", stars=2, destruction=90
-        )
-
-        collection.update_one.assert_awaited_once_with(
-            {"_id": match.id, "is_war": True, "participants.1.user_id": "222", "times.1": 200,
-             "hosts.1": None, "host_clans.1": "#SECOND", "old_msgs.1": 456, "result_operation": None,
-             "$or": [{"autowin_winner_id": None}, {"autowin_completed": True}],
-             "participants.1.result.0": None},
-            {"$set": {"participants.1.result.0": "2.90"}},
-        )
-        match.set.assert_not_awaited()
-        self.assertIn("recorded", ctx.send.call_args[0][0].lower())
-
-    @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))
     async def test_result_store_button_allows_finished_war_player_correction(self, mock_match):
         ctx = MagicMock(spec=ipy.ComponentContext)
         ctx.custom_id = "match_result_store|token|0"

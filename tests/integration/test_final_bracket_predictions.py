@@ -37,7 +37,7 @@ class TestFinalBracketPredictions(FinalUICase):
         return await FinalPrediction.get(prediction.id)
 
     async def test_predictions_live_on_the_pinned_bracket_post(self):
-        await self.cog.final_predictions_open.callback.func(self.cog, self.context())
+        await self.press_dashboard(self.cog, self.context(component=True), "open")
         current = await final_for_view()
         bracket = self.posts[current.bracket_message_id]
         self.assertEqual(len(self.posts), 1)
@@ -52,22 +52,20 @@ class TestFinalBracketPredictions(FinalUICase):
         self.assertEqual(len(self.posts), 1)
         self.assertEqual(predictions_field(bracket.edit.await_args.kwargs), "Open · 1 submitted")
         self.assertIn("Prediction submitted", submit.edit.await_args.kwargs["embed"].description)
-        close = self.context()
-        await self.cog.final_predictions_close.callback.func(self.cog, close)
+        closed = await self.press_dashboard(self.cog, self.context(component=True), "close")
         self.assertEqual(predictions_field(bracket.edit.await_args.kwargs), "Closed · 1 submitted")
         self.assertEqual(predict_buttons(bracket.edit.await_args.kwargs), [])
-        self.assertTrue(close.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
+        self.assertEqual(closed["content"], f"{SUCCESS_EMOJI} Predictions closed.")
         self.assertEqual(len(self.posts), 1)
 
     async def test_failed_bracket_update_keeps_predictions_open_and_recovery_publishes_then_cancel_removes_button(self):
         self.channel.send.side_effect, send = (ipy.errors.Forbidden(MagicMock(status=403, reason="Fixture refusal")),
                                                self.channel.send.side_effect)
-        ctx = self.context()
-        await self.cog.final_predictions_open.callback.func(self.cog, ctx)
+        opened = await self.press_dashboard(self.cog, self.context(component=True), "open")
         current = await final_for_view()
         self.assertEqual(current.prediction_state, "OPEN")
         self.assertTrue(current.publication_pending)
-        self.assertIn(str(IMPORTANT_EMOJI), ctx.send.await_args.args[0])
+        self.assertIn(str(IMPORTANT_EMOJI), opened["content"])
         self.channel.send.side_effect = send
         await recover_final(current, bot=self.bot)
         current = await final_for_view()
@@ -81,7 +79,7 @@ class TestFinalBracketPredictions(FinalUICase):
         self.assertEqual(predictions_field(bracket.edit.await_args.kwargs), "Closed · 0 submitted")
 
     async def test_submission_during_bracket_send_stays_pending_until_republished(self):
-        await self.cog.final_predictions_open.callback.func(self.cog, self.context())
+        await self.press_dashboard(self.cog, self.context(component=True), "open")
         prediction = await self.reviewed_prediction()
         current = await final_for_view()
         bracket = self.posts[current.bracket_message_id]

@@ -10,7 +10,7 @@ from elo_bot.features.queue.policy import (
 )
 from elo_bot.config.ids import LVL1_ROLES, STAFF_ROLE
 from elo_bot.db import Player, Queue, ServerState
-from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, SUCCESS_EMOJI
 from tests._patch_sites import patch_sites
 import elo_bot.extensions.match.queue as match_queue_module
 import elo_bot.extensions.queue as queue_extension
@@ -526,6 +526,20 @@ class TestQueueView(unittest.IsolatedAsyncioTestCase):
         # An older view still offering Disable keeps match-making disabled instead of flipping it back.
         await cog.queue_matchmaking_toggle.callback.func(cog, ctx)
         self.assertTrue(state.queue_disabled)
+
+    async def test_toggle_reports_a_saved_change_when_the_view_cannot_refresh(self):
+        state = SimpleNamespace(queue_disabled=False)
+        self.view_patches(state, [])
+        cog = queue_extension.QueueCommands(MagicMock())
+        ctx = MagicMock(custom_id="queue_matchmaking|disable", defer=AsyncMock(), edit_origin=AsyncMock(
+            side_effect=ipy.errors.HTTPException(MagicMock(status=503, reason="Unavailable"))))
+        reply = self.enterContext(patch.object(queue_extension, "reply_privately", new=AsyncMock()))
+
+        await cog.queue_matchmaking_toggle.callback.func(cog, ctx)
+
+        self.assertTrue(state.queue_disabled)
+        reply.assert_awaited_once_with(ctx, f"{IMPORTANT_EMOJI} Match-making is now disabled, but this view could not "
+                                            "refresh. Run `/queue view` to see it.")
 
     async def test_toggle_requires_lvl1_on_any_view(self):
         cog = queue_extension.QueueCommands(MagicMock())

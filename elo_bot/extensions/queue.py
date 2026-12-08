@@ -1,12 +1,15 @@
 import asyncio
+import logging
 import re
 
 import interactions as ipy
 from elo_bot.config.presentation import FOOTER_TEXT
 from elo_bot.discord.embeds import embed_color, footer_image
+from elo_bot.config.emojis import IMPORTANT_EMOJI
 from elo_bot.config.ids import GUILD_IDS, LVL1_ROLES
 from elo_bot.discord.mentions import mention_user
 from elo_bot.discord.decorators import ignore_repeated_clicks
+from elo_bot.discord.interactions import reply_privately
 from elo_bot.discord.members import member_guild
 from elo_bot.db import Queue, ServerState
 from elo_bot.features.queue.policy import QUEUE_MATCH_RANGES, QUEUE_OPERATION_LOCK, QUEUE_TIER_NAMES, QUEUE_TIERS
@@ -56,8 +59,15 @@ class QueueCommands(ipy.Extension):
         await ctx.defer(edit_origin=True)
         async with QUEUE_OPERATION_LOCK:
             await ServerState.update_fields(queue_disabled=disabled)
-        embed, components = await self._queue_view(ctx)
-        await ctx.edit_origin(embed=embed, components=components)
+        try:
+            embed, components = await self._queue_view(ctx)
+            await ctx.edit_origin(embed=embed, components=components)
+        except ipy.errors.HTTPException as error:
+            # The setting is saved; only this view is stale, so say so instead of reporting a failure.
+            logging.warning("Queue view redraw after the match-making toggle failed: %s", type(error).__name__)
+            await reply_privately(ctx, f"{IMPORTANT_EMOJI} Match-making is now "
+                                       f"{'disabled' if disabled else 'enabled'}, but this view could not refresh. "
+                                       "Run `/queue view` to see it.")
 
     async def _queue_view(self, ctx: ipy.InteractionContext) -> tuple[ipy.Embed, list[ipy.ActionRow]]:
         enabled = not (await ServerState.current()).queue_disabled

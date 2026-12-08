@@ -48,6 +48,10 @@ async def store_live_match_results(
     identity = _live_result_identity(match)
     changed = f"{ERROR_EMOJI} The match changed. These results were not saved. Please check the current match."
     lock = result_store.RESULT_AUTOSTORE_LOCKS.setdefault((token, -1), anyio.Lock())
+    # A second run would wait and then ask Helper again; refuse it like the war path does.
+    if lock.locked():
+        await ctx.send(f"{ERROR_EMOJI} A Helper job is already storing this match's results.", ephemeral=False)
+        return
     async with lock:
         source = await Match.find_one(Match.token == token)
         if source is None or source.is_war or len(source.participants) < 2 or _live_result_identity(source) != identity:

@@ -10,7 +10,7 @@ from pymongo.errors import PyMongoError
 import elo_bot.features.hosting.war.result_store as result_store
 from elo_bot.features.hosting.sequential.service import restart_watchers
 from elo_bot.discord.decorators import acknowledge_silently, ignore_repeated_clicks
-from elo_bot.discord.interactions import confirm_prompt, reply_privately
+from elo_bot.discord.interactions import confirm_prompt, payload_roles, reply_privately
 from elo_bot.config.emojis import (
     ERROR_EMOJI,
     IMPORTANT_EMOJI,
@@ -263,13 +263,13 @@ class MatchLifecycleCommands:
     async def delete_thread_button(self, ctx: ipy.ComponentContext):
         await ctx.defer(ephemeral=True)
 
-        user_roles = {int(role.id) for role in ctx.author.roles}
-        if not set(LVL2_ROLES).intersection(user_roles):
+        # The roles this click's own payload carried; Confirm must still carry them.
+        if not set(LVL2_ROLES) & (payload_roles(ctx) or frozenset()):
             await ctx.send(f"{ERROR_EMOJI} You are not allowed to delete the thread.", ephemeral=True)
 
             return
 
-        await delete_thread_after_confirmation(self.bot, ctx)
+        await delete_thread_after_confirmation(self.bot, ctx, roles=LVL2_ROLES)
 
     @ipy.component_callback(re.compile(r"^reveal_opponent\|\w+$"))
     @ignore_repeated_clicks

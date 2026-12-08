@@ -1,5 +1,6 @@
 """Resume cleanup only after Discord has confirmed deletion of the thread."""
 import asyncio
+from collections.abc import Collection
 import logging
 from dataclasses import dataclass
 from weakref import WeakValueDictionary
@@ -31,11 +32,16 @@ class DeletedThreadEffects:
     journal: DeletedThreadCleanup | None
 
 
-async def delete_thread_after_confirmation(bot: ipy.Client, ctx: ipy.InteractionContext) -> None:
-    """Delete the thread `ctx` was used in once the user confirms; blockers and the countdown edit the prompt."""
+async def delete_thread_after_confirmation(
+        bot: ipy.Client, ctx: ipy.InteractionContext, *, roles: Collection[int] = (),
+) -> None:
+    """Delete the thread `ctx` was used in once the user confirms; blockers and the countdown edit the prompt.
+
+    `roles` allowed a component's click; Confirm must still carry them (see `confirm_prompt`).
+    """
     used = await confirm_prompt(
         ctx, "Are you sure that you would like to **delete** the thread? If the match is not finished, deleting it "
-             "will invalidate the match.\n\n*Note: you cannot undo this action.*",
+             "will invalidate the match.\n\n*Note: you cannot undo this action.*", roles=roles,
     )
     if used is None:
         return

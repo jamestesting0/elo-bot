@@ -79,14 +79,16 @@ class MatchBaseCommands:
         return True
 
     @staticmethod
-    async def _remove_match_bases(match: Match, player: int, removed: list[int]) -> bool:
-        """Clear the side's bases in `removed` only while they are unstored and not started on.
+    async def _remove_match_bases(match: Match, player: int, removed: dict[int, str]) -> bool:
+        """Clear the side's bases in `removed` (district index -> the link read there) only while each still holds
+        that link and the side is unstored and not started on.
 
-        A stored-base reservation or a start that commits first wins: this write then matches nothing. Only the
-        removed districts are written, so a base submitted meanwhile for another district stays.
+        A stored-base reservation, a start or a new base that commits first wins: this write then matches nothing.
+        Only districts that held a base are written, so a base submitted meanwhile for an empty district stays.
         """
         opponent = 1 - player
-        query = {"_id": match.id, "is_war": match.is_war,
+        # A legacy row without `is_war` loads as a war, so a war condition also matches the missing field.
+        query = {"_id": match.id, "is_war": {"$ne": False} if match.is_war else False,
                  f"participants.{player}.user_id": match.participants[player].user_id,
                  # Not `None`: Mongo also reads this path as each participant's missing field "1", so a null
                  # condition always matches. A negative condition must hold on every path.
@@ -96,16 +98,14 @@ class MatchBaseCommands:
             query.update({f"times.{side}": match.times[side], f"hosts.{side}": match.hosts[side],
                           f"host_clans.{side}": match.host_clans[side]})
         field = f"participants.{player}.bases"
+        # Each cleared district must still hold the base that was read, which also means the list exists, so the
+        # dotted index never creates an object.
+        query.update({f"{field}.{index}.link": link for index, link in removed.items()})
         update = {"$set": {f"{field}.{index}": None for index in removed}}
         if is_final_match(match):
             query["final_base_page_revision"] = match.final_base_page_revision
             update["$inc"] = {"final_base_page_revision": 1}
-        # A dotted index into a missing list would store an object, so it is written only into a list; a row
-        # stored before the list existed gets the whole (empty) list instead.
-        if await update_match(match, {**query, field: {"$type": "array"}}, update):
-            return True
-        return await update_match(match, {**query, field: {"$exists": False}},
-                                  {**update, "$set": {field: [None] * len(match.participants[player].bases)}})
+        return await update_match(match, query, update)
 
     @staticmethod
     async def _reply_base_submission_requested(ctx: ipy.ComponentContext, both_confirmed: bool) -> None:
@@ -438,6 +438,12 @@ class MatchBaseCommands:
             await ctx.send(f"{ERROR_EMOJI} <@{p.user_id}> does not have any bases for `{district}`.", ephemeral=True)
             return
 
+        # Only districts holding a base are cleared, each only while it still holds that base.
+        indices = range(min(len(p.bases), len(match.final_districts))) if district_index is None else [district_index]
+        removed = {i: p.bases[i].link for i in indices if match.final_districts[i] and p.bases[i]}
+        if not removed:
+            await ctx.send(f"{ERROR_EMOJI} <@{p.user_id}> does not have any bases.", ephemeral=True)
+            return
         if has_override and not await OverrideCode.consume("match", override_code):
             await ctx.send(
                 f"{ERROR_EMOJI} The override code has expired or was already used.",
@@ -445,10 +451,6 @@ class MatchBaseCommands:
             )
             return
 
-        if district_index is None:
-            removed = [i for i in range(min(len(p.bases), len(match.final_districts))) if match.final_districts[i]]
-        else:
-            removed = [district_index]
         for i in removed:
             p.bases[i] = None
         if not await self._remove_match_bases(match, p_idx, removed):

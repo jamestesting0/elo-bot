@@ -324,70 +324,51 @@ class SelfCommands(ipy.Extension):
             return
         await match_commands.store_self_live_bases(ctx, match)
 
-    @store_group.subcommand(sub_cmd_name="result", sub_cmd_description="Store your result with Helper")
-    @ipy.max_concurrency(ipy.Buckets.USER, 1)
+    @store_group.subcommand(sub_cmd_name="result", sub_cmd_description="Store your match result with Helper")
     @ipy.check(has_any(ipy.has_any_role(*LVL2_ROLES), is_automatic_match_thread_member))
     async def self_store_result(self, ctx: ipy.SlashContext) -> None:
-        await ctx.defer(ephemeral=True)
-
+        # The mode decides who sees the outcome: a war side's result is the caller's own, a live result is both
+        # players'. Concurrent requests are serialized by the result store's per-side and per-match locks.
         match = await Match.find_one(Match.thread == str(ctx.channel.id))
+        private = match is None or match.is_war
+        await ctx.defer(ephemeral=private)
+
         participants = match.participants[:2] if match else []
         caller_id = str(ctx.author.id)
         if caller_id not in [participant.user_id for participant in participants]:
-            await ctx.send(f"{ERROR_EMOJI} Only a match participant can store their own result.", ephemeral=True)
+            whose = "their own result" if private else "live match results"
+            await ctx.send(f"{ERROR_EMOJI} Only a match participant can store {whose}.", ephemeral=private)
             return
 
-        player = next(index for index, participant in enumerate(participants) if participant.user_id == caller_id)
-        if not match.is_war:
-            await ctx.send(f"{ERROR_EMOJI} This match is not available for automatic result storage.", ephemeral=True)
+        if match.is_war:
+            player = next(index for index, participant in enumerate(participants) if participant.user_id == caller_id)
+            side = player
+            mode = "war"
+        else:
+            if len(participants) != 2:
+                await ctx.send(f"{ERROR_EMOJI} This match is not available for live result storage.", ephemeral=False)
+                return
+            side = 0
+            mode = "live"
+        if not match.times[side]:
+            await ctx.send(f"{ERROR_EMOJI} This {mode} match has not started yet.", ephemeral=private)
             return
-        if not match.times[player]:
-            await ctx.send(f"{ERROR_EMOJI} This war match has not started yet.", ephemeral=True)
-            return
-        if not match.host_clans[player]:
-            await ctx.send(f"{ERROR_EMOJI} This war match does not have a helper clan yet.", ephemeral=True)
+        if not match.host_clans[side]:
+            await ctx.send(f"{ERROR_EMOJI} This {mode} match does not have a helper clan yet.", ephemeral=private)
             return
         if len(match.final_districts) != 3 or not all(match.final_districts):
-            await ctx.send(f"{ERROR_EMOJI} This match does not have three final districts yet.", ephemeral=True)
+            await ctx.send(f"{ERROR_EMOJI} This match does not have three final districts yet.", ephemeral=private)
             return
 
         match_commands = self.bot.get_ext("MatchCommands")
         if not match_commands:
             await ctx.send(f"{ERROR_EMOJI} Automatic result storage is currently unavailable. Please contact a helper.",
-                           ephemeral=True)
+                           ephemeral=private)
             return
-        await match_commands.store_self_result(ctx, match, player)
-
-    @store_group.subcommand(sub_cmd_name="result-live", sub_cmd_description="Store both live match results with Helper")
-    @ipy.max_concurrency(ipy.Buckets.CHANNEL, 1)
-    @ipy.check(has_any(ipy.has_any_role(*LVL2_ROLES), is_automatic_match_thread_member))
-    async def self_store_result_live(self, ctx: ipy.SlashContext) -> None:
-        await ctx.defer(ephemeral=False)
-
-        match = await Match.find_one(Match.thread == str(ctx.channel.id))
-        participants = match.participants[:2] if match else []
-        if str(ctx.author.id) not in [participant.user_id for participant in participants]:
-            await ctx.send(f"{ERROR_EMOJI} Only a match participant can store live match results.", ephemeral=False)
-            return
-        if match.is_war or len(participants) != 2:
-            await ctx.send(f"{ERROR_EMOJI} This match is not available for live result storage.", ephemeral=False)
-            return
-        if not match.times[0]:
-            await ctx.send(f"{ERROR_EMOJI} This live match has not started yet.", ephemeral=False)
-            return
-        if not match.host_clans[0]:
-            await ctx.send(f"{ERROR_EMOJI} This live match does not have a helper clan yet.", ephemeral=False)
-            return
-        if len(match.final_districts) != 3 or not all(match.final_districts):
-            await ctx.send(f"{ERROR_EMOJI} This match does not have three final districts yet.", ephemeral=False)
-            return
-
-        match_commands = self.bot.get_ext("MatchCommands")
-        if not match_commands:
-            await ctx.send(f"{ERROR_EMOJI} Automatic result storage is currently unavailable. Please contact a helper.",
-                           ephemeral=False)
-            return
-        await match_commands.store_self_live_result(ctx, match)
+        if match.is_war:
+            await match_commands.store_self_result(ctx, match, player)
+        else:
+            await match_commands.store_self_live_result(ctx, match)
 
     @ipy.listen(ipy.events.Startup)
     async def on_start(self) -> None:

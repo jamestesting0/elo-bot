@@ -130,7 +130,7 @@ class EmbedAuditFixture(unittest.IsolatedAsyncioTestCase):
             patch_sites(('elo_bot.extensions.match.lifecycle.append_helper_task', 'elo_bot.extensions.match.hosting.append_helper_task'), new=AsyncMock()),
             patch_sites(('elo_bot.extensions.match.hosting.publish_match_message', 'elo_bot.extensions.match.settings.publish_match_message'), published),
         ):
-            await self.cog.match_war_schedule.callback.func(self.cog, ctx, player=0, timestamp="1700000000")
+            await self.cog.match_schedule.callback.func(self.cog, ctx, player=0, timestamp="1700000000")
 
         embed = published.await_args.kwargs["embed"]
         payload = embed.to_dict()

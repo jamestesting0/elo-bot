@@ -154,7 +154,7 @@ class TestLiveResultPublication(unittest.IsolatedAsyncioTestCase):
         cog = SelfCommands(bot)
         # When: a participant invokes the registered live-result callback.
         with patch.object(helper_store.time, "time", return_value=200):
-            await cog.self_store_result_live.callback.func(cog, ctx)
+            await cog.self_store_result.callback.func(cog, ctx)
         # Then: the HTTP scores, recorded result and original public embed agree before success is shown.
         self.assertEqual(http.create_payloads[0]["type"], "fetch_live_score")
         self.assertEqual(self.runtime.match["result_operation"]["response"], retry_fixture.RESULTS)

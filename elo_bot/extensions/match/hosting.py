@@ -47,7 +47,7 @@ from elo_bot.discord.members import member_guild
 from elo_bot.features.base_store.match_adapters import (
     construct_occupied_slots_error, construct_start_slot_instruction, get_start_base_store_slot_availability,
 )
-from elo_bot.extensions.match.groups import base, war_group
+from elo_bot.extensions.match.groups import base
 from elo_bot.features.base_store.controls import stored_base_control_refusal
 from elo_bot.features.base_store.live import live_stores, ready_live_reservation_id
 from elo_bot.features.base_store.models import (
@@ -455,74 +455,6 @@ class MatchHostingCommands:
                 reservation.release()
             side_reservation.release()
 
-    @war_group.subcommand(sub_cmd_name="start", sub_cmd_description="Start a war-style match instantly")
-    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
-    @ipy.slash_option(
-        name="player",
-        description="The player to schedule match for",
-        opt_type=ipy.OptionType.INTEGER,
-        choices=[
-            ipy.SlashCommandChoice(name="Player 1", value=0),
-            ipy.SlashCommandChoice(name="Player 2", value=1)
-        ],
-        required=True
-    )
-    @ipy.slash_option(
-        name="clan",
-        description="The clan that will be used for the match",
-        opt_type=ipy.OptionType.STRING,
-        choices=HOST_CLAN_CHOICES,
-        required=True
-    )
-    async def match_war_start(self, ctx: ipy.SlashContext | ipy.ComponentContext, player: int,
-                              clan: str, slot: str = None):
-        await self._start_war(ctx, player, clan, slot=slot)
-
-    @war_group.subcommand(sub_cmd_name="autostart", sub_cmd_description="Use Helper to host a war-style match")
-    @ipy.max_concurrency(CHANNEL_USER_CONCURRENCY_BUCKET, 1)
-    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
-    @ipy.slash_option(
-        name="player",
-        description="The player to schedule match for",
-        opt_type=ipy.OptionType.INTEGER,
-        choices=[
-            ipy.SlashCommandChoice(name="Player 1", value=0),
-            ipy.SlashCommandChoice(name="Player 2", value=1)
-        ],
-        required=True
-    )
-    @ipy.slash_option(
-        name="clan",
-        description="Host clan; leave blank to let the bot choose",
-        opt_type=ipy.OptionType.STRING,
-        choices=HOST_CLAN_CHOICES,
-        required=False,
-    )
-    @ipy.slash_option(
-        name="district",
-        description="Rerun one district after this side starts; leave blank to host all",
-        opt_type=ipy.OptionType.STRING,
-        choices=DISTRICT_CHOICES,
-        required=False,
-    )
-    @ipy.slash_option(
-        name="sequential",
-        description="Host all seven Final districts in one Helper job (on by default for Finals)",
-        opt_type=ipy.OptionType.BOOLEAN,
-        required=False,
-    )
-    async def match_war_autostart(self, ctx: ipy.SlashContext, player: int,
-                                  clan: str | None = None,
-                                  district: str | None = None, sequential: bool | None = None):
-        await self._start_war(
-            ctx,
-            player,
-            clan,
-            automatic=True,
-            district=district,
-            sequential=sequential,
-        )
-
     @ipy.component_callback(re.compile(r"^host_clan_select\|\w+\|\d+$"))
     @acknowledge_silently
     @coordinated_match_message
@@ -623,27 +555,6 @@ class MatchHostingCommands:
             return
         if not match.is_war:
             await live_start.publish_live_host_details(ctx, match, embed)
-
-    @war_group.subcommand(sub_cmd_name="schedule", sub_cmd_description="Schedule a match for a specific player")
-    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
-    @ipy.slash_option(
-        name="player",
-        description="The player to schedule match for",
-        opt_type=ipy.OptionType.INTEGER,
-        choices=[
-            ipy.SlashCommandChoice(name="Player 1", value=0),
-            ipy.SlashCommandChoice(name="Player 2", value=1)
-        ],
-        required=True
-    )
-    @ipy.slash_option(
-        name="timestamp",
-        description="A Discord timestamp or a Unix timestamp",
-        opt_type=ipy.OptionType.STRING,
-        required=True
-    )
-    async def match_war_schedule(self, ctx: ipy.SlashContext, player: int, timestamp: str) -> None:
-        await self._schedule_match(ctx, timestamp, player=player)
 
     @ipy.message_context_menu(name="Match War Schedule", scopes=GUILD_IDS)
     @ipy.check(ipy.has_any_role(*LVL2_ROLES))
@@ -894,7 +805,7 @@ class MatchHostingCommands:
             return
         await report(f"{SUCCESS_EMOJI} The match has been aborted.")
 
-    @base.subcommand(sub_cmd_name="start", sub_cmd_description="Start a live match instantly")
+    @base.subcommand(sub_cmd_name="start", sub_cmd_description="Start a match instantly")
     @ipy.check(ipy.has_any_role(*LVL2_ROLES))
     @ipy.slash_option(
         name="clan",
@@ -903,15 +814,38 @@ class MatchHostingCommands:
         choices=HOST_CLAN_CHOICES,
         required=True
     )
-    async def match_start(self, ctx: ipy.SlashContext, clan: str):
+    @ipy.slash_option(
+        name="player",
+        description="War-style: the side to host; leave blank for a live match",
+        opt_type=ipy.OptionType.INTEGER,
+        choices=[
+            ipy.SlashCommandChoice(name="Player 1", value=0),
+            ipy.SlashCommandChoice(name="Player 2", value=1)
+        ],
+        required=False
+    )
+    async def match_start(self, ctx: ipy.SlashContext, clan: str, player: int | None = None):
+        if player is not None:
+            await self._start_war(ctx, player, clan)
+            return
         await self._start_live(
             ctx,
             LivePreflight(clan=clan, automatic=False),
         )
 
-    @base.subcommand(sub_cmd_name="autostart", sub_cmd_description="Use Helper to host a live match")
+    @base.subcommand(sub_cmd_name="autostart", sub_cmd_description="Use Helper to host a match")
     @ipy.max_concurrency(CHANNEL_USER_CONCURRENCY_BUCKET, 1)
     @ipy.check(ipy.has_any_role(*LVL2_ROLES))
+    @ipy.slash_option(
+        name="player",
+        description="War-style: the side to host; leave blank for a live match",
+        opt_type=ipy.OptionType.INTEGER,
+        choices=[
+            ipy.SlashCommandChoice(name="Player 1", value=0),
+            ipy.SlashCommandChoice(name="Player 2", value=1)
+        ],
+        required=False
+    )
     @ipy.slash_option(
         name="clan",
         description="Host clan; leave blank to let the bot choose",
@@ -945,11 +879,19 @@ class MatchHostingCommands:
     async def match_autostart(
             self,
             ctx: ipy.SlashContext,
+            player: int | None = None,
             clan: str | None = None,
             district: str | None = None,
             sequential: bool | None = None,
             attacks_first: int | None = None,
     ) -> None:
+        if player is not None:
+            if attacks_first is not None:
+                await ctx.send(f"{ERROR_EMOJI} `attacks_first` only applies to sequential live hosting.",
+                               ephemeral=True)
+                return
+            await self._start_war(ctx, player, clan, automatic=True, district=district, sequential=sequential)
+            return
         await self._start_live(
             ctx,
             LivePreflight(
@@ -1265,7 +1207,7 @@ class MatchHostingCommands:
             case unreachable:
                 assert_never(unreachable)
 
-    @base.subcommand(sub_cmd_name="schedule", sub_cmd_description="Schedule a live match")
+    @base.subcommand(sub_cmd_name="schedule", sub_cmd_description="Schedule a match")
     @ipy.check(ipy.has_any_role(*LVL2_ROLES))
     @ipy.slash_option(
         name="timestamp",
@@ -1273,8 +1215,18 @@ class MatchHostingCommands:
         opt_type=ipy.OptionType.STRING,
         required=True
     )
-    async def match_schedule(self, ctx: ipy.SlashContext, timestamp: str) -> None:
-        await self._schedule_match(ctx, timestamp)
+    @ipy.slash_option(
+        name="player",
+        description="War-style: the side to host; leave blank for a live match",
+        opt_type=ipy.OptionType.INTEGER,
+        choices=[
+            ipy.SlashCommandChoice(name="Player 1", value=0),
+            ipy.SlashCommandChoice(name="Player 2", value=1)
+        ],
+        required=False
+    )
+    async def match_schedule(self, ctx: ipy.SlashContext, timestamp: str, player: int | None = None) -> None:
+        await self._schedule_match(ctx, timestamp, player=player)
 
     @ipy.message_context_menu(name="Match Schedule", scopes=GUILD_IDS)
     @ipy.check(ipy.has_any_role(*LVL2_ROLES))

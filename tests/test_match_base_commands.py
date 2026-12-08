@@ -25,12 +25,14 @@ class TestMatchCommands(MatchCommandsCase):
             MagicMock(user_id="456", bases=[None, None, None])
         ]
         mock_match_doc.is_war = True
+        mock_match_doc.is_autowin = False
         mock_match_doc.hosts = [None, None]
+        mock_match_doc.times = [None, None]
         mock_match_doc.final_districts = ["Barbarian Camp"]
         mock_match.find_one = AsyncMock(return_value=mock_match_doc)
 
-        # Execute
-        await self.cog.match_base_remove.callback(ctx, player=1, district="Barbarian Camp")
+        # Execute: a player removes their own base.
+        await self.cog.match_base_remove.callback(ctx, district="Barbarian Camp")
 
         # Verify
         mock_match_doc.save_changes.assert_called_once()
@@ -161,7 +163,7 @@ class TestMatchCommands(MatchCommandsCase):
     @patch.object(OverrideCode, "is_valid", new_callable=AsyncMock)
     @patch_sites(('elo_bot.extensions.match.bases.BaseLayout', 'elo_bot.features.matches.attack_bases.BaseLayout', 'elo_bot.features.results.recording.BaseLayout'))
     @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))
-    async def test_match_base_remove_all_checks_effective_player_opponent(
+    async def test_match_base_remove_all_checks_the_opponents_result(
             self, mock_match, mock_base_layout, mock_is_valid):
         ctx = MagicMock(spec=ipy.SlashContext)
         ctx.author.id = 111
@@ -174,6 +176,7 @@ class TestMatchCommands(MatchCommandsCase):
         match.is_autowin = False
         match.is_war = True
         match.hosts = [None, None]
+        match.times = [None, None]
         match.final_districts = ["Barbarian Camp", "Skeleton Park", "Dragon Cliffs"]
         match.participants = [
             MagicMock(user_id="111", result=[None, None, None], bases=[own_base, None, None]),
@@ -184,7 +187,7 @@ class TestMatchCommands(MatchCommandsCase):
         mock_base_layout.find_one = AsyncMock(return_value=None)
         mock_is_valid.return_value = False
 
-        await self.cog.match_base_remove_all.callback(ctx, player=1)
+        await self.cog.match_base_remove.callback(ctx)
 
         self.assertIs(match.participants[0].bases[0], own_base)
         match.save_changes.assert_not_awaited()

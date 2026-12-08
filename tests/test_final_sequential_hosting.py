@@ -562,10 +562,10 @@ class TestLifecycle(unittest.IsolatedAsyncioTestCase):
         self.document.update(state="TERMINAL", open=False, job_status="cancelled", job_id=JOB_ID)
         match = MagicMock(host_clans=[None, None], participants=[MagicMock(result=[None] * 7)] * 2)
         for side, paused, command in (
-            (LIVE_SIDE, [], "/match autostart"),
-            (LIVE_SIDE, [0, 1], "/match autostart"),
-            (1, [], "/match war autostart"),
-            (1, [1], "/match war autostart"),
+            (LIVE_SIDE, [], "Start it again with `/match autostart`."),
+            (LIVE_SIDE, [0, 1], "Start it again with `/match autostart`."),
+            (1, [], "Start it again with `/match autostart` with `player`."),
+            (1, [1], "Start it again with `/match autostart` with `player`."),
         ):
             with self.subTest(side=side, paused=paused):
                 run = as_run({**self.document, "side": side})

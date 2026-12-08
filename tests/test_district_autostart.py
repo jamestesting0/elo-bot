@@ -70,7 +70,7 @@ class TestDistrictAutostartCommands(unittest.IsolatedAsyncioTestCase):
                       new_callable=AsyncMock) as host_district,
         ):
             match_model.find_one = AsyncMock(return_value=match)
-            await self.match_cog.match_war_autostart.callback.func(
+            await self.match_cog.match_autostart.callback.func(
                 self.match_cog,
                 ctx,
                 player=0,
@@ -92,7 +92,7 @@ class TestDistrictAutostartCommands(unittest.IsolatedAsyncioTestCase):
                       new_callable=AsyncMock) as host_district,
         ):
             match_model.find_one = AsyncMock(return_value=match)
-            await self.match_cog.match_war_autostart.callback.func(
+            await self.match_cog.match_autostart.callback.func(
                 self.match_cog,
                 ctx,
                 player=0,
@@ -121,7 +121,7 @@ class TestDistrictAutostartCommands(unittest.IsolatedAsyncioTestCase):
                       new_callable=AsyncMock) as host_district,
         ):
             match_model.find_one = AsyncMock(return_value=match)
-            await self.match_cog.match_war_autostart.callback.func(
+            await self.match_cog.match_autostart.callback.func(
                 self.match_cog,
                 ctx,
                 player=0,
@@ -204,7 +204,7 @@ class TestDistrictAutostartCommands(unittest.IsolatedAsyncioTestCase):
                 ):
                     match_model.find_one = AsyncMock(return_value=match)
                     if is_war:
-                        await self.match_cog.match_war_autostart.callback.func(
+                        await self.match_cog.match_autostart.callback.func(
                             self.match_cog,
                             ctx,
                             **kwargs,

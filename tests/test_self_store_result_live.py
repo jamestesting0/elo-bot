@@ -31,14 +31,7 @@ class TestSelfStoreResultLive(unittest.IsolatedAsyncioTestCase):
     async def invoke(self) -> None:
         with patch("elo_bot.extensions.self_service.Match") as model:
             model.find_one = AsyncMock(return_value=self.match)
-            await self.cog.self_store_result_live.callback.func(self.cog, self.ctx)
-
-    def test_command_registration(self) -> None:
-        command = self.cog.self_store_result_live
-        self.assertEqual(command.resolved_name, "self store result-live")
-        self.assertFalse(command.options)
-        self.assertEqual(command.max_concurrency.bucket, ipy.Buckets.CHANNEL)
-        self.assertEqual(command.max_concurrency.concurrent, 1)
+            await self.cog.self_store_result.callback.func(self.cog, self.ctx)
 
     async def test_either_participant_uses_shared_live_match(self) -> None:
         for caller in (111, 222):
@@ -51,7 +44,7 @@ class TestSelfStoreResultLive(unittest.IsolatedAsyncioTestCase):
 
     async def test_rejects_invalid_match_before_delegation(self) -> None:
         cases = (
-            ("is_war", True), ("times", [None, 100]), ("host_clans", [None, "#OTHER"]),
+            ("times", [None, 100]), ("host_clans", [None, "#OTHER"]),
             ("final_districts", ["Wizard Valley", None, "Dragon Cliffs"]),
             ("final_districts", ["Wizard Valley"]),
             ("participants", [SimpleNamespace(user_id="111")]),
@@ -83,7 +76,7 @@ class TestSelfStoreResultLive(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_uses_existing_access_check(self) -> None:
-        check = self.cog.self_store_result_live.checks[0]
+        check = self.cog.self_store_result.checks[0]
         self.ctx.author.has_role.side_effect = lambda role: role == LVL2_ROLES[0]
         self.assertTrue(await check(self.ctx))
         self.ctx.author.has_role.return_value = False

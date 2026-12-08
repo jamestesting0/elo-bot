@@ -613,21 +613,25 @@ class PlayerCommands(ipy.Extension):
 
         await ctx.edit_origin(embeds=ctx.message.embeds, components=_with_chosen_season(ctx))
 
-    matches_group = base.group(name="matches", description="")
-
-    @matches_group.subcommand(sub_cmd_name="view", sub_cmd_description="To view all matches of a player as a list")
+    @base.subcommand(sub_cmd_name="matches", sub_cmd_description="View a player's matches, newest first")
     @ipy.slash_option(
         name="user",
         description="Player to view (defaults to you)",
         opt_type=ipy.OptionType.USER,
     )
     @ipy.slash_option(
+        name="match_id",
+        description="Open at this match instead of the newest",
+        opt_type=ipy.OptionType.STRING,
+        autocomplete=True,
+    )
+    @ipy.slash_option(
         name="hidden",
         description="Make the bot response hidden or not",
         opt_type=ipy.OptionType.BOOLEAN
     )
-    async def player_matches_view(self, ctx: ipy.SlashContext, user: ipy.User | ipy.Member | None = None,
-                                   hidden: bool = False):
+    async def player_matches(self, ctx: ipy.SlashContext, user: ipy.User | ipy.Member | None = None,
+                             match_id: str | None = None, hidden: bool = False):
         subject = user or ctx.author
         p_doc = await Player.find_one(Player.user_id == str(subject.id), fetch_links=True)
         if not p_doc:
@@ -642,27 +646,30 @@ class PlayerCommands(ipy.Extension):
 
             return
 
-        index = 0
-
         sorted_matches = sorted(p_doc.matches, key=lambda m: int(m.id), reverse=True)
+        index = 0 if match_id is None else next(
+            (position for position, match in enumerate(sorted_matches) if str(match.id) == match_id), None)
+        embed = None
+        if index is not None:
+            try:
+                embed = await construct_match_embed(self.bot, ctx.guild, sorted_matches[index].id, str(subject.id))
+            except KeyError:
+                pass
+        if embed is None:
+            await ctx.send(
+                f"{ERROR_EMOJI} The match data is inconsistent and cannot be displayed. "
+                f"Make sure the match actually exists for this player.",
+                ephemeral=True
+            )
 
-        left_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="◀️️",
-            custom_id=f"match_left|{subject.id}|{index}",
-            disabled=index == 0,
+            return
+
+        action_row = ipy.ActionRow(
+            ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="◀️️", disabled=index == 0,
+                       custom_id=f"match_left|{subject.id}|{index}"),
+            ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="▶️", disabled=index == len(sorted_matches) - 1,
+                       custom_id=f"match_right|{subject.id}|{index}"),
         )
-        right_button = ipy.Button(
-            style=ipy.ButtonStyle.PRIMARY,
-            label="▶️",
-            custom_id=f"match_right|{subject.id}|{index}",
-            disabled=(index == len(p_doc.matches) - 1)
-        )
-        action_row = ipy.ActionRow(left_button, right_button)
-
-        match = sorted_matches[index]
-        embed = await construct_match_embed(self.bot, ctx.guild, match.id, str(subject.id))
-
         await ctx.send(embed=embed, ephemeral=hidden, components=action_row)
 
     @ipy.component_callback(re.compile(r"^match_right\|\w+\|\d+$"))
@@ -697,40 +704,6 @@ class PlayerCommands(ipy.Extension):
         )
         embed = await construct_match_embed(self.bot, ctx.guild, sorted_matches[index].id, user_id)
         await ctx.edit_origin(embed=embed, components=action_row)
-
-    @matches_group.subcommand(sub_cmd_name="search", sub_cmd_description="To search a match of a player")
-    @ipy.slash_option(
-        name="match_id",
-        description="The ID of match to check",
-        opt_type=ipy.OptionType.STRING,
-        autocomplete=True,
-        required=True
-    )
-    @ipy.slash_option(
-        name="user",
-        description="Player to view (defaults to you)",
-        opt_type=ipy.OptionType.USER,
-    )
-    @ipy.slash_option(
-        name="hidden",
-        description="Make the bot response hidden or not",
-        opt_type=ipy.OptionType.BOOLEAN
-    )
-    async def player_matches_search(self, ctx: ipy.SlashContext, match_id: str,
-                                     user: ipy.User | ipy.Member | None = None, hidden: bool = False):
-        subject = user or ctx.author
-        try:
-            embed = await construct_match_embed(self.bot, ctx.guild, match_id, str(subject.id))
-        except KeyError:
-            await ctx.send(
-                f"{ERROR_EMOJI} The match data is inconsistent and cannot be displayed. "
-                f"Make sure the match actually exists for this player.",
-                ephemeral=True
-            )
-
-            return
-
-        await ctx.send(embed=embed, ephemeral=hidden)
 
     @create_async_task
     @lock_files("match_id_choices.dict")

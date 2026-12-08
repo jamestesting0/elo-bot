@@ -178,8 +178,9 @@ official Final result or a completed auto-win) ends its thread messages through 
 message repair applies the same rule, so an auto-win also clears a live match's buttons and its public post's.
 Link buttons such as Watch are never cleared. Live and war aborts share `mark_match_message_aborted`.
 
-**Queue pause.** `/queue disable` stops new joins and scheduled ranked pairing. Players already waiting stay
-in the queue. `/queue enable` lets matchmaking resume; matches already created are not cancelled.
+**Queue pause.** Disable Match-making on `/queue view` stops new joins and scheduled ranked pairing. Players
+already waiting stay in the queue. Enable Match-making lets matchmaking resume; matches already created are not
+cancelled. The view shows the current state and redraws after each click.
 
 ### Selects and modals
 
@@ -297,7 +298,7 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
   sentence, no Host field, `Not assigned` values) to the current layout. Never edit these fields by position.
 - `/match list` shows up to 12 upcoming starts for ranked matches and challenges, earliest first.
   A live match appears once; war sides appear separately. Use the Final views for tournament pairings.
-- `/player profile`, `/player hitrates`, `/player matches view`, and `/player matches search` default to the caller.
+- `/player profile`, `/player hitrates`, and `/player matches` default to the caller.
   Select `user` to view another player. Match ID suggestions follow the selected player.
 - The `/player profile` description lists `**Elo:**`, `**Highest Elo:**`, `**League:**`, `**Rank:**` and
   `**Tokens:**`; its statistics show the player's and opponents' averages side by side
@@ -577,10 +578,10 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   needed. An older Submit Bases button on a Final thread points players to `/match base submit`.
   A player who mentions the staff role in their match thread adds it to the hosting queue.
   A scheduled live match appears once with both players and its shared time. War schedules list each side separately.
-- Leave `clan` blank on `/match autostart` or `/match war autostart` to use an available Helper clan with
+- Leave `clan` blank on `/match autostart` (with `player` for war-style) to use an available Helper clan with
   enough base slots. Autostart prefers an eligible scheduled host clan and uses the clan that holds ready
   stored bases or already hosts a district rerun when applicable. Manual starts require a clan.
-- Final hosting: `/match autostart` and `/match war autostart` run one sequential Helper job for all seven
+- Final hosting: `/match autostart` (with `player` for war-style) runs one sequential Helper job for all seven
   districts unless `sequential:False` or `district:` is given. Live `attacks_first` posts that player's
   challenge first each cycle; blank posts both together. Unsubmitted districts get Excellent library bases.
   Final hosting can start without a schedule, including after a manual abort. Open predictions and a

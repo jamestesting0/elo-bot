@@ -234,7 +234,7 @@ class TestFinalStartWorkflow(FinalScenarioCase):
         _, war = await self.ready(live=False)
         with self.assertRaises(FinalError) as live_on_war:
             await check_final_start(war, None)
-        self.assertIn("/match war autostart", str(live_on_war.exception))
+        self.assertIn("`/match autostart` with `player`", str(live_on_war.exception))
         await war.set({"is_war": False})
         with self.assertRaises(FinalError) as war_on_live:
             await check_final_start(await Match.get(war.id), 0)
@@ -335,10 +335,10 @@ class TestFinalStartWorkflow(FinalScenarioCase):
             patch.object(helper_host.war_start, "sync_stake_notes", new_callable=AsyncMock),
             patch.object(helper_host, "run_helper_host_job", new_callable=AsyncMock) as launch,
         ):
-            await cog.match_war_autostart.callback.func(cog, ctx, player=0)
+            await cog.match_autostart.callback.func(cog, ctx, player=0)
             other = await Clan.find_one({"tag": next_clan})
             await other.set({"availability_str": "Occupied"})
-            await cog.match_war_autostart.callback.func(cog, ctx, player=1)
+            await cog.match_autostart.callback.func(cog, ctx, player=1)
 
         launch.assert_awaited_once()
         payload = launch.await_args.args[2].create_request.payload

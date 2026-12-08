@@ -18,7 +18,7 @@ class TestSelfCommandSurface(unittest.TestCase):
         self.assertCountEqual(
             resolved_names,
             ["self", "self host", "self host live", "self host war", "self re-invite", "self store",
-             "self store base", "self store base-live", "self store result", "self store result-live"],
+             "self store base", "self store base-live", "self store result"],
         )
 
 

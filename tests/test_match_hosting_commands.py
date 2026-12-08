@@ -5,6 +5,7 @@ from aiohttp import web
 import anyio
 import interactions as ipy
 from beanie import PydanticObjectId
+from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.config.ids import MATCH_CHANNEL, STAFF_ROLE
 from elo_bot.db import Match, Participant
 from tests._patch_sites import patch_sites
@@ -220,7 +221,7 @@ class TestMatchCommands(MatchCommandsCase):
                 patch_sites(('elo_bot.extensions.match.bases.assign_bases', 'elo_bot.features.matches.attack_bases.assign_bases'), new_callable=AsyncMock) as mock_assign_bases,
         ):
             mock_coc_client.return_value.get_clan = AsyncMock(return_value=clan_obj)
-            await self.cog.match_war_start.callback(ctx, player=0, clan="#CLAN")
+            await self.cog.match_start.callback(ctx, player=0, clan="#CLAN")
 
         mock_assign_bases.assert_not_awaited()
         mock_start_slots.assert_awaited_once_with("#CLAN", "12345", bot=self.bot)
@@ -673,7 +674,7 @@ class TestMatchCommands(MatchCommandsCase):
         ):
             match_model.find_one = AsyncMock(return_value=match)
 
-            await self.cog.match_war_autostart.callback(
+            await self.cog.match_autostart.callback(
                 ctx,
                 player=1,
                 clan="#CLAN",
@@ -698,14 +699,37 @@ class TestMatchCommands(MatchCommandsCase):
 
         self.assertEqual(command.resolved_name, "match autostart")
         self.assertEqual([str(option.name) for option in command.options],
-                         ["clan", "district", "sequential", "attacks_first"])
+                         ["player", "clan", "district", "sequential", "attacks_first"])
         self.assertFalse(any(option.required for option in command.options))
-        self.assertEqual([choice.value for choice in command.options[3].choices], [0, 1])
-        self.assertEqual([str(option.name) for option in self.cog.match_start.options], ["clan"])
-        self.assertTrue(self.cog.match_start.options[0].required)
+        for option in (command.options[0], command.options[4]):
+            self.assertEqual([choice.value for choice in option.choices], [0, 1])
+        self.assertEqual([str(option.name) for option in self.cog.match_start.options], ["clan", "player"])
+        self.assertEqual([option.required for option in self.cog.match_start.options], [True, False])
+        self.assertEqual([(str(option.name), option.required) for option in self.cog.match_schedule.options],
+                         [("timestamp", True), ("player", False)])
         self.assertEqual(len(command.checks), 1)
         self.assertIs(command.max_concurrency.bucket, match_base_store_module.CHANNEL_USER_CONCURRENCY_BUCKET)
         self.assertEqual(command.max_concurrency.concurrent, 1)
+
+    async def test_player_option_selects_war_style_hosting(self) -> None:
+        cls = type(self.cog)
+        with patch.object(cls, "_start_war", new_callable=AsyncMock) as war, \
+                patch.object(cls, "_start_live", new_callable=AsyncMock) as live:
+            ctx = MagicMock(spec=ipy.SlashContext, send=AsyncMock())
+            await self.cog.match_start.callback.func(self.cog, ctx, clan="#CLAN", player=1)
+            war.assert_awaited_once_with(ctx, 1, "#CLAN")
+            await self.cog.match_autostart.callback.func(self.cog, ctx, player=0, district="D1", sequential=False)
+            war.assert_awaited_with(ctx, 0, None, automatic=True, district="D1", sequential=False)
+            # attacks_first orders a live sequential job's two challenges; a war side has one.
+            await self.cog.match_autostart.callback.func(self.cog, ctx, player=0, sequential=True, attacks_first=1)
+            ctx.send.assert_awaited_once_with(
+                f"{ERROR_EMOJI} `attacks_first` only applies to sequential live hosting.", ephemeral=True)
+            self.assertEqual(war.await_count, 2)
+            live.assert_not_awaited()
+            await self.cog.match_start.callback.func(self.cog, ctx, clan="#CLAN")
+            await self.cog.match_autostart.callback.func(self.cog, ctx, attacks_first=1, sequential=True)
+            self.assertEqual([request.args[1].automatic for request in live.await_args_list], [False, True])
+            self.assertEqual(war.await_count, 2)
 
     async def test_match_autostart_passes_both_reservations_and_human_requester(self) -> None:
         ctx = MagicMock(spec=ipy.SlashContext)

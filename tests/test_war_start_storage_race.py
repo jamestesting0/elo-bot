@@ -39,7 +39,7 @@ class TestWarStartStorageRace(unittest.IsolatedAsyncioTestCase):
         with patch.object(match_adapters_module.Match, "thread", ExpressionField("thread"), create=True), \
                 patch.object(match_adapters_module.Match, "find_one", new=AsyncMock(return_value=match)), \
                 patch_sites(('elo_bot.extensions.match.base_store.try_reserve_resource_clan', 'elo_bot.extensions.match.hosting.try_reserve_resource_clan', 'elo_bot.features.matches.resources.try_reserve_resource_clan'), new=AsyncMock()) as claim:
-            await runtime.match_war_start.callback.func(runtime, self.case.ctx, player=0, clan="#STORE")
+            await runtime.match_start.callback.func(runtime, self.case.ctx, player=0, clan="#STORE")
 
         self.case.ctx.send.assert_awaited_once()
         self.assertIn("Base storage is incomplete", self.case.ctx.send.await_args.args[0])

@@ -3,6 +3,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
 
+from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
+from elo_bot.config.ids import LVL2_ROLES
 from elo_bot.extensions.match import MatchCommands
 from elo_bot.db import BaseLink, Match, OverrideCode, Participant
 from tests._patch_sites import patch_sites
@@ -10,6 +12,7 @@ from tests._patch_sites import patch_sites
 
 BASE_LINK = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AHELPER"
 FUTURE_TIME = 3_000_000_000
+MATCH_SITES = ('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match')
 
 
 class TestMatchBasePermissions(unittest.IsolatedAsyncioTestCase):
@@ -39,6 +42,7 @@ class TestMatchBasePermissions(unittest.IsolatedAsyncioTestCase):
         match.is_autowin = False
         match.is_war = True
         match.times = [FUTURE_TIME, FUTURE_TIME]
+        match.scheduled_times = [FUTURE_TIME, FUTURE_TIME]
         match.hosts = [None, None]
         match.final_districts = ["Barbarian Camp", "Balloon Lagoon", "Dragon Cliffs"]
         match.participants = [
@@ -284,98 +288,133 @@ class TestMatchBasePermissions(unittest.IsolatedAsyncioTestCase):
         match.save_changes.assert_awaited_once()
         self.assertEqual(match.participants[0].bases[0].link, BASE_LINK)
 
-    async def test_remove_allows_a_helper_base_before_opponent_war_start(self) -> None:
-        # Given: the opponent's war is scheduled but has no assigned host yet.
-        ctx = self._context()
-        match = self._match()
-
+    async def remove(self, ctx: MagicMock, match: MagicMock, *, override_valid: bool = False, **options) -> str:
+        """Run `/match base remove` and return its reply; `consume` records whether an override was spent."""
+        self.consume = AsyncMock(return_value=True)
         with (
-            patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match')) as match_model,
-            patch_sites(('elo_bot.extensions.match.bases.BaseLayout', 'elo_bot.features.matches.attack_bases.BaseLayout', 'elo_bot.features.results.recording.BaseLayout')) as base_layout_model,
-            patch.object(OverrideCode, "is_valid", new=AsyncMock(return_value=False)),
+            patch_sites(MATCH_SITES) as match_model,
+            patch.object(OverrideCode, "is_valid", new=AsyncMock(return_value=override_valid)),
+            patch.object(OverrideCode, "consume", new=self.consume),
         ):
             match_model.find_one = AsyncMock(return_value=match)
-            base_layout_model.find_one = AsyncMock(return_value=MagicMock(quality="Good"))
-            # When: the player removes their helper base.
-            await self.cog.match_base_remove.callback.func(
-                self.cog,
-                ctx,
-                player=0,
-                district="Barbarian Camp",
-            )
+            await self.cog.match_base_remove.callback.func(self.cog, ctx, **options)
+        return ctx.send.await_args.args[0]
 
-        # Then: the scheduled timestamp alone does not protect the helper base.
+    @staticmethod
+    def user(user_id: int) -> MagicMock:
+        return MagicMock(id=user_id, mention=f"<@{user_id}>")
+
+    @staticmethod
+    def as_caller(ctx: MagicMock, user_id: int, *, staff: bool = False) -> MagicMock:
+        ctx.author.id = user_id
+        ctx.author.has_role.side_effect = lambda role: staff and role in LVL2_ROLES
+        return ctx
+
+    def opponent_with_base(self, match: MagicMock) -> BaseLink:
+        base = BaseLink(link=BASE_LINK, image="https://example.test/opponent.webp")
+        match.participants[1].bases = [base, None, None]
+        return base
+
+    async def test_who_may_remove_whose_bases(self) -> None:
+        all_removed = f"{SUCCESS_EMOJI} You have successfully removed all bases submitted by <@{{}}>!"
+        cases = [
+            # (caller, staff, player option, expected reply, side whose bases are cleared)
+            ("player, blank player", 111, False, None, all_removed.format(111), 0),
+            ("staff player names self", 111, True, 111, all_removed.format(111), 0),
+            ("player names opponent", 111, False, 222, f"{ERROR_EMOJI} You can only remove your own bases.", None),
+            ("staff player names opponent", 111, True, 222, f"{ERROR_EMOJI} You can only remove your own bases.", None),
+            ("staff, blank player", 333, True, None, f"{ERROR_EMOJI} Select the player whose bases to remove.", None),
+            ("staff names a player", 333, True, 222, all_removed.format(222), 1),
+            ("staff names a stranger", 333, True, 444, f"{ERROR_EMOJI} <@444> is not a player in this match.", None),
+            ("owner names a player", 999_999, False, 222, all_removed.format(222), 1),
+            ("anyone else", 333, False, 222, f"{ERROR_EMOJI} You do not have permission to run this command!", None),
+        ]
+        for label, caller, staff, target, expected, cleared in cases:
+            with self.subTest(label):
+                match = self._match()
+                opponent_base = self.opponent_with_base(match)
+                own_base = match.participants[0].bases[0]
+                ctx = self.as_caller(self._context(), caller, staff=staff)
+                options = {} if target is None else {"player": self.user(target)}
+                self.assertEqual(await self.remove(ctx, match, **options), expected)
+                self.assertEqual(match.participants[0].bases[0], None if cleared == 0 else own_base)
+                self.assertEqual(match.participants[1].bases[0], None if cleared == 1 else opponent_base)
+                self.assertEqual(match.save_changes.await_count, 0 if cleared is None else 1)
+
+    async def test_override_relaxes_timing_but_never_ownership(self) -> None:
+        # Given: the opponent's district result is stored, so only an override code allows removal.
+        match = self._match()
+        opponent_base = self.opponent_with_base(match)
+        match.participants[0].result = [None, None, None]
+        match.participants[1].result = ["3.100", None, None]
+        ctx = self.as_caller(self._context(), 111)
+        # When: the player aims a valid override at the opponent's base.
+        reply = await self.remove(ctx, match, override_valid=True, player=self.user(222), district="Barbarian Camp")
+        # Then: ownership still holds and the code is not spent.
+        self.assertEqual(reply, f"{ERROR_EMOJI} You can only remove your own bases.")
+        self.assertIs(match.participants[1].bases[0], opponent_base)
+        self.consume.assert_not_awaited()
+        # When: they use it on their own base, the finished guard is relaxed and the code is spent.
+        reply = await self.remove(self._context(), match, override_valid=True, district="Barbarian Camp")
+        self.assertEqual(reply, f"{SUCCESS_EMOJI} You have successfully removed <@111>'s base for **Barbarian Camp**")
         self.assertIsNone(match.participants[0].bases[0])
-        match.save_changes.assert_awaited_once()
+        self.consume.assert_awaited_once()
 
-    async def test_remove_all_allows_helper_bases_before_live_start(self) -> None:
-        # Given: a live match is scheduled but has no assigned host yet.
-        ctx = self._context()
+    async def test_finished_district_refuses_without_an_override(self) -> None:
         match = self._match()
-        match.is_war = False
-
-        with (
-            patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match')) as match_model,
-            patch_sites(('elo_bot.extensions.match.bases.BaseLayout', 'elo_bot.features.matches.attack_bases.BaseLayout', 'elo_bot.features.results.recording.BaseLayout')) as base_layout_model,
-            patch.object(OverrideCode, "is_valid", new=AsyncMock(return_value=False)),
-        ):
-            match_model.find_one = AsyncMock(return_value=match)
-            base_layout_model.find_one = AsyncMock(return_value=MagicMock(quality="Good"))
-            # When: the player removes all their bases.
-            await self.cog.match_base_remove_all.callback.func(self.cog, ctx, player=0)
-
-        # Then: the scheduled timestamp alone does not protect helper bases.
-        self.assertEqual(match.participants[0].bases, [None, None, None])
-        match.save_changes.assert_awaited_once()
-
-    async def test_remove_rejects_after_live_match_start(self) -> None:
-        # Given: the live match has an assigned host and is therefore underway.
-        ctx = self._context()
-        match = self._match()
-        match.is_war = False
-        match.hosts = ["333", None]
-
-        with (
-            patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match')) as match_model,
-            patch_sites(('elo_bot.extensions.match.bases.BaseLayout', 'elo_bot.features.matches.attack_bases.BaseLayout', 'elo_bot.features.results.recording.BaseLayout')) as base_layout_model,
-            patch.object(OverrideCode, "is_valid", new=AsyncMock(return_value=False)),
-        ):
-            match_model.find_one = AsyncMock(return_value=match)
-            base_layout_model.find_one = AsyncMock(return_value=None)
-            # When: the player tries to remove a base after the live start.
-            await self.cog.match_base_remove.callback.func(
-                self.cog,
-                ctx,
-                player=0,
-                district="Barbarian Camp",
-            )
-
-        # Then: removal is rejected before persistence.
-        self.assertIsNotNone(match.participants[0].bases[0])
+        match.participants[1].result = ["3.100", None, None]
+        own_base = match.participants[0].bases[0]
+        reply = await self.remove(self._context(), match, district="Barbarian Camp")
+        self.assertEqual(reply, f"{ERROR_EMOJI} You cannot remove a base once the match has been finished.")
+        self.assertIs(match.participants[0].bases[0], own_base)
         match.save_changes.assert_not_awaited()
-        self.assertIn("started", ctx.send.await_args.args[0].lower())
 
-    async def test_remove_all_rejects_after_opponent_war_start(self) -> None:
-        # Given: the host for the opponent's war side is already assigned.
-        ctx = self._context()
-        match = self._match()
-        match.hosts = [None, "333"]
-        original_base = match.participants[0].bases[0]
+    async def test_an_assigned_host_before_the_start_does_not_count_as_started(self) -> None:
+        # The Host button assigns a host before the start; only hosting that began protects the bases.
+        for is_war, hosts in ((True, [None, "333"]), (False, ["333", None])):
+            with self.subTest(is_war=is_war):
+                match = self._match()
+                match.is_war, match.hosts = is_war, hosts
+                reply = await self.remove(self._context(), match, district="Barbarian Camp")
+                self.assertEqual(reply, f"{SUCCESS_EMOJI} You have successfully removed <@111>'s base for **Barbarian Camp**")
+                self.assertIsNone(match.participants[0].bases[0])
+                match.save_changes.assert_awaited_once()
 
-        with (
-            patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match')) as match_model,
-            patch_sites(('elo_bot.extensions.match.bases.BaseLayout', 'elo_bot.features.matches.attack_bases.BaseLayout', 'elo_bot.features.results.recording.BaseLayout')) as base_layout_model,
-            patch.object(OverrideCode, "is_valid", new=AsyncMock(return_value=False)),
-        ):
-            match_model.find_one = AsyncMock(return_value=match)
-            base_layout_model.find_one = AsyncMock(return_value=None)
-            # When: the player tries to remove their bases after the opponent's war start.
-            await self.cog.match_base_remove_all.callback.func(self.cog, ctx, player=0)
+    async def test_started_hosting_refuses_even_with_an_override(self) -> None:
+        # War bases are attacked on the opponent's side, so the opponent's start protects them; a player's own
+        # side starting does not. A live match protects both players' bases once it starts.
+        for is_war, started_side, refused in ((True, 1, True), (True, 0, False), (False, 0, True)):
+            with self.subTest(is_war=is_war, started_side=started_side):
+                match = self._match()
+                match.is_war = is_war
+                match.scheduled_times = [None, None]
+                match.times = [None, None]
+                match.times[started_side] = FUTURE_TIME
+                match.hosts = [None, None]
+                match.hosts[started_side] = "333"
+                own_base = match.participants[0].bases[0]
+                reply = await self.remove(self._context(), match, override_valid=True)
+                if refused:
+                    self.assertEqual(reply, f"{ERROR_EMOJI} You cannot remove bases after the match has started.")
+                    self.assertIs(match.participants[0].bases[0], own_base)
+                    match.save_changes.assert_not_awaited()
+                    self.consume.assert_not_awaited()
+                else:
+                    self.assertEqual(reply, f"{SUCCESS_EMOJI} You have successfully removed all bases submitted by <@111>!")
+                    self.assertEqual(match.participants[0].bases, [None, None, None])
 
-        # Then: removal is rejected before persistence.
-        self.assertIs(match.participants[0].bases[0], original_base)
-        match.save_changes.assert_not_awaited()
-        self.assertIn("started", ctx.send.await_args.args[0].lower())
+    async def test_scheduled_bases_can_be_removed_before_the_start(self) -> None:
+        # A schedule alone does not protect bases: one district, then all of them.
+        for is_war in (True, False):
+            with self.subTest(is_war=is_war):
+                match = self._match()
+                match.is_war = is_war
+                match.participants[0].bases[1] = BaseLink(link=BASE_LINK, image="https://example.test/second.webp")
+                await self.remove(self._context(), match, district="Barbarian Camp")
+                self.assertIsNone(match.participants[0].bases[0])
+                self.assertIsNotNone(match.participants[0].bases[1])
+                await self.remove(self._context(), match)
+                self.assertEqual(match.participants[0].bases, [None, None, None])
 
 
 if __name__ == "__main__":

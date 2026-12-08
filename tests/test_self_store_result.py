@@ -16,6 +16,7 @@ class TestSelfStoreResult(unittest.IsolatedAsyncioTestCase):
         self.bot = MagicMock()
         self.match_commands = MagicMock()
         self.match_commands.store_self_result = AsyncMock()
+        self.match_commands.store_self_live_result = AsyncMock()
         self.match_commands.store_self_bases = AsyncMock()
         self.bot.get_ext.return_value = self.match_commands
         self.cog = SelfCommands(self.bot)
@@ -48,18 +49,26 @@ class TestSelfStoreResult(unittest.IsolatedAsyncioTestCase):
             await self.cog.self_store_result.callback.func(self.cog, ctx)
             return match_model
 
-    def test_registration_has_no_options_and_one_user_limit(self) -> None:
-        # Given the registered result-storage leaf.
+    def test_registration_has_no_options_and_no_shared_bucket(self) -> None:
+        # One decorator bucket would make two war players in one thread wait on each other; the result store's
+        # per-side lock (war) and per-match lock (live) serialize what must not overlap.
         command = self.cog.self_store_result
-
-        # When its machine-consumed registration metadata is inspected.
-        max_concurrency = command.max_concurrency
-
-        # Then it is a zero-option, one-per-user leaf under self store.
         self.assertEqual(command.resolved_name, "self store result")
         self.assertFalse(command.options)
-        self.assertEqual(max_concurrency.bucket, ipy.Buckets.USER)
-        self.assertEqual(max_concurrency.concurrent, 1)
+        self.assertFalse(command.max_concurrency)
+
+    async def test_a_live_match_stores_both_results_publicly(self) -> None:
+        # Before the merge a live match needed `/self store result-live`; the match's own mode now decides.
+        ctx = self.make_context()
+        match = self.make_match()
+        match.is_war = False
+
+        await self.invoke(ctx, match)
+
+        ctx.defer.assert_awaited_once_with(ephemeral=False)
+        self.match_commands.store_self_live_result.assert_awaited_once_with(ctx, match)
+        self.match_commands.store_self_result.assert_not_awaited()
+        ctx.send.assert_not_awaited()
 
     async def test_infers_participant_and_delegates(self) -> None:
         for player, author in ((0, CALLER_ID), (1, "200")):
@@ -92,7 +101,6 @@ class TestSelfStoreResult(unittest.IsolatedAsyncioTestCase):
 
     async def test_rejects_incomplete_match_configuration(self) -> None:
         cases = {
-            "non-war": lambda match: setattr(match, "is_war", False),
             "unstarted-side": lambda match: match.times.__setitem__(0, None),
             "missing-host-clan": lambda match: match.host_clans.__setitem__(0, None),
             "missing-district": lambda match: match.final_districts.__setitem__(2, None),

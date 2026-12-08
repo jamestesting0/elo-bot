@@ -80,7 +80,7 @@ class TestLiveResultStorage(unittest.IsolatedAsyncioTestCase):
             command_model.find_one = AsyncMock(return_value=self.source)
             model.find_one = AsyncMock(side_effect=[self.source, self.fresh])
             players.find_one = AsyncMock(side_effect=[SimpleNamespace(tag=tag) for tag in TAGS])
-            await self.cog.self_store_result_live.callback.func(self.cog, self.ctx)
+            await self.cog.self_store_result.callback.func(self.cog, self.ctx)
 
     async def test_callback_posts_live_payload_and_commits_both_before_success(self) -> None:
         self.ctx.author.id = 222

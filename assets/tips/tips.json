@@ -6,7 +6,7 @@
     "Unable to challenge a player due to high Elo difference? Simply ask the Elo admins for a override code.",
     "Are you finding the Elo bases hard? Besides hosting matches, our 1v1 helpers are also here to teach you meta strategies!",
     "Do not forget to enter for giveaways in <#1214445497109057556>, there are always 2 gold pass giveaways each season!",
-    "Run `/match base remove` if you would like to remove a base you accidentally submitted.",
+    "Run `/match base remove` if you would like to remove a base you accidentally submitted. Leave `district` blank to remove all.",
     "Wondering who the best/||worst|| players here are? Check out `/leaderboard` command!",
     "Use `/base submit` to submit your bases for review and inclusion in the Helper bank. You'll be notified once accepted!",
     "Once you have reached 1200 Elo, you can claim certified attacker role to increase your rizz in the server!",

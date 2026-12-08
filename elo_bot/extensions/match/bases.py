@@ -55,6 +55,7 @@ from elo_bot.core.match_results import is_match_finished
 from elo_bot.integrations.files import discard_file
 from elo_bot.integrations.http import download_file
 from elo_bot.features.matches.controls import check_current_match, update_match
+from elo_bot.features.matches.timing import hosting_started
 
 
 class MatchBaseCommands:
@@ -319,113 +320,19 @@ class MatchBaseCommands:
                         )
                         task.start()
 
-    @base_group.subcommand(sub_cmd_name="remove-all", sub_cmd_description="Remove all bases for a match")
+    @base_group.subcommand(sub_cmd_name="remove", sub_cmd_description="Remove one or all of a player's bases")
     @ipy.slash_option(
         name="player",
-        description="The player to set bases for",
-        opt_type=ipy.OptionType.INTEGER,
-        choices=[
-            ipy.SlashCommandChoice(name="Player 1", value=0),
-            ipy.SlashCommandChoice(name="Player 2", value=1)
-        ],
-        required=True
-    )
-    @ipy.slash_option(
-        name="override_code",
-        description="An override code for privileged removal",
-        opt_type=ipy.OptionType.STRING,
-        min_length=16,
-        max_length=16,
+        description="The player whose bases to remove; leave blank for your own",
+        opt_type=ipy.OptionType.USER,
         required=False
-    )
-    async def match_base_remove_all(self, ctx: ipy.SlashContext, player: int, override_code: str = None):
-        await ctx.defer(ephemeral=True)
-
-        match: Match | None = await Match.find_one(Match.thread == str(ctx.channel.id))
-        if not match:
-            await ctx.send(
-                f"{ERROR_EMOJI} Unable to fetch a valid match, please make sure to use this command in a 1v1 thread!",
-                ephemeral=True
-            )
-            return
-
-        if not await check_current_match(ctx, match):
-            return
-        # permission check: only players, hosts, or bot owner
-        participant_ids = [p.user_id for p in match.participants[:2]]
-        host_ids = (match.hosts or [None, None])
-        is_player = str(ctx.author.id) in participant_ids
-        is_host = str(ctx.author.id) in [h for h in host_ids if h]
-        if not (is_player or is_host or str(ctx.author.id) == str(self.bot.owner.id)):
-            await ctx.send(f"{ERROR_EMOJI} Only the host and the players are allowed to remove the bases.",
-                           ephemeral=True)
-            return
-
-        # resolve the effective target before checking the opponent's result
-        p_idx = 0 if player == 0 else 1
-        if is_player:
-            p_idx = participant_ids.index(str(ctx.author.id))
-        o_idx = 1 - p_idx
-        p: Participant = match.participants[p_idx]  # the player whose bases will be removed
-        o: Participant = match.participants[o_idx]  # opponent
-
-        started_host = match.hosts[o_idx] if match.is_war else match.hosts[0]
-        if started_host:
-            await ctx.send(f"{ERROR_EMOJI} You cannot remove bases after the match has started.", ephemeral=True)
-            return
-
-        # prevent removal if opponent's result is fully submitted (match finished)
-        has_override = await OverrideCode.is_valid("match", override_code)
-        if is_match_finished(match, player=o_idx) and not has_override:
-            await ctx.send(f"{ERROR_EMOJI} You cannot remove a base once the match has been finished.", ephemeral=True)
-            return
-
-        if has_override and not await OverrideCode.consume("match", override_code):
-            await ctx.send(
-                f"{ERROR_EMOJI} The override code has expired or was already used.",
-                ephemeral=True,
-            )
-            return
-
-        for i in range(len(match.final_districts)):
-            base = p.bases[i] if i < len(p.bases) else None
-            if not base:
-                continue
-
-            district = match.final_districts[i] if i < len(match.final_districts) else None
-            if not district:
-                continue
-
-            p.bases[i] = None
-
-        # persist match changes
-        if not await self._save_match_bases(ctx, match, p_idx):
-            return
-
-        # resolve player mention for confirmation
-        player_mention = f"<@{p.user_id}>"
-        await ctx.send(
-            f"{SUCCESS_EMOJI} You have successfully removed all bases submitted by {player_mention}!",
-            ephemeral=True
-        )
-
-    @base_group.subcommand(sub_cmd_name="remove", sub_cmd_description="Remove bases for a match")
-    @ipy.slash_option(
-        name="player",
-        description="The player to set bases for",
-        opt_type=ipy.OptionType.INTEGER,
-        choices=[
-            ipy.SlashCommandChoice(name="Player 1", value=0),
-            ipy.SlashCommandChoice(name="Player 2", value=1)
-        ],
-        required=True
     )
     @ipy.slash_option(
         name="district",
-        description="The base is for which district?",
+        description="The district to remove; leave blank to remove all",
         opt_type=ipy.OptionType.STRING,
         choices=DISTRICT_CHOICES,
-        required=True
+        required=False
     )
     @ipy.slash_option(
         name="override_code",
@@ -435,7 +342,8 @@ class MatchBaseCommands:
         max_length=16,
         required=False
     )
-    async def match_base_remove(self, ctx: ipy.SlashContext, player: int, district: str, override_code: str = None):
+    async def match_base_remove(self, ctx: ipy.SlashContext, player: ipy.User | None = None,
+                                district: str | None = None, override_code: str | None = None):
         await ctx.defer(ephemeral=True)
 
         match: Match | None = await Match.find_one(Match.thread == str(ctx.channel.id))
@@ -448,50 +356,51 @@ class MatchBaseCommands:
 
         if not await check_current_match(ctx, match):
             return
-        # permission: only players, hosts, or bot owner
+        author_id = str(ctx.author.id)
         participant_ids = [p.user_id for p in match.participants[:2]]
-        host_ids = [h for h in (match.hosts or []) if h]
-        if (str(ctx.author.id) not in participant_ids
-                and str(ctx.author.id) not in host_ids
-                and str(ctx.author.id) != str(self.bot.owner.id)):
-            await ctx.send(f"{ERROR_EMOJI} Only the host and the players are allowed to remove the bases.",
-                           ephemeral=True)
+        is_owner = author_id == str(self.bot.owner.id)
+        is_player = author_id in participant_ids
+        if not (is_player or is_owner or any(ctx.author.has_role(role) for role in LVL2_ROLES)):
+            await ctx.send(f"{ERROR_EMOJI} You do not have permission to run this command!", ephemeral=True)
+            return
+        if player is None and not is_player:
+            await ctx.send(f"{ERROR_EMOJI} Select the player whose bases to remove.", ephemeral=True)
+            return
+        target_id = str(player.id) if player else author_id
+        if target_id not in participant_ids:
+            await ctx.send(f"{ERROR_EMOJI} {player.mention} is not a player in this match.", ephemeral=True)
+            return
+        # An override code relaxes timing, never ownership: a player only ever removes their own bases.
+        if is_player and target_id != author_id and not is_owner:
+            await ctx.send(f"{ERROR_EMOJI} You can only remove your own bases.", ephemeral=True)
             return
 
-        # district must be assigned in this match
-        if district not in (match.final_districts or []):
-            await ctx.send(f"{ERROR_EMOJI} **{district}** is not one of the assigned districts!", ephemeral=True)
-            return
-        district_index = match.final_districts.index(district) if is_final_match(match) else DISTRICT_INDEX[district]
-
-        # resolve initial target (by slash option): p = selected player, o = opponent
-        p_idx = 0 if player == 0 else 1
+        p_idx = participant_ids.index(target_id)
         o_idx = 1 - p_idx
-        p: Participant = match.participants[p_idx]
-        o: Participant = match.participants[o_idx]
+        p: Participant = match.participants[p_idx]  # the player whose bases will be removed
+        o: Participant = match.participants[o_idx]  # opponent, who attacks these bases
 
-        # if invoker is a player, force-removal on their own bases
-        has_override = await OverrideCode.is_valid("match", override_code)
-        if (str(ctx.author.id) in participant_ids and str(ctx.author.id) != str(self.bot.owner.id) and
-                not has_override):
-            p_idx = participant_ids.index(str(ctx.author.id))
-            o_idx = 1 - p_idx
-            p, o = match.participants[p_idx], match.participants[o_idx]
-
-        started_host = match.hosts[o_idx] if match.is_war else match.hosts[0]
-        if started_host:
+        if hosting_started(match, o_idx) if match.is_war else hosting_started(match):
             await ctx.send(f"{ERROR_EMOJI} You cannot remove bases after the match has started.", ephemeral=True)
             return
 
-        # block if opponent has a result recorded for this district (match finished for that slot)
-        if (((getattr(match, "is_autowin", False) is True) or
-             (o.result and len(o.result) > district_index and o.result[district_index])) and
-                not has_override):
+        has_override = await OverrideCode.is_valid("match", override_code)
+        district_index = None
+        if district is None:
+            finished = is_match_finished(match, player=o_idx)
+        else:
+            if district not in (match.final_districts or []):
+                await ctx.send(f"{ERROR_EMOJI} **{district}** is not one of the assigned districts!", ephemeral=True)
+                return
+            district_index = (match.final_districts.index(district) if is_final_match(match)
+                              else DISTRICT_INDEX[district])
+            finished = match.is_autowin is True or bool(o.result and len(o.result) > district_index
+                                                         and o.result[district_index])
+        if finished and not has_override:
             await ctx.send(f"{ERROR_EMOJI} You cannot remove a base once the match has been finished.", ephemeral=True)
             return
 
-        # ensure target has a base at this district
-        if not (p.bases and len(p.bases) > district_index and p.bases[district_index]):
+        if district_index is not None and not (p.bases and len(p.bases) > district_index and p.bases[district_index]):
             await ctx.send(f"{ERROR_EMOJI} <@{p.user_id}> does not have any bases for `{district}`.", ephemeral=True)
             return
 
@@ -502,15 +411,21 @@ class MatchBaseCommands:
             )
             return
 
-        # remove base and persist to Mongo
-        p.bases[district_index] = None
+        if district_index is None:
+            for i in range(min(len(p.bases), len(match.final_districts))):
+                if match.final_districts[i]:
+                    p.bases[i] = None
+        else:
+            p.bases[district_index] = None
         if not await self._save_match_bases(ctx, match, p_idx, district=district_index):
             return
 
-        await ctx.send(
-            f"{SUCCESS_EMOJI} You have successfully removed <@{p.user_id}>'s base for **{district}**",
-            ephemeral=True
-        )
+        if district_index is None:
+            await ctx.send(f"{SUCCESS_EMOJI} You have successfully removed all bases submitted by <@{p.user_id}>!",
+                           ephemeral=True)
+        else:
+            await ctx.send(f"{SUCCESS_EMOJI} You have successfully removed <@{p.user_id}>'s base for **{district}**",
+                           ephemeral=True)
 
     @base_group.subcommand(sub_cmd_name="set", sub_cmd_description="Set bases for the match")
     @ipy.check(ipy.has_any_role(*LVL2_ROLES))

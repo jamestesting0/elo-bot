@@ -6,8 +6,9 @@ import interactions as ipy
 import asyncio
 
 from elo_bot.features.queue.policy import (
-    QUEUE_TIER_AGED, QUEUE_TIER_MIXED, QUEUE_TIER_PRIORITY, QUEUE_TIER_NORMAL,
+    QUEUE_OPERATION_LOCK, QUEUE_TIER_AGED, QUEUE_TIER_MIXED, QUEUE_TIER_PRIORITY, QUEUE_TIER_NORMAL,
 )
+from elo_bot.config.ids import LVL1_ROLES, STAFF_ROLE
 from elo_bot.db import Player, Queue, ServerState
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from tests._patch_sites import patch_sites
@@ -453,7 +454,8 @@ class TestQueueView(unittest.IsolatedAsyncioTestCase):
         cog = queue_extension.QueueCommands(MagicMock())
 
         with patch.object(queue_extension, "Queue", MagicMock(find_one=AsyncMock(side_effect=queues))), \
-                patch.object(queue_extension, "member_guild", new=AsyncMock(return_value=guild)):
+                patch.object(queue_extension, "member_guild", new=AsyncMock(return_value=guild)), \
+                patch.object(ServerState, "current", new=AsyncMock(return_value=SimpleNamespace(queue_disabled=False))):
             callback = queue_extension.QueueCommands.queue_view.callback
             await getattr(callback, "func", callback)(cog, ctx)
 
@@ -467,3 +469,69 @@ class TestQueueView(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(len(fields[3].value), 1024)
         self.assertEqual(lines[-1], f"*…and {80 - (len(lines) - 1)} more*")
         self.assertTrue(all(line.endswith(" · <t:1900000000:R>") for line in lines[:-1]))
+
+    def view_patches(self, state, events):
+        empty = SimpleNamespace(players=[], entered_at={})
+
+        async def update(**fields):
+            self.assertTrue(QUEUE_OPERATION_LOCK.locked())
+            for key, value in fields.items():
+                setattr(state, key, value)
+            events.append(fields)
+
+        async def find_queue(*_args, **_kwargs):
+            events.append("read queue")
+            return empty
+
+        self.enterContext(patch.object(ServerState, "current", new=AsyncMock(return_value=state)))
+        self.enterContext(patch.object(ServerState, "update_fields", new=update))
+        self.enterContext(patch.object(queue_extension, "Queue", MagicMock(find_one=find_queue)))
+
+    @staticmethod
+    def toggle(payload) -> tuple[str, str]:
+        [row] = payload["components"]
+        [button] = row.components
+        return button.label, button.custom_id
+
+    async def test_view_shows_match_making_and_the_button_that_changes_it(self):
+        for disabled, line, toggle in (
+                (False, "**Match-making:** Enabled", ("Disable Match-making", "queue_matchmaking|disable")),
+                (True, "**Match-making:** Disabled", ("Enable Match-making", "queue_matchmaking|enable"))):
+            with self.subTest(disabled=disabled):
+                self.view_patches(SimpleNamespace(queue_disabled=disabled), [])
+                ctx = MagicMock(defer=AsyncMock(), send=AsyncMock())
+                cog = queue_extension.QueueCommands(MagicMock())
+                await cog.queue_view.callback.func(cog, ctx)
+                self.assertEqual(ctx.send.await_args.kwargs["embed"].description, line)
+                self.assertEqual(self.toggle(ctx.send.await_args.kwargs), toggle)
+
+    async def test_toggle_saves_under_the_queue_lock_then_redraws_the_view(self):
+        state, events = SimpleNamespace(queue_disabled=False), []
+        self.view_patches(state, events)
+        cog = queue_extension.QueueCommands(MagicMock())
+        ctx = MagicMock(custom_id="queue_matchmaking|disable", edit_origin=AsyncMock())
+        ctx.defer = AsyncMock(side_effect=lambda **_: events.append("defer"))
+
+        await cog.queue_matchmaking_toggle.callback.func(cog, ctx)
+
+        self.assertTrue(state.queue_disabled)
+        # Deferred first: the redraw reads every tier and fetches its members.
+        self.assertEqual(events[:2], ["defer", {"queue_disabled": True}])
+        self.assertEqual(events[2:], ["read queue"] * 4)
+        ctx.defer.assert_awaited_once_with(edit_origin=True)
+        redrawn = ctx.edit_origin.await_args.kwargs
+        self.assertEqual(redrawn["embed"].description, "**Match-making:** Disabled")
+        self.assertEqual(self.toggle(redrawn), ("Enable Match-making", "queue_matchmaking|enable"))
+
+        # An older view still offering Disable keeps match-making disabled instead of flipping it back.
+        await cog.queue_matchmaking_toggle.callback.func(cog, ctx)
+        self.assertTrue(state.queue_disabled)
+
+    async def test_toggle_requires_lvl1_on_any_view(self):
+        cog = queue_extension.QueueCommands(MagicMock())
+        [check] = cog.queue_matchmaking_toggle.checks
+        for role, allowed in ((LVL1_ROLES[-1], True), (STAFF_ROLE, False)):
+            with self.subTest(role=role):
+                ctx = MagicMock(guild=MagicMock())
+                ctx.author.has_role.side_effect = lambda *roles, role=role: role in roles
+                self.assertEqual(await check(ctx), allowed)

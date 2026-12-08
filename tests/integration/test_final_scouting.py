@@ -619,7 +619,6 @@ class TestFinalScouting(FinalUICase):
 
         ctx = self.player(0)
         with patch("elo_bot.extensions.match.bases.OverrideCode.is_valid", side_effect=check_override):
-            await self.cog.match_base_remove.callback.func(self.cog, ctx, player=0,
-                                                            district=self.source.final_districts[1])
+            await self.cog.match_base_remove.callback.func(self.cog, ctx, district=self.source.final_districts[1])
         self.assertTrue(ctx.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
         self.assertEqual((await Match.get(self.source.id)).participants[0].bases[:2], [scout, None])

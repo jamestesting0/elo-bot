@@ -887,11 +887,11 @@ async def _continuation_options(
         return None
     current_clan = match.host_clans[_start_side(run)]
     if not current_clan:
-        subject, command = (("This match", "/match autostart") if run.side == LIVE_SIDE
-                            else ("This side", "/match war autostart"))
+        subject, command = (("This match", "`/match autostart`") if run.side == LIVE_SIDE
+                            else ("This side", "`/match autostart` with `player`"))
         paused = any(side in match.final_scouting_paused_sides for side in result_sides(run.side))
         reason = "was aborted" if paused else "has no active host"
-        await ctx.send(f"{ERROR_EMOJI} {subject} {reason}. Start it again with `{command}`.",
+        await ctx.send(f"{ERROR_EMOJI} {subject} {reason}. Start it again with {command}.",
                        ephemeral=True)
         return None
     if current_clan != run.host_clan_tag:

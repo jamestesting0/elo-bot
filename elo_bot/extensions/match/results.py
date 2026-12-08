@@ -792,7 +792,7 @@ class MatchResultCommands:
             )
             return
         await ctx.send(
-            f"{SUCCESS_EMOJI} The match results are resubmitted, please use `/player matches ...` "
+            f"{SUCCESS_EMOJI} The match results are resubmitted, please use `/player matches` "
             f"and `/player profile` commands to double check if everything was done correctly.",
             ephemeral=True,
         )

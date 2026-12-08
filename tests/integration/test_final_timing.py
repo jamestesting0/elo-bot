@@ -120,7 +120,7 @@ class TestFinalTiming(FinalScenarioCase):
     async def test_war_side_can_start_when_only_the_other_side_is_scheduled(self):
         market = await open_market(await final_for_view(), "QF1")
         source = await schedule_final_match(self.source, 1700000000, player=0)
-        with self.assertRaisesRegex(FinalError, "/match war start"):
+        with self.assertRaisesRegex(FinalError, "Use `/match start` or `/match autostart` with `player`"):
             await accept_final_start(source, "host", player=None)
         self.assertEqual((await FinalBettingMarket.get(market.id)).state, "OPEN")
         await accept_final_start(source, "host", player=1)
@@ -153,7 +153,7 @@ class TestFinalTiming(FinalScenarioCase):
         self.assertEqual(saved.times, [None, None])
         with self.assertRaises(FinalError):
             await schedule_final_match(saved, 1700003600)
-        with self.assertRaisesRegex(FinalError, "/match war start"):
+        with self.assertRaisesRegex(FinalError, "Use `/match start` or `/match autostart` with `player`"):
             await accept_final_start(saved, "host", player=None)
 
     async def test_each_war_side_keeps_its_accepted_start_without_reclosing_market(self):

@@ -86,7 +86,7 @@ class TestRaidWeekendStarts(unittest.IsolatedAsyncioTestCase):
         self.schedule = self.enterContext(patch.object(helper_host.result_store_task, "schedule_automatic_result_store"))
 
     async def war(self, *, automatic=False, player=0, clan=CLAN) -> None:
-        command = self.f.runtime.match_war_autostart if automatic else self.f.runtime.match_war_start
+        command = self.f.runtime.match_autostart if automatic else self.f.runtime.match_start
         await command.callback.func(self.f.runtime, self.f.ctx, player=player, clan=clan)
 
     async def live(self, clan=CLAN) -> None:
@@ -313,7 +313,7 @@ class TestRaidWeekendStarts(unittest.IsolatedAsyncioTestCase):
 
     async def test_autostart_uses_stored_http_job_and_never_uploads_layouts(self) -> None:
         self.f.jobs(["succeeded"], "host_war_match_on_stored")
-        await self.f.runtime.match_war_autostart.callback.func(self.f.runtime, self.f.ctx, player=1)
+        await self.f.runtime.match_autostart.callback.func(self.f.runtime, self.f.ctx, player=1)
         self.assertEqual(self.f.http.create_payloads, [{
             "type": "host_war_match_on_stored", "requested_by": "333", "payload": {
                 "host_clan_tag": CLAN, "player_tag": "#PLAYER", "districts": DISTRICTS,

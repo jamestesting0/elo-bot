@@ -1,4 +1,5 @@
 """After an inventory pick opens the use form, the panel is redrawn without the pick's own interaction token."""
+import asyncio
 import unittest
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
@@ -135,6 +136,30 @@ class TestUseFormRedraw(unittest.IsolatedAsyncioTestCase):
                                                      components=self.controls)
                 self.http.edit_interaction_message.assert_not_awaited()
                 self.channel_edit.assert_not_awaited()
+
+    async def test_a_redraw_in_flight_lands_before_the_forms_receipt(self) -> None:
+        # The pick's redraw was already sent when the form was submitted; the receipt must not land under it.
+        await self.open_hidden_inventory("slash-token")
+        order, sent, release = [], asyncio.Event(), asyncio.Event()
+
+        async def slow_redraw(*_args) -> None:
+            order.append("redraw sent")
+            sent.set()
+            await release.wait()
+            order.append("redraw landed")
+
+        self.http.edit_interaction_message.side_effect = slow_redraw
+        submit = self.submission()
+        submit.edit.side_effect = lambda *_a, **_k: order.append("receipt")
+        pick = asyncio.create_task(self.pick("pick-token", hidden=True))
+        await sent.wait()
+        form = asyncio.create_task(self.submit_form(submit))
+        for _ in range(5):
+            await asyncio.sleep(0)
+        release.set()
+        await asyncio.gather(pick, form)
+
+        self.assertEqual(order, ["redraw sent", "redraw landed", "receipt"])
 
     async def test_without_a_live_token_the_panel_refreshes_and_the_next_pick_opens_the_form(self) -> None:
         await self.open_hidden_inventory("slash-token")

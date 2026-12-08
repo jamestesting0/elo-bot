@@ -15,7 +15,7 @@ from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, LOADING_EMOJI, S
 from elo_bot.discord.interactions import reply_privately
 from elo_bot.discord.message_edits import edit_channel_message
 from elo_bot.discord.panel_tokens import (
-    claim_redraw, is_latest_redraw, panel_token, remember_panel_token, remember_updated_panel,
+    claim_redraw, is_latest_redraw, panel_edit_lock, panel_token, remember_panel_token, remember_updated_panel,
 )
 from elo_bot.discord.pagination import (
     InvalidPageError, build_page_button, build_page_jump_modal, clamp_page, parse_page_number,
@@ -238,17 +238,18 @@ class TokenCommands(ipy.Extension):
         await ctx.send_modal(use_form(item, wallet.inventory.get(item, 0), str(ctx.author.id), page))
         # Discord sends nothing when the option a dismissed form left selected is picked again, so the panel is
         # redrawn now, never with this select's own token, which answered with the form.
-        if not is_latest_redraw(ctx.message.id, claim):
-            return
-        try:
-            if token is None:
-                # A public panel is the bot's own message, which the bot token can always edit.
-                await edit_channel_message(ctx.message, content="", embed=embed, components=controls)
-            else:
-                payload = process_message_payload(content="", embeds=[embed], components=controls)
-                await ctx.client.http.edit_interaction_message(payload, ctx.client.app.id, token, "@original")
-        except ipy.errors.HTTPException as error:
-            logging.warning("Token inventory redraw after the use form failed: %s", type(error).__name__)
+        async with panel_edit_lock(ctx.message.id):
+            if not is_latest_redraw(ctx.message.id, claim):
+                return
+            try:
+                if token is None:
+                    # A public panel is the bot's own message, which the bot token can always edit.
+                    await edit_channel_message(ctx.message, content="", embed=embed, components=controls)
+                else:
+                    payload = process_message_payload(content="", embeds=[embed], components=controls)
+                    await ctx.client.http.edit_interaction_message(payload, ctx.client.app.id, token, "@original")
+            except ipy.errors.HTTPException as error:
+                logging.warning("Token inventory redraw after the use form failed: %s", type(error).__name__)
 
     @ipy.modal_callback(re.compile(r"^tokenuse\|[a-z_]+\|\d+\|\d+$"))
     async def token_use_form(self, ctx: ipy.ModalContext, amount: str, district: list[str] | str | None = None):
@@ -284,7 +285,16 @@ class TokenCommands(ipy.Extension):
         hidden = ctx.message is not None and bool(ctx.message.flags & ipy.MessageFlags.EPHEMERAL)
         embed, controls = await self._item_view(ctx, await self._wallet(ctx), "inventory", page, hidden=hidden,
                                                 user=ctx.author)
-        await ctx.edit(ctx.message, content=content, embed=embed, components=controls)
+        await self._edit_submitted_panel(ctx, content=content, embed=embed, components=controls)
+
+    @staticmethod
+    async def _edit_submitted_panel(ctx: ipy.ModalContext, **kwargs) -> None:
+        """Edit the panel the form was opened from, after any older redraw of it still in flight."""
+        if ctx.message is None:
+            await ctx.edit(ctx.message, **kwargs)
+            return
+        async with panel_edit_lock(ctx.message.id):
+            await ctx.edit(ctx.message, **kwargs)
 
     async def _use_items(self, ctx: ipy.ModalContext, wallet: TokenWallet, item: TokenItem, count: int,
                          district: str | None) -> str:
@@ -293,7 +303,8 @@ class TokenCommands(ipy.Extension):
         try:
             if item is TokenItem.EXP and count == 1:
                 # One potion keeps the panel's immediate grant, with its pending state.
-                await ctx.edit(ctx.message, content=f"{LOADING_EMOJI} Granting 3,000 server EXP...", components=[])
+                await self._edit_submitted_panel(ctx, content=f"{LOADING_EMOJI} Granting 3,000 server EXP...",
+                                                 components=[])
                 use = await redeem_exp(wallet, f"use:{ctx.id}")
                 return (f"{SUCCESS_EMOJI} EXP Potion queued." if use.state == "queued"
                         else f"{SUCCESS_EMOJI} Granted 3,000 server EXP.")

@@ -6,11 +6,14 @@ drew it: the slash command's response (its `@original` is the panel) or a compon
 with an update of the panel (its `@original` is the component's message).
 
 A redraw that waits on Discord can land after a newer one, so a panel's redraws also claim a number in order;
-a claim superseded while its redraw waited is skipped.
+a claim superseded while its redraw waited is skipped. A redraw already sent is not recalled, so the panel's edits
+also hold its edit lock: a newer edit waits until an older one in flight has landed.
 """
 import itertools
 import time
+from weakref import WeakValueDictionary
 
+import anyio
 import interactions as ipy
 
 # Discord keeps an interaction token valid for 15 minutes; stop using one a minute early.
@@ -19,6 +22,7 @@ TOKEN_LIFETIME = 14 * 60
 _tokens: dict[int, tuple[str, float]] = {}
 _claims = itertools.count(1)
 _latest_claims: dict[int, tuple[int, float]] = {}
+_edit_locks: WeakValueDictionary[int, anyio.Lock] = WeakValueDictionary()
 
 
 def _now() -> float:
@@ -62,3 +66,8 @@ def claim_redraw(message_id: int | str) -> int:
 def is_latest_redraw(message_id: int | str, claim: int) -> bool:
     entry = _latest_claims.get(int(message_id))
     return entry is None or entry[0] == claim
+
+
+def panel_edit_lock(message_id: int | str) -> anyio.Lock:
+    """Held across each edit of the panel, so edits land in the order they were made."""
+    return _edit_locks.setdefault(int(message_id), anyio.Lock())

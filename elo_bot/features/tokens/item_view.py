@@ -14,6 +14,8 @@ from elo_bot.db.token_models import TokenItemUse, TokenWallet
 from elo_bot.features.tokens.items import ITEM_SLOTS
 
 PAGE_SIZE = 3
+# A code line is 19 characters, so a page of codes fills one 1,024-character field.
+CODES_PER_PAGE = 50
 PAGES = -(-len(ITEMS) // PAGE_SIZE)
 
 
@@ -113,12 +115,18 @@ async def active_item_panel(wallet: TokenWallet, *, hidden: bool = False, page: 
                         value=activation_details(activations, hidden=hidden))
     # Issued codes are not active items, but each stays readable here until it expires or is redeemed, so a
     # code whose private receipt was lost can still be used. Only a hidden panel shows them.
+    # The panel's pager pages the codes too, so any number of them stays within Discord's embed limits.
     codes = await live_challenge_codes(wallet)
-    if codes:
-        add_line_fields(embed, "**Challenge Override Codes**", [f"`{code}`" for code, _ in codes] if hidden
-                        else [f"Ready: `{len(codes):,}` · Open a hidden `/tokens inventory` to see them."])
-    pages = max(1, -(-len(available) // 25))
+    pages = max(1, -(-len(available) // 25), -(-len(codes) // CODES_PER_PAGE) if hidden else 1)
     page = min(page, pages - 1)
+    if codes and not hidden:
+        embed.add_field(name="**Challenge Override Codes**",
+                        value=f"Ready: `{len(codes):,}` · Open a hidden `/tokens inventory` to see them.")
+    elif shown := codes[page * CODES_PER_PAGE:(page + 1) * CODES_PER_PAGE]:
+        first = page * CODES_PER_PAGE + 1
+        heading = ("**Challenge Override Codes**" if len(codes) <= CODES_PER_PAGE
+                   else f"**Challenge Override Codes** · {first:,}–{first + len(shown) - 1:,} of {len(codes):,}")
+        add_line_fields(embed, heading, [f"`{code}`" for code, _ in shown])
     options = [ipy.StringSelectOption(
         label=f"{ITEMS[use.item].name} · #{position}", value=use.id, emoji=TOKEN_ITEM_EMOJIS.get(use.item),
         description=("Queued" if use.state == "queued" else "Ready") + (f" · {use.district}" if use.district else ""))

@@ -88,9 +88,12 @@ class TestBaseRenewalCommands(unittest.IsolatedAsyncioTestCase):
         self.renewal_logs_channel.send.side_effect = ipy.errors.HTTPException(MagicMock(status=403), "Missing Access")
         ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
 
-        await BaseCommands.base_renew.callback(self.cog, ctx, base_link=old_link, new_base_link=new_link)
+        # The class's callback is bound to whichever cog was created first; call the function on this cog.
+        callback = BaseCommands.base_renew.callback
+        await getattr(callback, "func", callback)(self.cog, ctx, base_link=old_link, new_base_link=new_link)
 
         base.get_pymongo_collection.return_value.update_one.assert_awaited_once()
+        self.renewal_logs_channel.send.assert_awaited_once()
         ctx.send.assert_awaited_once_with(
             f"{SUCCESS_EMOJI} You have successfully renewed a base for `Barbarian Camp`.\n"
             f"{IMPORTANT_EMOJI} Renewed, but the log could not be posted.", ephemeral=True)

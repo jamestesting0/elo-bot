@@ -8,7 +8,7 @@ import interactions as ipy
 
 from elo_bot.extensions.base import BaseCommands
 from elo_bot.config.ids import BASE_RENEWAL_LOGS_CHANNEL
-from elo_bot.config.emojis import LOADING_EMOJI
+from elo_bot.config.emojis import IMPORTANT_EMOJI, LOADING_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.presentation import RED_COLOR
 
 
@@ -131,6 +131,29 @@ class TestBaseRenew(unittest.IsolatedAsyncioTestCase):
         self.assertIn(JOB_ID, queued_message)
         self.assertIn("queued", queued_message.lower())
         self.assertTrue(queued_message.startswith(str(LOADING_EMOJI)))
+
+    async def test_success_is_reported_before_the_log_and_a_refused_log_is_a_note(self) -> None:
+        # Given: Helper preserves the link, and Discord refuses the renewal log.
+        self.status_responses = [self.job_document("succeeded")]
+        base = MagicMock(district="Capital Peak", link=BASE_LINK, image_url="https://example.com/cp.png",
+                         expiration_date=100.0, save_changes=AsyncMock())
+        ctx = self.context()
+        order = MagicMock()
+        order.attach_mock(ctx.send, "reply")
+        order.attach_mock(self.renewal_logs_channel.send, "log")
+        self.renewal_logs_channel.send.side_effect = ipy.errors.HTTPException(MagicMock(status=403), "Missing Access")
+
+        with patch("elo_bot.features.hosting.war.helper_preserve.BaseLayout") as base_layout:
+            base_layout.find_one = AsyncMock(return_value=base)
+            # When
+            await getattr(BASE_RENEW_CALLBACK, "func", BASE_RENEW_CALLBACK)(self.cog, ctx, BASE_LINK)
+
+        # Then: the renewal is saved, reported, and only then logged; the failed log is a note.
+        base.save_changes.assert_awaited_once_with()
+        self.assertEqual([entry[0] for entry in order.mock_calls], ["reply", "reply", "log", "reply"])
+        self.assertEqual(ctx.send.await_args_list[1].args[0],
+                         f"{SUCCESS_EMOJI} The `Capital Peak` base link was preserved and renewed for 15 days.")
+        self.assertEqual(ctx.send.await_args.args[0], f"{IMPORTANT_EMOJI} Renewed, but the log could not be posted.")
 
     async def test_failed_job_keeps_existing_expiration(self) -> None:
         # Given

@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Literal, Protocol, assert_never
@@ -20,7 +21,7 @@ from elo_bot.integrations.helper_api import (
     HelperTrackingFailure,
     helper_job_notification,
 )
-from elo_bot.config.emojis import ERROR_EMOJI, LOADING_EMOJI, SUCCESS_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, LOADING_EMOJI, SUCCESS_EMOJI
 from elo_bot.db import BaseLayout
 
 
@@ -137,10 +138,20 @@ async def preserve_and_renew_base(
             pass
         case unexpected:
             assert_never(unexpected)
+    if isinstance(outcome, HelperPreserveBaseLinkTerminalJob) and outcome.status == "succeeded":
+        base.expiration_date = datetime.now().timestamp() + 15 * 86400
+        await base.save_changes()
+    return outcome
+
+
+async def log_renewal_outcome(
+        runtime: HelperPreserveBaseLinkRuntime,
+        base: BaseLayout,
+        outcome: HelperPreserveBaseLinkOutcome,
+) -> None:
+    """Post the renewal (or its failure) to the renewal log; callers report the outcome first."""
     match outcome:
         case HelperPreserveBaseLinkTerminalJob(status="succeeded"):
-            base.expiration_date = datetime.now().timestamp() + 15 * 86400
-            await base.save_changes()
             await runtime.send_base_renewal_log(base)
         case HelperPreserveBaseLinkTerminalJob(status="failed" | "cancelled"):
             await runtime.send_base_renewal_failure_log(base, helper_job_notification(outcome))
@@ -168,7 +179,6 @@ async def preserve_and_renew_base(
             )
         case unexpected:
             assert_never(unexpected)
-    return outcome
 
 
 async def automatically_renew_base(
@@ -179,7 +189,9 @@ async def automatically_renew_base(
     async def discard_job_accepted(_accepted: HelperPreserveBaseLinkAccepted) -> None:
         pass
 
-    return await preserve_and_renew_base(runtime, base, requested_by, discard_job_accepted)
+    outcome = await preserve_and_renew_base(runtime, base, requested_by, discard_job_accepted)
+    await log_renewal_outcome(runtime, base, outcome)
+    return outcome
 
 
 async def autorenew_base(
@@ -256,3 +268,12 @@ async def autorenew_base(
             )
         case unexpected:
             assert_never(unexpected)
+    # The reply reports the committed outcome first; a log Discord refuses is a note, not a failed renewal.
+    try:
+        await log_renewal_outcome(runtime, base, outcome)
+    except ipy.errors.HTTPException as error:
+        logging.warning("Base renewal log for %s could not be posted: %s", base.id, type(error).__name__)
+        renewed = isinstance(outcome, HelperPreserveBaseLinkTerminalJob) and outcome.status == "succeeded"
+        await ctx.send(f"{IMPORTANT_EMOJI} " + ("Renewed, but the log could not be posted." if renewed
+                                                else "The renewal failure log could not be posted."),
+                       ephemeral=True)

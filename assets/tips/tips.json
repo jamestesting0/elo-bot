@@ -18,6 +18,6 @@
     "For base builder wondering who build the best bases, check out `/base leaderboard` and `/season base leaderboard`",
     "Wondering who is the better of the two? Check out `/player h2h` command!",
     "Clicking on the \"Submit Bases\" button under the match confirmation embed to prevent your opponent from attacking without waiting for you to submit bases.",
-    "Use `/private base add` to store your own bases permenantly, and `/private base list` to view them or use them as presets.",
+    "Use `/base private add` to store your own bases permanently, and `/base private list` to view them or use them as presets.",
     "Use `/player settings` to automatically queue after match end."
 ]

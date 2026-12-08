@@ -305,6 +305,10 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
   (`f"**Stars:** {avg:.2f}{STAR_EMOJI} - {opp_avg:.2f}{STAR_EMOJI}"`). Final profiles use Avg. Stars and Avg. Destruction. Recent Matches lists
   `vs. {opponent} ({elo change}) {relative time}` then both scores, and Final player history shows the
   current official result once per match.
+- `/player settings` is a private Components V2 card: label lines, then **Blocked Challengers** ten per page with
+  its pager directly under the list, then the autoqueue select, the blocked-users select (preselecting the
+  page's users) and the toggles. The select changes only the shown page; a panel drawn before another change is
+  redrawn instead of applied.
 - Prediction leaderboards rank by accuracy, then by correct picks. Rows use rank or medal, name,
   `correct/eligible` and an arrow to the percentage,
   for example `` 🥇 **@Dominik** `0/1` → `0.00%` ``. Do not repeat Correct Predictions and Accuracy on every row.

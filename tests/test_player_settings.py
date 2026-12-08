@@ -12,7 +12,7 @@ from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI
 from elo_bot.config.ids import LVL3_ROLES
 from elo_bot.db import Player
 from elo_bot.extensions.player import NOT_REGISTERED, PlayerCommands
-from elo_bot.features.players.preferences import blocked_version
+from elo_bot.features.players.preferences import BLOCKED_PER_PAGE, blocked_version
 from elo_bot.features.queue.state import autoqueue_expiry, is_autoqueue_active
 from tests._contexts import private_reply, private_reply_context
 
@@ -48,6 +48,33 @@ def _lines(embed) -> dict[str, str]:
     return dict(line.removeprefix("**").split(":** ", 1) for line in embed.description.splitlines())
 
 
+class Card:
+    """The `/player settings` container, read the way a player sees it."""
+
+    def __init__(self, payload: dict) -> None:
+        [container] = payload["components"]
+        self.parts = container.components
+        texts = [part.content for part in self.parts if isinstance(part, ipy.TextDisplayComponent)]
+        header, blocked, self.footer = texts
+        title, *labels = header.splitlines()
+        assert title == "**Player Settings**"
+        self.lines = dict(line.removeprefix("**").split(":** ", 1) for line in labels)
+        heading, *self.blocked = blocked.splitlines()
+        assert heading == "**Blocked Challengers**"
+        rows = [part for part in self.parts if isinstance(part, ipy.ActionRow)]
+        self.pager = rows.pop(0) if rows[0].components[0].custom_id.startswith("settings|blockedpage|") else None
+        autoqueue, blocked_select, self.toggles = rows
+        self.autoqueue, self.blocked_select = autoqueue.components[0], blocked_select.components[0]
+
+    @property
+    def preselected(self) -> list[int]:
+        return [value.id for value in self.blocked_select.default_values or []]
+
+    @property
+    def page_label(self) -> str | None:
+        return self.pager.components[1].label if self.pager else None
+
+
 class PanelCase(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         self.enterContext(patch.object(Player, "_document_settings", DocumentSettings(
@@ -58,11 +85,25 @@ class PanelCase(unittest.IsolatedAsyncioTestCase):
         self.failure = None
         self.registered = True
         self.cog = PlayerCommands(MagicMock())
+        # Blocked user -> display name; users not listed are members nobody can resolve.
         self.names = {}
-        self.enterContext(patch("elo_bot.extensions.player.member_guild", new=AsyncMock()))
-        self.enterContext(patch("elo_bot.extensions.player.member_names",
-                                new=AsyncMock(side_effect=lambda _guild, users: {u: self.names[u] for u in users})))
+        self.main_member = MagicMock()
+        self.main_member.has_role.side_effect = lambda role: role in LVL3_ROLES
+        guild = MagicMock(fetch_member=AsyncMock(side_effect=lambda _user: self.main_member))
+        self.enterContext(patch("elo_bot.extensions.player.member_guild", new=AsyncMock(return_value=guild)))
+        self.enterContext(patch("elo_bot.extensions.player.fetch_members", new=AsyncMock(
+            side_effect=lambda _guild, users: {user: self.member(user) for user in users})))
+        self.enterContext(patch("elo_bot.extensions.player.mention_user",
+                                new=lambda member, user: f"**{member.display_name}**" if member else f"<@{user}>"))
+        self.cog.bot.fetch_user = AsyncMock(return_value=None)
         self.enterContext(self._database())
+
+    def member(self, user: str) -> MagicMock | None:
+        if user not in self.names:
+            return None
+        member = MagicMock(id=int(user))
+        member.display_name = self.names[user]
+        return member
 
     @contextmanager
     def _database(self):
@@ -85,10 +126,12 @@ class PanelCase(unittest.IsolatedAsyncioTestCase):
             model.find_one = AsyncMock(side_effect=load)
             yield
 
-    def click(self, custom_id: str, values=(), author: str = OWNER):
+    def click(self, custom_id: str, values=(), author: str = OWNER, *, roles=tuple(LVL3_ROLES), in_server=True):
         ctx = MagicMock(spec=ipy.ComponentContext, custom_id=custom_id, values=list(values), message=None,
                         send=AsyncMock(), edit_origin=AsyncMock())
         ctx.author.id = int(author)
+        ctx.author.has_role.side_effect = lambda role: role in roles
+        ctx.guild = MagicMock() if in_server else None
         return private_reply_context(ctx)
 
     def command(self):
@@ -102,41 +145,40 @@ class PanelCase(unittest.IsolatedAsyncioTestCase):
 
 
 class TestPlayerSettings(PanelCase):
-    async def open(self):
+    async def open(self) -> Card:
         ctx = self.command()
         await self.cog.player_settings.callback.func(self.cog, ctx)
-        return ctx.send.await_args.kwargs["embed"], ctx.send.await_args.kwargs["components"]
+        return Card(ctx.send.await_args.kwargs)
 
     async def test_panel_shows_every_stored_preference(self) -> None:
         self.row.update(auto_queue=str(NOW + 86400), challenge=False, capital_peak_enabled=False,
                         blocked_users=["222", "333"], district_presets=["Wizard Valley", None, "Goblin Mines"])
-        self.names = {"222": "**Rook**", "333": "**Kite**"}
+        self.names = {"222": "Rook", "333": "Kite"}
 
-        embed, components = await self.open()
+        card = await self.open()
 
-        self.assertEqual(embed.title, "**Player Settings**")
-        self.assertEqual(_lines(embed), {
+        self.assertEqual(card.lines, {
             "Autoqueue": f"On, ends <t:{NOW + 86400}:R>", "Challenges": "Off", "Capital Peak": "Off",
-            "Blocked Challengers": "**Rook**, **Kite**", "District Presets": "Wizard Valley · Goblin Mines",
+            "District Presets": "Wizard Valley · Goblin Mines",
         })
-        autoqueue, blocked, toggles = components
-        # A timed autoqueue matches none of the options; the embed shows its end instead.
-        self.assertEqual([option.default for option in autoqueue.components[0].options], [False] * 5)
-        self.assertEqual([value.id for value in blocked.components[0].default_values], [222, 333])
-        self.assertEqual([(button.label, button.custom_id) for button in toggles.components], [
-            ("Enable Challenges", f"settings|challenges|{OWNER}|on"),
-            ("Enable Capital Peak", f"settings|capital_peak|{OWNER}|on"),
+        self.assertEqual(card.blocked, ["**Rook**", "**Kite**"])
+        self.assertIsNone(card.pager)
+        # A timed autoqueue matches none of the options; the card shows its end instead.
+        self.assertEqual([option.default for option in card.autoqueue.options], [False] * 5)
+        self.assertEqual(card.preselected, [222, 333])
+        self.assertEqual([(button.label, button.custom_id) for button in card.toggles.components], [
+            ("Enable Challenges", f"settings|challenges|{OWNER}|on|0"),
+            ("Enable Capital Peak", f"settings|capital_peak|{OWNER}|on|0"),
         ])
 
     async def test_new_player_panel_shows_defaults(self) -> None:
-        embed, components = await self.open()
+        card = await self.open()
 
-        self.assertEqual(_lines(embed), {
-            "Autoqueue": "Off", "Challenges": "On", "Capital Peak": "On", "Blocked Challengers": "None",
-            "District Presets": "Not set. Use `/player districts`.",
-        })
-        self.assertEqual([option.value for option in _rows(components[:1])[0].options if option.default], ["Off"])
-        self.assertIsNone(components[1].components[0].default_values)
+        self.assertEqual(card.lines, {"Autoqueue": "Off", "Challenges": "On", "Capital Peak": "On",
+                                      "District Presets": "Not set. Use `/player districts`."})
+        self.assertEqual(card.blocked, ["None"])
+        self.assertEqual([option.value for option in card.autoqueue.options if option.default], ["Off"])
+        self.assertEqual(card.preselected, [])
 
     async def test_unregistered_user_gets_the_register_reply(self) -> None:
         self.registered = False
@@ -152,13 +194,13 @@ class TestPlayerSettings(PanelCase):
         for choice, stored, shown, marked in cases:
             with self.subTest(choice=choice), patch("elo_bot.features.queue.state.datetime") as clock:
                 clock.now.return_value.timestamp.return_value = NOW
-                ctx = self.click(f"settings|autoqueue|{OWNER}", [choice])
+                ctx = self.click(f"settings|autoqueue|{OWNER}|0", [choice])
                 await self.cog.settings_autoqueue.callback.func(self.cog, ctx)
 
                 self.assertEqual(self.row["auto_queue"], stored)
-                embed, components = self.redrawn(ctx)
-                self.assertEqual(_lines(embed)["Autoqueue"], shown)
-                defaults = [option.value for option in components[0].components[0].options if option.default]
+                card = Card(ctx.edit_origin.await_args.kwargs)
+                self.assertEqual(card.lines["Autoqueue"], shown)
+                defaults = [option.value for option in card.autoqueue.options if option.default]
                 self.assertEqual(defaults, [marked] if marked else [])
 
     async def test_toggles_store_the_state_the_button_names(self) -> None:
@@ -166,93 +208,164 @@ class TestPlayerSettings(PanelCase):
                 (self.cog.settings_capital_peak, "capital_peak", "capital_peak_enabled", "Capital Peak"),
                 (self.cog.settings_challenges, "challenges", "challenge", "Challenges")):
             with self.subTest(field=field):
-                ctx = self.click(f"settings|{prefix}|{OWNER}|off")
+                ctx = self.click(f"settings|{prefix}|{OWNER}|off|0")
                 await callback.callback.func(self.cog, ctx)
                 self.assertFalse(self.row[field])
-                embed, components = self.redrawn(ctx)
-                self.assertEqual(_lines(embed)[label], "Off")
-                self.assertIn(f"Enable {label}", [button.label for button in components[2].components])
+                card = Card(ctx.edit_origin.await_args.kwargs)
+                self.assertEqual(card.lines[label], "Off")
+                self.assertIn(f"Enable {label}", [button.label for button in card.toggles.components])
 
                 # A second click on the old "Disable" button cannot turn it back on.
-                stale = self.click(f"settings|{prefix}|{OWNER}|off")
+                stale = self.click(f"settings|{prefix}|{OWNER}|off|0")
                 await callback.callback.func(self.cog, stale)
                 self.assertFalse(self.row[field])
 
-    async def test_challenge_controls_keep_the_challenge_role_check(self) -> None:
-        for callback in (self.cog.settings_challenges, self.cog.settings_blocked):
-            with self.subTest(callback=callback.resolved_name if hasattr(callback, "resolved_name") else str(callback.custom_id)):
-                ctx = MagicMock()
-                ctx.author.has_role.side_effect = lambda *roles: False
-                self.assertFalse(await callback.checks[0](ctx))
-                ctx.author.has_role.side_effect = lambda *roles: int(roles[0]) == int(LVL3_ROLES[0])
-                self.assertTrue(await callback.checks[0](ctx))
+    async def test_challenge_controls_check_the_challenge_role_in_the_server_and_in_dms(self) -> None:
+        # In DMs there is no server role to read, so the role is checked on the main server's member.
+        cases = (("server, role", {"roles": LVL3_ROLES}, True),
+                 ("server, no role", {"roles": ()}, False),
+                 ("DM, main server member has the role", {"roles": (), "in_server": False}, True))
+        for name, context, allowed in cases:
+            for callback, custom_id in ((self.cog.settings_challenges, f"settings|challenges|{OWNER}|off|0"),
+                                        (self.cog.settings_blocked, f"settings|blocked|{OWNER}|0|"
+                                                                    f"{blocked_version(0, [])}")):
+                with self.subTest(name, control=custom_id.split("|")[1]):
+                    self.updates.clear()
+                    self.row.update(challenge=True, blocked_users=[])
+                    ctx = self.click(custom_id, [MagicMock(id=222)], **context)
+                    await callback.callback.func(self.cog, ctx)
+                    self.assertEqual(bool(self.updates), allowed)
+                    if not allowed:
+                        self.assertEqual(private_reply(ctx),
+                                         f"{ERROR_EMOJI} You do not have permission to run this command!")
+                        ctx.edit_origin.assert_not_awaited()
+        self.main_member.has_role.side_effect = lambda _role: False
+        ctx = self.click(f"settings|challenges|{OWNER}|off|0", in_server=False)
+        await self.cog.settings_challenges.callback.func(self.cog, ctx)
+        self.assertTrue(self.row["challenge"])
+        self.assertEqual(private_reply(ctx), f"{ERROR_EMOJI} You do not have permission to run this command!")
 
     async def test_another_users_click_changes_nothing(self) -> None:
-        ctx = self.click(f"settings|capital_peak|{OWNER}|off", author="999")
-        await self.cog.settings_capital_peak.callback.func(self.cog, ctx)
+        for callback, custom_id in ((self.cog.settings_capital_peak, f"settings|capital_peak|{OWNER}|off|0"),
+                                    (self.cog.settings_blocked_page, f"settings|blockedpage|{OWNER}|1")):
+            with self.subTest(custom_id):
+                ctx = self.click(custom_id, author="999")
+                await callback.callback.func(self.cog, ctx)
 
-        self.assertEqual(self.updates, [])
-        self.assertTrue(self.row["capital_peak_enabled"])
-        ctx.send.assert_awaited_once_with(f"{ERROR_EMOJI} You cannot interact with another user's components.",
-                                          ephemeral=True)
-        ctx.edit_origin.assert_not_awaited()
+                self.assertEqual(self.updates, [])
+                self.assertTrue(self.row["capital_peak_enabled"])
+                ctx.send.assert_awaited_once_with(f"{ERROR_EMOJI} You cannot interact with another user's components.",
+                                                  ephemeral=True)
+                ctx.edit_origin.assert_not_awaited()
 
     async def test_unregistered_click_changes_nothing_and_says_why(self) -> None:
         self.registered = False
-        ctx = self.click(f"settings|autoqueue|{OWNER}", ["Forever"])
+        ctx = self.click(f"settings|autoqueue|{OWNER}|0", ["Forever"])
         await self.cog.settings_autoqueue.callback.func(self.cog, ctx)
 
         self.assertEqual(self.updates, [])
         self.assertEqual(private_reply(ctx), NOT_REGISTERED)
         ctx.edit_origin.assert_not_awaited()
 
+    async def test_a_saved_change_whose_panel_cannot_refresh_says_it_was_saved(self) -> None:
+        ctx = self.click(f"settings|capital_peak|{OWNER}|off|0")
+        ctx.edit_origin.side_effect = ipy.errors.HTTPException(MagicMock(status=503, reason="Unavailable"))
+
+        await self.cog.settings_capital_peak.callback.func(self.cog, ctx)
+
+        self.assertFalse(self.row["capital_peak_enabled"])
+        self.assertEqual(private_reply(ctx), f"{IMPORTANT_EMOJI} Your change was saved, but this panel could not "
+                                             "refresh. Run `/player settings` to see it.")
+
 
 class TestBlockedChallengers(PanelCase):
-    def blocked_click(self, *users: str):
+    def blocked_click(self, *users: str, page: int = 0):
         """A click on a panel drawn from the stored list as it is now."""
-        version = blocked_version(Player.model_validate(self.row))
-        return self.click(f"settings|blocked|{OWNER}|{version}", [MagicMock(id=int(user)) for user in users])
+        on_page = self.row["blocked_users"][page * BLOCKED_PER_PAGE:(page + 1) * BLOCKED_PER_PAGE]
+        version = blocked_version(page, [user for user in on_page if user in self.names])
+        return self.click(f"settings|blocked|{OWNER}|{page}|{version}", [MagicMock(id=int(user)) for user in users])
 
-    async def choose(self, *users: str):
-        ctx = self.blocked_click(*users)
+    async def choose(self, *users: str, page: int = 0):
+        ctx = self.blocked_click(*users, page=page)
         await self.cog.settings_blocked.callback.func(self.cog, ctx)
         return ctx
 
+    async def turn_to(self, page: int) -> Card:
+        ctx = self.click(f"settings|blockedpage|{OWNER}|{page}")
+        await self.cog.settings_blocked_page.callback.func(self.cog, ctx)
+        ctx.edit_origin.assert_awaited_once()
+        return Card(ctx.edit_origin.await_args.kwargs)
+
+    def block(self, count: int) -> list[str]:
+        users = [str(1000 + index) for index in range(count)]
+        self.row["blocked_users"] = list(users)
+        self.names = {user: f"Player {user}" for user in users}
+        return users
+
     async def test_select_writes_only_the_added_and_removed_users(self) -> None:
         self.row["blocked_users"] = ["222", "333"]
-        self.names = {"333": "**Kite**", "444": "**Ember**"}
+        self.names = {"222": "Rook", "333": "Kite", "444": "Ember"}
 
         ctx = await self.choose("333", "444")
 
         self.assertEqual(self.updates, [{"$addToSet": {"blocked_users": {"$each": ["444"]}}},
                                         {"$pull": {"blocked_users": {"$in": ["222"]}}}])
         self.assertEqual(self.row["blocked_users"], ["333", "444"])
-        embed, components = self.redrawn(ctx)
-        self.assertEqual(_lines(embed)["Blocked Challengers"], "**Kite**, **Ember**")
-        self.assertEqual([value.id for value in components[1].components[0].default_values], [333, 444])
+        card = Card(ctx.edit_origin.await_args.kwargs)
+        self.assertEqual(card.blocked, ["**Kite**", "**Ember**"])
+        self.assertEqual(card.preselected, [333, 444])
 
     async def test_emptied_select_unblocks_everyone_it_showed(self) -> None:
         self.row["blocked_users"] = ["222", "333"]
+        self.names = {"222": "Rook", "333": "Kite"}
 
         ctx = await self.choose()
 
         self.assertEqual(self.row["blocked_users"], [])
-        self.assertEqual(_lines(self.redrawn(ctx)[0])["Blocked Challengers"], "None")
+        self.assertEqual(Card(ctx.edit_origin.await_args.kwargs).blocked, ["None"])
 
-    async def test_users_beyond_the_select_limit_stay_blocked(self) -> None:
-        # The select shows 25 users; one cleared select must not drop the 26th.
-        self.row["blocked_users"] = [str(1000 + index) for index in range(26)]
-        self.names = {user: user for user in self.row["blocked_users"]}
+    async def test_long_lists_page_and_each_page_shows_only_its_users(self) -> None:
+        users = self.block(25)
 
-        await self.choose(*self.row["blocked_users"][1:25])
+        first, second, last = await self.turn_to(0), await self.turn_to(1), await self.turn_to(2)
 
-        self.assertEqual(self.row["blocked_users"], [str(1000 + index) for index in range(1, 26)])
+        self.assertEqual([card.page_label for card in (first, second, last)], ["1/3", "2/3", "3/3"])
+        self.assertEqual(second.blocked, [f"**Player {user}**" for user in users[10:20]])
+        self.assertEqual(second.preselected, [int(user) for user in users[10:20]])
+        self.assertEqual(len(last.blocked), 5)
+        self.assertEqual([button.disabled for button in first.pager.components], [True, True, False])
+        self.assertEqual([button.disabled for button in last.pager.components], [False, True, True])
+        # The pager sits directly under the list it pages.
+        self.assertIs(second.parts[2], second.pager)
+
+    async def test_deselecting_on_a_later_page_unblocks_only_that_user(self) -> None:
+        users = self.block(25)
+
+        ctx = await self.choose(*[user for user in users[10:20] if user != users[12]], page=1)
+
+        self.assertEqual(self.updates, [{"$pull": {"blocked_users": {"$in": [users[12]]}}}])
+        self.assertEqual(self.row["blocked_users"], [user for user in users if user != users[12]])
+        card = Card(ctx.edit_origin.await_args.kwargs)
+        self.assertEqual(card.page_label, "2/3")
+        self.assertEqual(card.preselected, [int(user) for user in [*users[10:12], *users[13:21]]])
+
+    async def test_an_id_discord_cannot_show_is_listed_but_never_unblocked(self) -> None:
+        self.row["blocked_users"] = ["222", "999"]
+        self.names = {"222": "Rook"}
+
+        card = await self.turn_to(0)
+        self.assertEqual(card.blocked, ["**Rook**", "<@999>"])
+        self.assertEqual(card.preselected, [222])
+
+        await self.choose()
+
+        self.assertEqual(self.row["blocked_users"], ["999"])
 
     async def test_a_panel_drawn_before_another_change_writes_nothing(self) -> None:
         # Discord does not send back the users a select showed. Without the check, the older panel's [444] would
         # read as "unblock 333", which it never showed.
+        self.names = {"333": "Kite", "444": "Ember"}
         first, second = self.blocked_click("333"), self.blocked_click("444")
-        self.names = {"333": "**Kite**", "444": "**Ember**"}
         await self.cog.settings_blocked.callback.func(self.cog, first)
         updates = list(self.updates)
 
@@ -260,12 +373,24 @@ class TestBlockedChallengers(PanelCase):
 
         self.assertEqual(self.updates, updates)
         self.assertEqual(self.row["blocked_users"], ["333"])
-        self.assertEqual(_lines(self.redrawn(second)[0])["Blocked Challengers"], "**Kite**")
+        self.assertEqual(Card(second.edit_origin.await_args.kwargs).blocked, ["**Kite**"])
         self.assertEqual(private_reply(second), f"{IMPORTANT_EMOJI} Your blocked challengers changed since this "
                                                 "panel opened, so nothing changed. Choose again.")
 
+    async def test_a_page_that_no_longer_exists_is_redrawn_not_applied(self) -> None:
+        users = self.block(25)
+        stale = self.blocked_click(page=2)
+        self.row["blocked_users"] = users[:15]
+
+        await self.cog.settings_blocked.callback.func(self.cog, stale)
+
+        self.assertEqual(self.updates, [])
+        self.assertEqual(Card(stale.edit_origin.await_args.kwargs).page_label, "2/2")
+        self.assertEqual((await self.turn_to(5)).page_label, "2/2")
+
     async def test_failed_write_leaves_the_panel_as_it_was(self) -> None:
         self.failure = OperationFailure("write failed")
+        self.names = {"333": "Kite"}
         ctx = self.blocked_click("333")
 
         with self.assertRaises(OperationFailure):

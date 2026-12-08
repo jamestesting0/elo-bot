@@ -18,7 +18,7 @@ from elo_bot.discord.decorators import create_async_task, ignore_repeated_clicks
 from elo_bot.db import Match, Player, RecordedMatch, Queue, Season
 from elo_bot.features.seasons.selection import SeasonWindowRow, interpret_season_string
 from elo_bot.discord.members import fetch_member_otherwise_user, member_guild
-from elo_bot.discord.mentions import member_names, mention_user
+from elo_bot.discord.mentions import fetch_members, mention_user
 from elo_bot.discord.pagination import clamp_page
 from elo_bot.discord.files import memory_file
 from elo_bot.discord.interactions import confirm_prompt, reply_privately
@@ -37,6 +37,7 @@ from elo_bot.core.finals import FinalError
 from elo_bot.features.tokens.wallets import ensure_wallet, wallet_summary
 from elo_bot.features.players.preferences import (
     blocked_changes,
+    blocked_page,
     blocked_version,
     district_changes,
     districts_view,
@@ -135,8 +136,8 @@ class PlayerCommands(ipy.Extension):
         if not player:
             await ctx.send(NOT_REGISTERED, ephemeral=True)
             return
-        embed, components = await self._settings_view(ctx, player)
-        await ctx.send(embed=embed, components=components, ephemeral=True)
+        await ctx.send(components=[await self._settings_card(ctx, player, 0)], ephemeral=True,
+                       allowed_mentions=ipy.AllowedMentions.none())
 
     @base.subcommand(sub_cmd_name="districts", sub_cmd_description="Choose the districts picked for you in new matches")
     async def player_districts(self, ctx: ipy.SlashContext):
@@ -148,9 +149,21 @@ class PlayerCommands(ipy.Extension):
         embed, components = districts_view(player, ctx.author)
         await ctx.send(embed=embed, components=components, ephemeral=True)
 
-    async def _settings_view(self, ctx: ipy.BaseContext, player: Player):
-        names = await member_names(await member_guild(ctx), player.blocked_users) if player.blocked_users else {}
-        return settings_view(player, ctx.author, names)
+    async def _blocked_users(self, ctx: ipy.BaseContext, player: Player,
+                             page: int) -> tuple[dict[str, str], set[str]]:
+        """Links for the page's blocked users, and those Discord can show: members, else users it still knows."""
+        _, _, users = blocked_page(player, page)
+        if not users:
+            return {}, set()
+        members = await fetch_members(await member_guild(ctx), users)
+        missing = [user for user, member in members.items() if member is None]
+        for user, found in zip(missing, await asyncio.gather(*(self.bot.fetch_user(user) for user in missing))):
+            members[user] = found
+        return ({user: mention_user(member, user) for user, member in members.items()},
+                {user for user, member in members.items() if member is not None})
+
+    async def _settings_card(self, ctx: ipy.BaseContext, player: Player, page: int) -> ipy.ContainerComponent:
+        return settings_view(player, page, *await self._blocked_users(ctx, player, page))
 
     async def _panel_player(self, ctx: ipy.ComponentContext) -> Player | None:
         """The clicking player, after the owner check and the deferral; None once answered."""
@@ -163,55 +176,86 @@ class PlayerCommands(ipy.Extension):
             await reply_privately(ctx, NOT_REGISTERED)
         return player
 
-    async def _redraw_settings(self, ctx: ipy.ComponentContext, player: Player) -> None:
-        # Beanie's set and update return the stored document, so `player` is already current.
-        embed, components = await self._settings_view(ctx, player)
-        await ctx.edit_origin(embed=embed, components=components)
+    async def _is_lvl3(self, ctx: ipy.ComponentContext) -> bool:
+        """`has_any_role` is always False outside a server, so a panel used in DMs checks the main server member."""
+        member = ctx.author if ctx.guild else await (await member_guild(ctx)).fetch_member(ctx.author.id)
+        return member is not None and any(member.has_role(role) for role in LVL3_ROLES)
 
-    @ipy.component_callback(re.compile(r"^settings\|autoqueue\|\d+$"))
+    async def _redraw_settings(self, ctx: ipy.ComponentContext, player: Player, page: int, *,
+                               saved: bool = True) -> None:
+        """Redraw on `page`, clamped. After a committed change, a failed redraw says the change was saved."""
+        # Beanie's set and update return the stored document, so `player` is already current.
+        try:
+            card = await self._settings_card(ctx, player, page)
+            await ctx.edit_origin(components=[card], allowed_mentions=ipy.AllowedMentions.none())
+        except ipy.errors.HTTPException as error:
+            if not saved:
+                raise
+            logging.warning("Player settings redraw after a saved change failed: %s", type(error).__name__)
+            await reply_privately(ctx, f"{IMPORTANT_EMOJI} Your change was saved, but this panel could not refresh. "
+                                       "Run `/player settings` to see it.")
+
+    @ipy.component_callback(re.compile(r"^settings\|blockedpage\|\d+\|\d+$"))
+    @ignore_repeated_clicks
+    async def settings_blocked_page(self, ctx: ipy.ComponentContext):
+        if not (player := await self._panel_player(ctx)):
+            return
+        await self._redraw_settings(ctx, player, int(ctx.custom_id.split("|")[3]), saved=False)
+
+    @ipy.component_callback(re.compile(r"^settings\|autoqueue\|\d+\|\d+$"))
     async def settings_autoqueue(self, ctx: ipy.ComponentContext):
         if not (player := await self._panel_player(ctx)):
             return
         choice = ctx.values[0]
         await player.set({"auto_queue": "0" if choice == "Off" else autoqueue_expiry(choice)})
-        await self._redraw_settings(ctx, player)
+        await self._redraw_settings(ctx, player, int(ctx.custom_id.split("|")[3]))
 
-    @ipy.component_callback(re.compile(r"^settings\|capital_peak\|\d+\|(on|off)$"))
+    @ipy.component_callback(re.compile(r"^settings\|capital_peak\|\d+\|(on|off)\|\d+$"))
     @ignore_repeated_clicks
     async def settings_capital_peak(self, ctx: ipy.ComponentContext):
         if not (player := await self._panel_player(ctx)):
             return
+        _, _, _, state, page = ctx.custom_id.split("|")
         # The button names the state it sets, so a repeated or stale click cannot flip it back.
-        await player.set({"capital_peak_enabled": ctx.custom_id.endswith("|on")})
-        await self._redraw_settings(ctx, player)
+        await player.set({"capital_peak_enabled": state == "on"})
+        await self._redraw_settings(ctx, player, int(page))
 
-    @ipy.component_callback(re.compile(r"^settings\|challenges\|\d+\|(on|off)$"))
-    @ipy.check(ipy.has_any_role(*LVL3_ROLES))
+    @ipy.component_callback(re.compile(r"^settings\|challenges\|\d+\|(on|off)\|\d+$"))
     @ignore_repeated_clicks
     async def settings_challenges(self, ctx: ipy.ComponentContext):
         if not (player := await self._panel_player(ctx)):
             return
-        await player.set({"challenge": ctx.custom_id.endswith("|on")})
-        await self._redraw_settings(ctx, player)
+        if not await self._is_lvl3(ctx):
+            await reply_privately(ctx, f"{ERROR_EMOJI} You do not have permission to run this command!")
+            return
+        _, _, _, state, page = ctx.custom_id.split("|")
+        await player.set({"challenge": state == "on"})
+        await self._redraw_settings(ctx, player, int(page))
 
-    @ipy.component_callback(re.compile(r"^settings\|blocked\|\d+\|[0-9a-f]{8}$"))
-    @ipy.check(ipy.has_any_role(*LVL3_ROLES))
+    @ipy.component_callback(re.compile(r"^settings\|blocked\|\d+\|\d+\|[0-9a-f]{8}$"))
     async def settings_blocked(self, ctx: ipy.ComponentContext):
         if not (player := await self._panel_player(ctx)):
             return
-        if ctx.custom_id.split("|")[3] != blocked_version(player):
-            await self._redraw_settings(ctx, player)
+        if not await self._is_lvl3(ctx):
+            await reply_privately(ctx, f"{ERROR_EMOJI} You do not have permission to run this command!")
+            return
+        _, _, _, raw_page, version = ctx.custom_id.split("|")
+        page, _, _ = blocked_page(player, int(raw_page))
+        _, resolved = await self._blocked_users(ctx, player, page)
+        shown = [user for user in blocked_page(player, page)[2] if user in resolved]
+        if version != blocked_version(page, shown):
+            await self._redraw_settings(ctx, player, page, saved=False)
             await reply_privately(ctx, f"{IMPORTANT_EMOJI} Your blocked challengers changed since this panel opened, "
                                        f"so nothing changed. Choose again.")
             return
         selected = [str(getattr(user, "id", user)) for user in ctx.values]
-        blocked, unblocked = blocked_changes(player.blocked_users, selected)
-        # Only the difference is written, so users the select could not show stay blocked.
+        blocked, unblocked = blocked_changes(shown, selected)
+        # Only the difference is written, so users on other pages, and IDs the select could not show, stay blocked.
         if blocked:
             await player.update({"$addToSet": {"blocked_users": {"$each": blocked}}})
         if unblocked:
             await player.update({"$pull": {"blocked_users": {"$in": unblocked}}})
-        await self._redraw_settings(ctx, player)
+        await self._redraw_settings(ctx, player, page)
 
     @ipy.component_callback(re.compile(r"^districts\|(fallback)?[0-2]\|\d+$"))
     async def districts_select(self, ctx: ipy.ComponentContext):
@@ -226,7 +270,14 @@ class PlayerCommands(ipy.Extension):
         if changes:
             await player.set(changes)
         embed, components = districts_view(player, ctx.author)
-        await ctx.edit_origin(embed=embed, components=components)
+        try:
+            await ctx.edit_origin(embed=embed, components=components)
+        except ipy.errors.HTTPException as error:
+            if not changes:
+                raise
+            logging.warning("District presets redraw after a saved change failed: %s", type(error).__name__)
+            await reply_privately(ctx, f"{IMPORTANT_EMOJI} Your change was saved, but this panel could not refresh. "
+                                       "Run `/player districts` to see it.")
 
     @base.subcommand(sub_cmd_name="h2h", sub_cmd_description="See head to head result of 2 players")
     @ipy.slash_option(

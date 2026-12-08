@@ -16675,9 +16675,9 @@
     "flags": 32,
     "integration_types": [],
     "max_concurrency": "Missing",
-    "name": "ComponentCallback::[re.compile('^settings\\\\|autoqueue\\\\|\\\\d+$')]",
+    "name": "ComponentCallback::[re.compile('^settings\\\\|autoqueue\\\\|\\\\d+\\\\|\\\\d+$')]",
     "nsfw": false,
-    "pattern": "^settings\\|autoqueue\\|\\d+$",
+    "pattern": "^settings\\|autoqueue\\|\\d+\\|\\d+$",
     "post_run_callback": null,
     "pre_run_callback": null,
     "scopes": [
@@ -16691,22 +16691,7 @@
     "callback": {
      "name": "settings_blocked"
     },
-    "checks": [
-     {
-      "closure": [
-       [
-        1033926947312517252,
-        1033933093633007707,
-        1079148582579470397,
-        1339318723957489727,
-        1214058812831694858,
-        1219642440831467631
-       ]
-      ],
-      "factory": "has_any_role.<locals>.check",
-      "name": "check"
-     }
-    ],
+    "checks": [],
     "cmd_id": {},
     "contexts": [
      "ContextType.GUILD",
@@ -16722,9 +16707,44 @@
     "flags": 32,
     "integration_types": [],
     "max_concurrency": "Missing",
-    "name": "ComponentCallback::[re.compile('^settings\\\\|blocked\\\\|\\\\d+\\\\|[0-9a-f]{8}$')]",
+    "name": "ComponentCallback::[re.compile('^settings\\\\|blocked\\\\|\\\\d+\\\\|\\\\d+\\\\|[0-9a-f]{8}$')]",
     "nsfw": false,
-    "pattern": "^settings\\|blocked\\|\\d+\\|[0-9a-f]{8}$",
+    "pattern": "^settings\\|blocked\\|\\d+\\|\\d+\\|[0-9a-f]{8}$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "closure": [
+      "settings_blocked_page"
+     ],
+     "name": "settings_blocked_page"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "PlayerCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^settings\\\\|blockedpage\\\\|\\\\d+\\\\|\\\\d+$')]",
+    "nsfw": false,
+    "pattern": "^settings\\|blockedpage\\|\\d+\\|\\d+$",
     "post_run_callback": null,
     "pre_run_callback": null,
     "scopes": [
@@ -16757,9 +16777,9 @@
     "flags": 32,
     "integration_types": [],
     "max_concurrency": "Missing",
-    "name": "ComponentCallback::[re.compile('^settings\\\\|capital_peak\\\\|\\\\d+\\\\|(on|off)$')]",
+    "name": "ComponentCallback::[re.compile('^settings\\\\|capital_peak\\\\|\\\\d+\\\\|(on|off)\\\\|\\\\d+$')]",
     "nsfw": false,
-    "pattern": "^settings\\|capital_peak\\|\\d+\\|(on|off)$",
+    "pattern": "^settings\\|capital_peak\\|\\d+\\|(on|off)\\|\\d+$",
     "post_run_callback": null,
     "pre_run_callback": null,
     "scopes": [
@@ -16776,22 +16796,7 @@
      ],
      "name": "settings_challenges"
     },
-    "checks": [
-     {
-      "closure": [
-       [
-        1033926947312517252,
-        1033933093633007707,
-        1079148582579470397,
-        1339318723957489727,
-        1214058812831694858,
-        1219642440831467631
-       ]
-      ],
-      "factory": "has_any_role.<locals>.check",
-      "name": "check"
-     }
-    ],
+    "checks": [],
     "cmd_id": {},
     "contexts": [
      "ContextType.GUILD",
@@ -16807,9 +16812,9 @@
     "flags": 32,
     "integration_types": [],
     "max_concurrency": "Missing",
-    "name": "ComponentCallback::[re.compile('^settings\\\\|challenges\\\\|\\\\d+\\\\|(on|off)$')]",
+    "name": "ComponentCallback::[re.compile('^settings\\\\|challenges\\\\|\\\\d+\\\\|(on|off)\\\\|\\\\d+$')]",
     "nsfw": false,
-    "pattern": "^settings\\|challenges\\|\\d+\\|(on|off)$",
+    "pattern": "^settings\\|challenges\\|\\d+\\|(on|off)\\|\\d+$",
     "post_run_callback": null,
     "pre_run_callback": null,
     "scopes": [

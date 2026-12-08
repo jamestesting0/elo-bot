@@ -7,7 +7,7 @@ from interactions.models.discord.components import SelectDefaultValues
 from elo_bot.config.emojis import DISTRICT_EMOJI
 from elo_bot.config.presentation import FOOTER_TEXT
 from elo_bot.db import Player
-from elo_bot.discord.embeds import embed_color, footer_image, profile_author
+from elo_bot.discord.embeds import embed_color, footer_image, profile_author, v2_footer_text
 from elo_bot.features.queue.policy import AUTOQUEUE_FOREVER_EXPIRY
 from elo_bot.features.queue.state import is_autoqueue_active
 
@@ -21,8 +21,9 @@ FALLBACKS = {0: ("Wizard Valley", ("Barbarian Camp", "Skeleton Park")),
              2: ("Capital Peak", ("Dragon Cliffs", "Goblin Mines"))}
 NO_PRESET = "none"
 _ORDINALS = ("1st", "2nd", "3rd")
-# A select shows at most 25 users; the rest stay blocked and are left alone by the select.
-BLOCKED_SHOWN = 25
+BLOCKED_PER_PAGE = 10
+# A user select takes at most 25 users: this page's, plus any new ones picked with them.
+BLOCKED_SELECT_MAX = 25
 
 
 def _panel_embed(title: str, author: ipy.User | ipy.Member, description: str) -> ipy.Embed:
@@ -41,52 +42,79 @@ def _on_off(enabled: bool) -> str:
     return "On" if enabled else "Off"
 
 
-def settings_view(player: Player, author: ipy.User | ipy.Member,
-                  blocked_names: dict[str, str]) -> tuple[ipy.Embed, list[ipy.ActionRow]]:
+def blocked_page(player: Player, page: int) -> tuple[int, int, list[str]]:
+    """The clamped page, the page count, and the blocked users on that page in stored order."""
+    pages = max(1, -(-len(player.blocked_users) // BLOCKED_PER_PAGE))
+    page = min(max(page, 0), pages - 1)
+    return page, pages, player.blocked_users[page * BLOCKED_PER_PAGE:(page + 1) * BLOCKED_PER_PAGE]
+
+
+def blocked_version(page: int, shown: list[str]) -> str:
+    """Names the page and the users its select preselected. Discord does not send a select's preselected users
+    back, so a panel drawn before another change would read a removal into every user it no longer shows."""
+    return sha256(f"{page}:{','.join(shown)}".encode()).hexdigest()[:8]
+
+
+def blocked_changes(shown: list[str], selected: list[str]) -> tuple[list[str], list[str]]:
+    """Users to block and unblock, judged only against the users this page's select showed."""
+    return [user for user in selected if user not in shown], [user for user in shown if user not in selected]
+
+
+def _blocked_pager(owner: str, page: int, pages: int) -> ipy.ActionRow:
+    return ipy.ActionRow(
+        ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="◀️️", disabled=page == 0,
+                   custom_id=f"settings|blockedpage|{owner}|{max(0, page - 1)}"),
+        ipy.Button(style=ipy.ButtonStyle.SECONDARY, label=f"{page + 1}/{pages}", disabled=True,
+                   custom_id="settings_blocked_page_number"),
+        ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="▶️", disabled=page == pages - 1,
+                   custom_id=f"settings|blockedpage|{owner}|{min(pages - 1, page + 1)}"),
+    )
+
+
+def settings_view(player: Player, page: int, names: dict[str, str], resolved: set[str]) -> ipy.ContainerComponent:
+    """`names` are the page's blocked users as links; `resolved` are those Discord can show in the select.
+    An ID Discord cannot show stays blocked: it is listed, but never preselected, so it is never unblocked."""
+    page, pages, users = blocked_page(player, page)
+    shown = [user for user in users if user in resolved]
     autoqueue = _autoqueue_choice(player)
     autoqueue_value = {"Off": "Off", "Forever": "On"}.get(autoqueue, f"On, ends <t:{player.auto_queue}:R>")
     presets = [district for district in player.district_presets if district]
-    blocked = ", ".join(blocked_names.get(user, f"<@{user}>") for user in player.blocked_users) or "None"
-    description = "\n".join((
+    header = "\n".join((
+        "**Player Settings**",
         f"**Autoqueue:** {autoqueue_value}",
         f"**Challenges:** {_on_off(player.challenge)}",
         f"**Capital Peak:** {_on_off(player.capital_peak_enabled)}",
-        f"**Blocked Challengers:** {blocked}",
         f"**District Presets:** {' · '.join(presets) if presets else 'Not set. Use `/player districts`.'}",
     ))
+    blocked = "\n".join(names.get(user, f"<@{user}>") for user in users) or "None"
     owner = player.user_id
+    contents: list[ipy.TextDisplayComponent | ipy.ActionRow] = [
+        ipy.TextDisplayComponent(header),
+        ipy.TextDisplayComponent(f"**Blocked Challengers**\n{blocked}"),
+    ]
+    if pages > 1:
+        contents.append(_blocked_pager(owner, page, pages))
     autoqueue_select = ipy.StringSelectMenu(
         *(ipy.StringSelectOption(label=label, value=label, default=label == autoqueue) for label in AUTOQUEUE_CHOICES),
-        placeholder="⏱️ Change autoqueue", custom_id=f"settings|autoqueue|{owner}",
+        placeholder="⏱️ Change autoqueue", custom_id=f"settings|autoqueue|{owner}|{page}",
     )
-    shown = player.blocked_users[:BLOCKED_SHOWN]
     blocked_select = ipy.UserSelectMenu(
-        placeholder="🚫 Select blocked challengers", custom_id=f"settings|blocked|{owner}|{blocked_version(player)}",
-        min_values=0, max_values=BLOCKED_SHOWN,
+        placeholder="🚫 Select blocked challengers",
+        custom_id=f"settings|blocked|{owner}|{page}|{blocked_version(page, shown)}",
+        min_values=0, max_values=BLOCKED_SELECT_MAX,
         default_values=[SelectDefaultValues(client=None, id=int(user), type="user") for user in shown] or None,
     )
     toggles = ipy.ActionRow(
         ipy.Button(style=ipy.ButtonStyle.SECONDARY,
                    label="Disable Challenges" if player.challenge else "Enable Challenges",
-                   custom_id=f"settings|challenges|{owner}|{'off' if player.challenge else 'on'}"),
+                   custom_id=f"settings|challenges|{owner}|{'off' if player.challenge else 'on'}|{page}"),
         ipy.Button(style=ipy.ButtonStyle.SECONDARY,
                    label="Disable Capital Peak" if player.capital_peak_enabled else "Enable Capital Peak",
-                   custom_id=f"settings|capital_peak|{owner}|{'off' if player.capital_peak_enabled else 'on'}"),
+                   custom_id=f"settings|capital_peak|{owner}|{'off' if player.capital_peak_enabled else 'on'}|{page}"),
     )
-    embed = _panel_embed("**Player Settings**", author, description)
-    return embed, [ipy.ActionRow(autoqueue_select), ipy.ActionRow(blocked_select), toggles]
-
-
-def blocked_version(player: Player) -> str:
-    """Names the users the select showed. Discord does not send a select's preselected users back, so a panel
-    drawn before another change would read a removal into every user it never showed."""
-    return sha256(",".join(player.blocked_users[:BLOCKED_SHOWN]).encode()).hexdigest()[:8]
-
-
-def blocked_changes(stored: list[str], selected: list[str]) -> tuple[list[str], list[str]]:
-    """Users to block and unblock, judged only against the users the select showed."""
-    shown = stored[:BLOCKED_SHOWN]
-    return ([user for user in selected if user not in shown], [user for user in shown if user not in selected])
+    contents += [ipy.ActionRow(autoqueue_select), ipy.ActionRow(blocked_select), toggles,
+                 ipy.TextDisplayComponent(v2_footer_text())]
+    return ipy.ContainerComponent(*contents, accent_color=embed_color())
 
 
 def _preset(player: Player, slot: int, field: str = "district_presets") -> str | None:

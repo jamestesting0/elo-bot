@@ -55,6 +55,7 @@ from elo_bot.db.timestamp_models import (
 from elo_bot.db.token_models import (
     FinalBet, FinalBettingMarket, ParticipantStake, TokenAward, TokenItemUse, TokenLedgerEntry, TokenWallet,
 )
+from elo_bot.app.clash_client import PlayerNameCachingClient
 
 BETA_SYNC_FROM_MAIN = False
 
@@ -65,7 +66,7 @@ async def main():
     try:
         print("➤ Logging into CoC API...")
         coc_start = time.time()
-        coc_client = coc.EventsClient(key_names=COC_API_KEYS[runtime.VERSION])
+        coc_client = PlayerNameCachingClient(key_names=COC_API_KEYS[runtime.VERSION])
         coc_client.add_events(on_raid_weekend_end)
         await coc_client.login(COC_API_EMAIL, COC_API_PASSWORD)
         print(f"  ✓ CoC API login completed in {time.time() - coc_start:.2f}s")

@@ -6776,6 +6776,18 @@
       "title": "Last Challenged",
       "type": "array"
      },
+     "last_known_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Last Known Name"
+     },
      "matches": {
       "items": {
        "anyOf": [

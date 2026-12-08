@@ -21,7 +21,6 @@ from weakref import WeakValueDictionary
 from datetime import datetime
 
 import coc
-from pymongo.errors import PyMongoError
 import json
 from elo_bot.core.match_results import is_valid_match_result_entry
 from elo_bot.core.parsing import past_timestamp
@@ -720,7 +719,7 @@ class DataCommands(ipy.Extension):
 
         matches: list[Match] = []
         deleted = freed = 0
-        players_reset = False
+        players_reset = finished = False
 
         def completed() -> str:
             """What the reset already did; the matches before a failure stay deleted."""
@@ -775,15 +774,21 @@ class DataCommands(ipy.Extension):
                 # Clear all matches in MongoDB
                 await RecordedMatch.delete_all()
                 await clear_match_id_choices(self.bot)
+                finished = True
 
                 await report(f"{SUCCESS_EMOJI} All data of the players are now reset.")
                 request_leaderboard_player_reload(self.bot)
-        except (PlayerDataReset, FinalError) as error:
-            await report(f"{ERROR_EMOJI} {error}")
-        except PyMongoError:
+        except Exception as error:
+            expected = isinstance(error, (PlayerDataReset, FinalError))
+            if finished:
+                raise  # Everything was reset; only the reply failed.
+            if expected and not deleted:
+                await report(f"{ERROR_EMOJI} {error}")
+                return
             # Reported, not swallowed: the staff member must learn what was already deleted.
             logging.exception("/data reset all stopped partway")
-            await report(f"{ERROR_EMOJI} The reset failed partway. {completed()}. Check the logs before trying again.")
+            reason = str(error) if expected else "Check the logs before trying again."
+            await report(f"{ERROR_EMOJI} The reset failed partway. {completed()}. {reason}")
 
     @ipy.listen(ipy.events.Startup)
     async def on_start(self):

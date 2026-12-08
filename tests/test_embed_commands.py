@@ -380,21 +380,35 @@ class TestEmbedCommands(unittest.IsolatedAsyncioTestCase):
         ctx.send.assert_not_awaited()
 
     async def test_a_manager_who_lost_the_role_while_confirming_frees_nothing(self) -> None:
+        # interactions.py keeps one Member per user and refreshes it from each interaction's payload, so the first
+        # click's member is the same object the Confirm click updates.
+        cache = ipy.Client().cache
+
+        def member(*roles):
+            return cache.place_member_data(MAIN_GUILD, {
+                "user": {"id": "5", "username": "manager", "discriminator": "0", "avatar": None},
+                "roles": [str(role) for role in roles], "joined_at": "2024-01-01T00:00:00+00:00"})
+
         bot = MagicMock()
         cog = EmbedCommands(bot)
         clan = MagicMock(tag="#A", availability_str="<#101> <@1> vs <@2>", available_slots=[])
         clan.name = "Alpha"
         ctx = self.clan_pick(bot, clan)
-        ctx.author = MagicMock(spec=ipy.Member, has_role=MagicMock(side_effect=lambda role: role == MANAGER_ROLE))
-        # The Confirm click carries the member's current roles: no longer a manager.
-        confirm = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock(),
-                            author=MagicMock(spec=ipy.Member, has_role=MagicMock(return_value=False)))
-        bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=confirm))
+        ctx.author = member(MANAGER_ROLE)
+        confirm = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock())
+
+        async def confirmed_without_the_role(**_kwargs):
+            # The Confirm click's payload no longer lists the manager role.
+            confirm.author = member()
+            return MagicMock(ctx=confirm)
+
+        bot.wait_for_component = AsyncMock(side_effect=confirmed_without_the_role)
         ctx.send.return_value = MagicMock(id=1)
         collection = self.store_clan(clan)
 
         await cog.free_clan_select.callback.func(cog, ctx)
 
+        self.assertIs(confirm.author, ctx.author)
         confirm.edit_origin.assert_awaited_once_with(
             content=f"{ERROR_EMOJI} You do not have permission to run this command!", components=[])
         self.assertEqual(clan.availability_str, "<#101> <@1> vs <@2>")

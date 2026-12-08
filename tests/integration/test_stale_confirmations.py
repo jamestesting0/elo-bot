@@ -12,6 +12,7 @@ from elo_bot.db import BaseLayout, Player, Season
 from elo_bot.extensions.base import BaseCommands
 from elo_bot.extensions.player import PlayerCommands
 from elo_bot.extensions.season import SeasonCommands
+from elo_bot.features.finals.administration import migrate_final_identity
 from tests._contexts import answer_prompt
 from tests.integration._final_fixture import FinalMongoCase
 
@@ -65,6 +66,19 @@ class TestStaleConfirmations(FinalMongoCase):
 
         self.assertIsNone(await Player.get_pymongo_collection().find_one({"_id": "123"}))
         self.assertTrue(click.edit_origin.await_args.kwargs["content"].startswith(str(SUCCESS_EMOJI)))
+
+    async def test_deregister_removes_a_migrated_legacy_registration(self):
+        # Account migration moves `user_id` and keeps `_id`, so the two differ afterwards.
+        await Player.get_pymongo_collection().insert_one(dict(LEGACY_PLAYER))
+        await migrate_final_identity("123", "456", "9")
+        cog = PlayerCommands(self.bot)
+        ctx = MagicMock(spec=ipy.SlashContext, id=104)
+        click = answer_prompt(ctx, "confirm")
+        await cog.player_deregister.callback.func(cog, ctx, player=MagicMock(id=456, mention="<@456>"))
+
+        self.assertIsNone(await Player.get_pymongo_collection().find_one({"_id": "123"}))
+        self.assertEqual(click.edit_origin.await_args.kwargs["content"],
+                         f"{SUCCESS_EMOJI} <@456> is deregistered from the system.")
 
     async def test_deregister_keeps_a_registration_made_while_the_prompt_was_open(self):
         await Player.get_pymongo_collection().insert_one(dict(LEGACY_PLAYER))

@@ -310,7 +310,7 @@ class PlayerCommands(ipy.Extension):
         if used is None:
             return
         try:
-            await deregister_player(p_doc.id, p_doc.registered_at)
+            await deregister_player(p_doc.id, p_doc.user_id, p_doc.registered_at)
         except FinalError as error:
             await used.edit_origin(content=f"{ERROR_EMOJI} {error}", components=[])
             return

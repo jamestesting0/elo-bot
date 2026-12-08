@@ -62,6 +62,9 @@ async def confirm_prompt(
     confirm = ipy.Button(style=ipy.ButtonStyle.SUCCESS, label=confirm_label, emoji=TICK_EMOJI,
                          custom_id=f"prompt_confirm|{ctx.id}")
     row = ipy.ActionRow(cancel, confirm)
+    # Read before any wait: interactions.py keeps one cached Member per user and updates it in place from each
+    # interaction, so by Confirm time the first click's member object already shows the Confirm click's roles.
+    held = _permission_roles(ctx.author)
     prompt = await reply_privately(ctx, text, components=[row])
     try:
         used = (await ctx.client.wait_for_component(
@@ -74,10 +77,11 @@ async def confirm_prompt(
         await used.edit_origin(content=f"{IMPORTANT_EMOJI} Cancelled. Nothing changed.", components=[])
         return None
     # The checks passed when the prompt opened; a role lost while it was open must still stop the action. The
-    # Confirm click carries the member's roles as they are now. A slash command re-runs its checks; a component
-    # has none registered, so it is stopped when the member lost any permission role the first click had.
+    # Confirm click's member was refreshed from that click's own payload when it arrived. A slash command re-runs
+    # its checks; a component has none registered, so it is stopped when the member lost any permission role the
+    # first click had.
     if not (await _still_permitted(ctx.command, used) if isinstance(ctx, ipy.SlashContext)
-            else _kept_permission_roles(ctx.author, used.author)):
+            else held <= _permission_roles(used.author)):
         await used.edit_origin(content=f"{ERROR_EMOJI} You do not have permission to run this command!",
                                components=[])
         return None
@@ -85,10 +89,11 @@ async def confirm_prompt(
     return used
 
 
-def _kept_permission_roles(before: ipy.User | ipy.Member, now: ipy.User | ipy.Member) -> bool:
-    """Whether `now` still has every permission role `before` had; a DM user has none."""
-    held = [role for role in LVL3_ROLES if isinstance(before, ipy.Member) and before.has_role(role)]
-    return all(isinstance(now, ipy.Member) and now.has_role(role) for role in held)
+def _permission_roles(author: ipy.User | ipy.Member) -> frozenset[int]:
+    """The permission roles `author` has now, as a value later updates of the cached member cannot change."""
+    if not isinstance(author, ipy.Member):
+        return frozenset()
+    return frozenset(role for role in LVL3_ROLES if author.has_role(role))
 
 
 async def _still_permitted(command: ipy.BaseCommand | None, used: ipy.ComponentContext) -> bool:

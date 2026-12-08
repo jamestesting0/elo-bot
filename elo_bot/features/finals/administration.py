@@ -19,9 +19,10 @@ async def guard_deregistration(user_id: str) -> None:
         raise FinalError("Remove this entrant during setup, or end or cancel the Final before deregistering them.")
 
 
-async def deregister_player(user_id: str, registered_at: float | None) -> None:
-    """Delete the registration that was shown: `registered_at` tells it from a later re-registration
-    (null also matches a registration stored before the field existed)."""
+async def deregister_player(player_id: str, user_id: str, registered_at: float | None) -> None:
+    """Delete the registration that was shown: its `_id` and `user_id` (which differ once the account was migrated)
+    and `registered_at`, which tells it from a later re-registration (null also matches a registration stored
+    before the field existed)."""
     async def remove(session):
         collection = EloFinal.get_pymongo_collection()
         active = await collection.find({"active": True}, session=session).to_list()
@@ -30,7 +31,7 @@ async def deregister_player(user_id: str, registered_at: float | None) -> None:
         for row in active:
             await collection.update_one({"_id": row["_id"]}, {"$inc": {"revision": 1}}, session=session)
         result = await Player.get_pymongo_collection().delete_one(
-            {"_id": user_id, "user_id": user_id, "registered_at": registered_at}, session=session)
+            {"_id": player_id, "user_id": user_id, "registered_at": registered_at}, session=session)
         if result.deleted_count != 1:
             raise FinalError("The registration changed. Refresh before deregistering.")
     await transaction(remove)

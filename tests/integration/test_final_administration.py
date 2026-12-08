@@ -38,7 +38,7 @@ class TestFinalAdministration(FinalScenarioCase):
         from elo_bot.features.finals.lifecycle import add_entrant, final_for_view
         final = await self.roster(5)
         async with asyncio.timeout(5):
-            await asyncio.gather(add_entrant(final, "9", "Bettor"), deregister_player("9", None), return_exceptions=True)
+            await asyncio.gather(add_entrant(final, "9", "Bettor"), deregister_player("9", "9", None), return_exceptions=True)
         current = await final_for_view()
         player = await Player.find_one({"user_id": "9"})
         self.assertTrue("9" not in current.entrant_ids or player is not None)

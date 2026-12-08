@@ -14,7 +14,9 @@ from elo_bot.config.ids import ELO_BLACKLIST_ROLE, GUILD_IDS, LVL1_ROLES
 from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, LOADING_EMOJI, SUCCESS_EMOJI, TOKEN_EMOJI
 from elo_bot.discord.interactions import reply_privately
 from elo_bot.discord.message_edits import edit_channel_message
-from elo_bot.discord.panel_tokens import panel_token, remember_panel_token, remember_updated_panel
+from elo_bot.discord.panel_tokens import (
+    claim_redraw, is_latest_redraw, panel_token, remember_panel_token, remember_updated_panel,
+)
 from elo_bot.discord.pagination import (
     InvalidPageError, build_page_button, build_page_jump_modal, clamp_page, parse_page_number,
 )
@@ -214,6 +216,8 @@ class TokenCommands(ipy.Extension):
 
     async def _open_use_form(self, ctx: ipy.ComponentContext, page: int) -> None:
         """Open the item's use form, then reset the select so a dismissed form leaves the item pickable."""
+        # Claimed before any wait: a form submitted meanwhile claims later and its redraw wins.
+        claim = claim_redraw(ctx.message.id)
         try:
             wallet = await self._wallet(ctx)
         except FinalError as error:
@@ -234,6 +238,8 @@ class TokenCommands(ipy.Extension):
         await ctx.send_modal(use_form(item, wallet.inventory.get(item, 0), str(ctx.author.id), page))
         # Discord sends nothing when the option a dismissed form left selected is picked again, so the panel is
         # redrawn now, never with this select's own token, which answered with the form.
+        if not is_latest_redraw(ctx.message.id, claim):
+            return
         try:
             if token is None:
                 # A public panel is the bot's own message, which the bot token can always edit.
@@ -253,6 +259,8 @@ class TokenCommands(ipy.Extension):
         # A form opened from a component answers by updating that component's message, as the redraw below does.
         await ctx.defer(edit_origin=True)
         remember_updated_panel(ctx)
+        if ctx.message is not None:
+            claim_redraw(ctx.message.id)
         item, page = TokenItem(raw_item), int(raw_page)
         listing = ITEMS[item]
         if isinstance(district, list):
@@ -293,10 +301,17 @@ class TokenCommands(ipy.Extension):
                                              district=district if item is TokenItem.DISTRICT else None)
         except FinalError as error:
             return f"{ERROR_EMOJI} {error}"
-        if item is TokenItem.CHALLENGE:
-            await reply_privately(ctx, challenge_code_receipt(uses))
         verb = "Queued" if item is TokenItem.EXP else "Activated"
-        return f"{SUCCESS_EMOJI} {verb} `{count:,}` × {listing.name}. Items will be used in order."
+        status = f"{SUCCESS_EMOJI} {verb} `{count:,}` × {listing.name}. Items will be used in order."
+        if item is TokenItem.CHALLENGE:
+            try:
+                await reply_privately(ctx, challenge_code_receipt(uses))
+            except ipy.errors.HTTPException as error:
+                # The codes are already issued; say where they can still be read.
+                logging.warning("Challenge Override code receipt failed: %s", type(error).__name__)
+                status += (f"\n{IMPORTANT_EMOJI} Your codes could not be sent. "
+                           "Open **Active Items** in a hidden `/tokens inventory` to see them.")
+        return status
 
     @tokens.subcommand(sub_cmd_name="balance", sub_cmd_description="Show Available Tokens, stakes, and debt")
     @ipy.slash_option(name="user", description="Player whose token balance to show", opt_type=ipy.OptionType.USER)

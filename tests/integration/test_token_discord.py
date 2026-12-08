@@ -784,14 +784,22 @@ class TestTokenDiscord(FinalScenarioCase):
         await self.tokens.tokens_inventory.callback.func(self.tokens, ctx, hidden=True)
         self.assertEqual(self.http.post_initial_response.await_args.args[0]["data"]["flags"], ipy.MessageFlags.EPHEMERAL)
         self.assertNotIn(code, json.dumps(self.edit(), default=str))
-        self.assertEqual(self.edit()["components"], [])
-        # An Active Items button drawn before the code was issued still opens a panel without it.
-        self.discord.cache.get_message.return_value.flags = ipy.MessageFlags.EPHEMERAL
+        self.assertEqual(self.edit()["embeds"][0]["description"], "Your inventory is empty. Use `/tokens shop`.")
+        # The issued code is still unredeemed, so the empty inventory keeps the button to Active Items.
+        self.assertEqual([button["label"] for button in self.edit()["components"][0]["components"]][-1],
+                         "Active Items")
         ctx = self.context(ipy.ComponentContext, {"custom_id": "tokenactive|open|1|0|0", "component_type": 2})
+        # A public panel only counts the code.
         await self.tokens.token_active_control.callback.func(self.tokens, ctx)
         self.assertEqual(self.edit()["embeds"][0]["title"], "**Active Items**")
         self.assertNotIn(code, json.dumps(self.edit(), default=str))
-        self.assertFalse(self.edit()["embeds"][0].get("fields"))
+        self.assertIn("Ready", self.edit()["embeds"][0]["fields"][0]["value"])
+        # A hidden one shows it, so a lost receipt does not lose the code.
+        self.discord.cache.get_message.return_value.flags = ipy.MessageFlags.EPHEMERAL
+        ctx = self.context(ipy.ComponentContext, {"custom_id": "tokenactive|open|1|0|0", "component_type": 2})
+        await self.tokens.token_active_control.callback.func(self.tokens, ctx)
+        self.assertEqual(self.edit()["embeds"][0]["fields"],
+                         [{"name": "**Challenge Override Codes**", "value": f"`{code}`", "inline": False}])
 
     async def test_hidden_inventory_for_another_player_only_allows_the_viewer_to_page(self) -> None:
         wallet = await ensure_wallet("2")

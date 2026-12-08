@@ -4,7 +4,11 @@ Only an interaction token can edit an ephemeral message, and a component interac
 documented way to edit its message. So each panel keeps the token of the newest interaction whose initial response
 drew it: the slash command's response (its `@original` is the panel) or a component or modal submission answered
 with an update of the panel (its `@original` is the component's message).
+
+A redraw that waits on Discord can land after a newer one, so a panel's redraws also claim a number in order;
+a claim superseded while its redraw waited is skipped.
 """
+import itertools
 import time
 
 import interactions as ipy
@@ -13,6 +17,8 @@ import interactions as ipy
 TOKEN_LIFETIME = 14 * 60
 
 _tokens: dict[int, tuple[str, float]] = {}
+_claims = itertools.count(1)
+_latest_claims: dict[int, tuple[int, float]] = {}
 
 
 def _now() -> float:
@@ -20,8 +26,9 @@ def _now() -> float:
 
 
 def _prune(now: float) -> None:
-    for message_id in [message_id for message_id, (_, expires_at) in _tokens.items() if expires_at <= now]:
-        del _tokens[message_id]
+    for store in (_tokens, _latest_claims):
+        for message_id in [message_id for message_id, (_, expires_at) in store.items() if expires_at <= now]:
+            del store[message_id]
 
 
 def remember_panel_token(message_id: int | str, token: str) -> None:
@@ -41,3 +48,17 @@ def panel_token(message_id: int | str) -> str | None:
     _prune(_now())
     entry = _tokens.get(int(message_id))
     return entry[0] if entry else None
+
+
+def claim_redraw(message_id: int | str) -> int:
+    """Claim the panel's next redraw; any earlier claim is superseded."""
+    now = _now()
+    _prune(now)
+    claim = next(_claims)
+    _latest_claims[int(message_id)] = (claim, now + TOKEN_LIFETIME)
+    return claim
+
+
+def is_latest_redraw(message_id: int | str, claim: int) -> bool:
+    entry = _latest_claims.get(int(message_id))
+    return entry is None or entry[0] == claim

@@ -18,6 +18,7 @@ KEY = "a" * 32
 class TestUseFormRedraw(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         self.enterContext(patch.dict(panel_tokens._tokens, clear=True))
+        self.enterContext(patch.dict(panel_tokens._latest_claims, clear=True))
         self.clock = 1000.0
         self.enterContext(patch.object(panel_tokens, "_now", new=lambda: self.clock))
         self.cog = TokenCommands(MagicMock())
@@ -88,20 +89,52 @@ class TestUseFormRedraw(unittest.IsolatedAsyncioTestCase):
         await self.pick("second-pick-token", hidden=True)
         self.assertEqual(self.patched_token(), "page-token")
 
-    async def test_the_forms_own_submission_becomes_the_panels_token(self) -> None:
-        await self.open_hidden_inventory("slash-token")
+    def submission(self, *, hidden: bool = True) -> MagicMock:
         submit = MagicMock(spec=ipy.ModalContext, custom_id=f"tokenuse|queue_priority_pro|{OWNER}|0",
                            token="submit-token", defer=AsyncMock(), edit=AsyncMock(), send=AsyncMock())
         submit.author.id = OWNER
-        submit.message = MagicMock(id=PANEL, flags=ipy.MessageFlags.EPHEMERAL)
+        submit.message = MagicMock(id=PANEL, flags=ipy.MessageFlags.EPHEMERAL if hidden else ipy.MessageFlags.NONE)
+        return submit
+
+    async def submit_form(self, submit: MagicMock) -> None:
         with patch.object(self.cog, "_use_items", new=AsyncMock(return_value="Activated")):
             await self.cog.token_use_form.callback.func(self.cog, submit, "1", None)
+
+    async def test_the_forms_own_submission_becomes_the_panels_token(self) -> None:
+        await self.open_hidden_inventory("slash-token")
+        submit = self.submission()
+        await self.submit_form(submit)
         # The submission still redraws through its own response.
         submit.edit.assert_awaited_once_with(submit.message, content="Activated", embed=self.embed,
                                              components=self.controls)
 
         await self.pick("pick-token", hidden=True)
         self.assertEqual(self.patched_token(), "submit-token")
+
+    async def test_a_form_submitted_while_the_pick_waits_keeps_its_newer_redraw(self) -> None:
+        # The pick drew its view before the form opened; a form submitted before the pick's own redraw runs
+        # drew a newer panel, so the pick must not put the older view back over it.
+        for hidden in (True, False):
+            with self.subTest(hidden=hidden):
+                self.http.edit_interaction_message.reset_mock()
+                self.channel_edit.reset_mock()
+                if hidden:
+                    await self.open_hidden_inventory("slash-token")
+                submit = self.submission(hidden=hidden)
+                ctx = self.component(f"tokenitems|pick|{OWNER}|inventory|0|{KEY}", "pick-token", hidden=hidden,
+                                     values=["queue_priority_pro"])
+
+                async def submitted_while_opening(*_, submit=submit) -> None:
+                    await self.submit_form(submit)
+
+                ctx.send_modal.side_effect = submitted_while_opening
+
+                await self.cog.token_item_control.callback.func(self.cog, ctx)
+
+                submit.edit.assert_awaited_once_with(submit.message, content="Activated", embed=self.embed,
+                                                     components=self.controls)
+                self.http.edit_interaction_message.assert_not_awaited()
+                self.channel_edit.assert_not_awaited()
 
     async def test_without_a_live_token_the_panel_refreshes_and_the_next_pick_opens_the_form(self) -> None:
         await self.open_hidden_inventory("slash-token")

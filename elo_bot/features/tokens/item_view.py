@@ -8,9 +8,10 @@ from elo_bot.config.game import DISTRICT_INDEX
 from elo_bot.discord.modals import ModalSelectLabel
 from elo_bot.config.emojis import ERROR_EMOJI, REFRESH_EMOJI, SUCCESS_EMOJI, TOKEN_EMOJI, TOKEN_ITEM_EMOJIS
 from elo_bot.config.presentation import FOOTER_TEXT
-from elo_bot.discord.embeds import embed_color, footer_image
+from elo_bot.discord.embeds import add_line_fields, embed_color, footer_image
 from elo_bot.core.token_items import ITEMS, TokenItem
 from elo_bot.db.token_models import TokenItemUse, TokenWallet
+from elo_bot.features.tokens.items import ITEM_SLOTS
 
 PAGE_SIZE = 3
 PAGES = -(-len(ITEMS) // PAGE_SIZE)
@@ -52,10 +53,21 @@ def use_form(item: TokenItem, owned: int, owner: str, page: int) -> ipy.Modal:
     return ipy.Modal(*fields, title=f"Use {ITEMS[item].name}", custom_id=f"tokenuse|{item.value}|{owner}|{page}")
 
 
-def challenge_code_receipt(uses: list[TokenItemUse]) -> str:
+def _live_codes(uses: list[TokenItemUse]) -> list[tuple[str, int]]:
     now = int(time())
-    codes = [(use.target, use.expires_at) for use in uses if use.state == "armed" and use.target
-             and use.expires_at is not None and use.expires_at > now]
+    return [(use.target, use.expires_at) for use in uses if use.item is TokenItem.CHALLENGE and use.state == "armed"
+            and use.target and use.expires_at is not None and use.expires_at > now]
+
+
+async def live_challenge_codes(wallet: TokenWallet) -> list[tuple[str, int]]:
+    """The wallet's issued Challenge Override codes that can still be redeemed, oldest first."""
+    return _live_codes(await TokenItemUse.find(
+        {"wallet_id": wallet.id, "slot": ITEM_SLOTS[TokenItem.CHALLENGE], "state": "armed",
+         "expires_at": {"$gt": int(time())}}).sort([("activation_order", 1), ("_id", 1)]).to_list())
+
+
+def challenge_code_receipt(uses: list[TokenItemUse]) -> str:
+    codes = _live_codes(uses)
     if not codes:
         return f"{ERROR_EMOJI} This use has no valid Challenge Override codes left."
     first_code, expires_at = codes[0]
@@ -99,6 +111,12 @@ async def active_item_panel(wallet: TokenWallet, *, hidden: bool = False, page: 
         name = listing.name + (f" · {district}" if district else "")
         embed.add_field(name=(f"{emoji} " if emoji else "") + f"**{name}**",
                         value=activation_details(activations, hidden=hidden))
+    # Issued codes are not active items, but each stays readable here until it expires or is redeemed, so a
+    # code whose private receipt was lost can still be used. Only a hidden panel shows them.
+    codes = await live_challenge_codes(wallet)
+    if codes:
+        add_line_fields(embed, "**Challenge Override Codes**", [f"`{code}`" for code, _ in codes] if hidden
+                        else [f"Ready: `{len(codes):,}` · Open a hidden `/tokens inventory` to see them."])
     pages = max(1, -(-len(available) // 25))
     page = min(page, pages - 1)
     options = [ipy.StringSelectOption(
@@ -106,8 +124,10 @@ async def active_item_panel(wallet: TokenWallet, *, hidden: bool = False, page: 
         description=("Queued" if use.state == "queued" else "Ready") + (f" · {use.district}" if use.district else ""))
         for use, position in available[page * 25:(page + 1) * 25]]
     controls = []
-    if not uses:
+    if not uses and not codes:
         embed.description = "You have no active items."
+    elif not uses:
+        embed.description = "Use these codes in the `override_code` option of `/challenge send`."
     elif options:
         embed.description = "Items are used in activation order. Select an unused activation to return it to inventory."
     else:
@@ -150,7 +170,9 @@ async def item_panel(wallet: TokenWallet, mode: str, page: int, *,
             active.setdefault(use.item, []).append(use)
     if not shop and not active and not any(wallet.inventory.values()):
         embed.description = "No items." if read_only else "Your inventory is empty. Use `/tokens shop`."
-        return embed, []
+        # With only issued codes left, the owner keeps the Active Items button that shows them.
+        if read_only or not await live_challenge_codes(wallet):
+            return embed, []
     visible = [item for item in ITEMS if shop or wallet.inventory.get(item, 0) > 0 or item in active]
     pages = max(1, -(-len(visible) // PAGE_SIZE))
     page = min(page, pages - 1)

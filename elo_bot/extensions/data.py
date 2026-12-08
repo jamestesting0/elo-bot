@@ -21,6 +21,7 @@ from weakref import WeakValueDictionary
 from datetime import datetime
 
 import coc
+from pymongo import ReturnDocument
 import json
 from elo_bot.core.match_results import is_valid_match_result_entry
 from elo_bot.core.parsing import past_timestamp
@@ -173,16 +174,25 @@ class DataCommands(ipy.Extension):
         if elo is not None:
             changes["elo"] = elo
         if highest_elo is not None:
-            changes["highest_elo"] = highest_elo
-        # Raising the Elo above the highest Elo lifts the highest Elo with it.
-        if elo is not None and elo > changes.get("highest_elo", player.highest_elo):
-            changes["highest_elo"] = elo
+            # A chosen Elo above the chosen highest Elo lifts it to the Elo.
+            changes["highest_elo"] = max(highest_elo, elo) if elo is not None else highest_elo
         if priority is not None:
             changes["priority"] = priority
+        update = {"$set": changes}
+        if elo is not None and highest_elo is None:
+            # Raising the Elo lifts the stored highest Elo, which another write may have raised since it was read.
+            update["$max"] = {"highest_elo": elo}
+        stored = await Player.get_pymongo_collection().find_one_and_update(
+            {"_id": player.id}, update, return_document=ReturnDocument.AFTER)
+        if stored is None:
+            await ctx.send(f"{ERROR_EMOJI} The user is no longer registered. Nothing was changed.", ephemeral=True)
+            return
 
-        labels = {"elo": "Elo", "highest_elo": "Highest Elo", "priority": "Priority", "tag": "Tag"}
-        lines = [f"**{labels[field]}:** `{getattr(player, field)}` → `{value}`" for field, value in changes.items()]
-        await player.set(changes)
+        labels = {"tag": "Tag", "elo": "Elo", "highest_elo": "Highest Elo", "priority": "Priority"}
+        # A highest Elo the Elo did not lift is not listed as changed, even if another write raised it.
+        lifted = "$max" in update and stored.get("highest_elo") == elo != player.highest_elo
+        lines = [f"**{label}:** `{getattr(player, field)}` → `{stored.get(field)}`" for field, label in labels.items()
+                 if field in changes or field == "highest_elo" and lifted]
         await ctx.send(f"{SUCCESS_EMOJI} **{user}**'s player data is now changed.\n" + "\n".join(lines),
                        ephemeral=True)
 

@@ -7,6 +7,7 @@ from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.config.presentation import FOOTER_TEXT
 from elo_bot.discord.checks import may_pass
 from elo_bot.discord.embeds import embed_color, footer_image
+from elo_bot.discord.interactions import reply_privately
 
 
 FALLBACK_DESCRIPTION: Final = "No description available."
@@ -85,6 +86,8 @@ class HelpCommands(ipy.Extension):
 
     @ipy.slash_command(name="help", description="Show the command manual")
     async def help(self, ctx: ipy.SlashContext) -> None:
+        # The checks below can look up thread membership; Discord needs an answer within 3 seconds.
+        await ctx.defer(ephemeral=True)
         categories = await self._categories(ctx)
         selected = "Match" if "Match" in categories else next(iter(categories))
         await ctx.send(
@@ -99,10 +102,11 @@ class HelpCommands(ipy.Extension):
             await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
             return
 
+        await ctx.defer(edit_origin=True)
         categories = await self._categories(ctx)
         selected = ctx.values[0]
         if selected not in categories:
-            await ctx.send(f"{ERROR_EMOJI} That help category is unavailable.", ephemeral=True)
+            await reply_privately(ctx, f"{ERROR_EMOJI} That help category is unavailable.")
             return
 
         await ctx.edit_origin(

@@ -1,3 +1,4 @@
+import asyncio
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -11,6 +12,7 @@ from elo_bot.discord.checks import has_any, has_any_id
 from elo_bot.extensions.help import HelpCommands
 from elo_bot.extensions.raid import RaidCommands
 from elo_bot.extensions.self_service import SelfCommands
+from tests._contexts import private_reply, private_reply_context
 
 STAFF_ID = 77
 THREAD_MEMBER = 55
@@ -95,7 +97,7 @@ def component_context(user_id: int, category: str, roles=()) -> MagicMock:
     context.message = SimpleNamespace(interaction=SimpleNamespace(user=SimpleNamespace(id=41)))
     context.edit_origin = AsyncMock()
     context.send = AsyncMock()
-    return context
+    return private_reply_context(context)
 
 
 def menu_from(context: MagicMock) -> ipy.StringSelectMenu:
@@ -262,8 +264,31 @@ class TestHelpCommands(unittest.IsolatedAsyncioTestCase):
         await self.cog.help_category_select.callback.func(self.cog, context)
 
         context.edit_origin.assert_not_awaited()
-        context.send.assert_awaited_once_with(f"{help_module.ERROR_EMOJI} That help category is unavailable.",
-                                              ephemeral=True)
+        context.send.assert_not_awaited()
+        self.assertEqual(private_reply(context), f"{help_module.ERROR_EMOJI} That help category is unavailable.")
+
+    async def test_help_and_its_selector_acknowledge_before_the_thread_lookup(self) -> None:
+        # Discord fails an interaction not answered within 3 seconds; the membership lookup can take longer.
+        self.cog.bot.application_commands = [slash_command("help", "Show the command manual"),
+                                             SelfCommands.self_host_live]
+        for label, context, run, acknowledgement in (
+                ("/help", help_context(THREAD_MEMBER), self.cog.help, {"ephemeral": True}),
+                ("selector", component_context(41, "Help"), self.cog.help_category_select, {"edit_origin": True}),
+        ):
+            with self.subTest(label):
+                release, reached = asyncio.Event(), asyncio.Event()
+
+                async def stalled_lookup(*_args) -> bool:
+                    reached.set()
+                    await release.wait()
+                    return False
+
+                with patch("elo_bot.extensions.self_service.is_automatic_thread_member", new=stalled_lookup):
+                    task = asyncio.create_task(run.callback.func(self.cog, context))
+                    await reached.wait()
+                    context.defer.assert_awaited_once_with(**acknowledgement)
+                    release.set()
+                    await task
 
 
 if __name__ == "__main__":

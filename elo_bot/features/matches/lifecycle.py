@@ -8,7 +8,7 @@ from datetime import datetime
 from weakref import WeakValueDictionary
 
 import interactions as ipy
-from beanie import Link, PydanticObjectId
+from beanie import PydanticObjectId
 
 from elo_bot.discord.message_edits import edit_channel_message
 from elo_bot.config.emojis import CROSS_EMOJI, DISTRICT_EMOJI, IMPORTANT_EMOJI, TICK_EMOJI
@@ -23,6 +23,7 @@ from elo_bot.discord.modals import ModalSelectLabel
 from elo_bot.core.finals import FINAL_SCOUT_WINDOW, FinalError, is_final_match
 from elo_bot.features.hosting.self_hosted.invitations import schedule_pairing_grants
 from elo_bot.features.matches.base_selection import get_base_quality
+from elo_bot.features.bases.layouts.private import preset_layout_id
 from elo_bot.features.matches.cleanup import delete_unreserved_match
 from elo_bot.features.matches.thread_messages import (
     ThreadMessageBindingError,
@@ -51,18 +52,11 @@ def get_district_options(
     return district_options
 
 
-def _preset_layout_id(preset: BaseLayout | Link | None) -> PydanticObjectId | None:
-    """The layout a stored preset names: presets are stored as a copy of the layout, older ones as a reference."""
-    if isinstance(preset, Link):
-        return preset.ref.id
-    return preset.id if preset is not None else None
-
-
 async def _current_preset_layouts(players: list[Player]) -> dict[PydanticObjectId, BaseLayout]:
     """The presets' layouts as they are now. A deleted layout is absent, so its preset is not used; a renewed or
     edited one gives its current link and expiry rather than the stored copy's."""
     ids = {layout_id for player in players for preset in player.base_presets.values()
-           if (layout_id := _preset_layout_id(preset)) is not None}
+           if (layout_id := preset_layout_id(preset)) is not None}
     if not ids:
         return {}
     return {layout.id: layout for layout in await BaseLayout.find({"_id": {"$in": list(ids)}}).to_list()}
@@ -486,7 +480,7 @@ async def confirm_match(bot: ipy.Client, token: str) -> str:
                     # for each assigned district, check if a valid preset base exists
                     new_bases = []
                     for district in match.final_districts:
-                        base = preset_layouts.get(_preset_layout_id(player.base_presets.get(district)))
+                        base = preset_layouts.get(preset_layout_id(player.base_presets.get(district)))
                         if (
                                 base
                                 and base.expiration_date

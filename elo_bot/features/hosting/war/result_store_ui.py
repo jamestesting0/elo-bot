@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
+import logging
 
 import interactions as ipy
 
@@ -63,14 +64,15 @@ def format_result_summary(
     return result
 
 
-async def send_stored_result_dm(request: StoredResultDmRequest) -> None:
+async def send_stored_result_dm(request: StoredResultDmRequest) -> ipy.Message | None:
     match = request.match
     result = format_result_summary(match.final_districts, match.participants[request.player].result)
 
     embed = ipy.Embed(
         title="**Match Result Stored**",
         description=f"Result for <#{match.thread}> is stored, you may queue again!",
-        fields=[ipy.EmbedField(name="**Result**", value=result)],
+        # A war stored without its districts has no summary, and Discord rejects an empty field.
+        fields=[ipy.EmbedField(name="**Result**", value=result)] if result else [],
         footer=ipy.EmbedFooter(text=FOOTER_TEXT, icon_url=footer_image()),
         color=embed_color(),
     )
@@ -80,11 +82,17 @@ async def send_stored_result_dm(request: StoredResultDmRequest) -> None:
         custom_id="match_queue",
         emoji=CLASHING_SWORD_EMOJI,
     )
-    await request.user.send(embed=embed, components=ipy.ActionRow(play_again_button))
+    return await request.user.send(embed=embed, components=ipy.ActionRow(play_again_button))
 
 
-async def notify_stored_result(request: StoredResultDmRequest) -> None:
+async def notify_stored_result(request: StoredResultDmRequest) -> bool:
+    """DM the player their stored result; False when Discord did not confirm the DM (interactions.py returns None
+    once its retries run out). A player who closed their DMs counts as notified: retrying cannot reach them."""
     try:
-        await send_stored_result_dm(request)
+        delivered = await send_stored_result_dm(request) is not None
     except ipy.errors.Forbidden:
-        return
+        return True
+    if not delivered:
+        logging.warning("Discord did not confirm the stored result DM to %s for match %s",
+                        request.user.id, request.match.token)
+    return delivered

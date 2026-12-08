@@ -308,22 +308,27 @@ class TestMatchCommands(MatchCommandsCase):
         ]
         collection = match.get_pymongo_collection.return_value
         collection.update_one = AsyncMock(return_value=MagicMock(matched_count=1))
+        mock_match.get_pymongo_collection.return_value = collection
         mock_match.find_one = AsyncMock(return_value=match)
 
-        await self.cog.result_store_modal.callback.func(
-            self.cog,
-            ctx,
-            results="2.88\n2.90\n2.80",
-        )
+        with patch("elo_bot.extensions.match.result_store._end_stored_side_message",
+                   new=AsyncMock(return_value=True)) as end_side_message:
+            await self.cog.result_store_modal.callback.func(
+                self.cog,
+                ctx,
+                results="2.88\n2.90\n2.80",
+            )
 
-        collection.update_one.assert_awaited_once()
-        self.assertEqual(collection.update_one.await_args.args[0]["old_msgs.0"], 123)
-        self.assertEqual(collection.update_one.await_args.args[1], {"$set": {
+        score_write = collection.update_one.await_args_list[0]
+        self.assertEqual(score_write.args[0]["old_msgs.0"], 123)
+        self.assertEqual(score_write.args[1], {"$set": {
             "participants.0.result.0": "2.88",
             "participants.0.result.1": "2.90",
             "participants.0.result.2": "2.80",
             "submitters.0": "999",
         }})
+        # With no completion marker, the correction makes sure the side's message shows Match Ended.
+        end_side_message.assert_awaited_once_with(self.cog.bot, match, 0)
         self.assertIn("stored", ctx.send.call_args[0][0].lower())
 
     @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))

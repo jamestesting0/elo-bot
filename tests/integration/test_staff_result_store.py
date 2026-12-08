@@ -9,11 +9,13 @@ import interactions as ipy
 
 from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.ids import STAFF_ROLE
-from elo_bot.db import Clan, HelperTask, Match, Participant
+from elo_bot.db import Clan, HelperTask, Match, Participant, Player
 from elo_bot.extensions.match import MatchCommands
 from elo_bot.extensions.match.result_store import _end_stored_side_message, side_result_revision
 from elo_bot.features.matches.messages import mark_match_message_ended
+from elo_bot.features.hosting.war.result_store_ui import notify_stored_result
 from elo_bot.features.matches.resources import free_clan, remove_helper_task_by_id
+from elo_bot.features.queue.matching import autoqueue_completed_match_participants
 from elo_bot.features.finals.lifecycle import confirm_bracket
 from elo_bot.features.finals.matches import bind_thread, prepare_match
 from tests.integration._final_fixture import FinalMongoCase
@@ -36,7 +38,7 @@ class DiscordTransport:
     """Stands in for interactions.py's aiohttp session: each request takes the next queued status. A successful GET
     returns the side message; a successful PATCH returns it edited."""
 
-    def __init__(self, *statuses: int):
+    def __init__(self, *statuses: int | tuple[int, dict]):
         self.statuses = list(statuses)
         self.closed = False
         self.requests: list[tuple[str, str, dict]] = []
@@ -44,8 +46,11 @@ class DiscordTransport:
     def request(self, method: str, url: str, **kwargs):
         self.requests.append((method, url, kwargs.get("json")))
         status = self.statuses.pop(0)
-        body = ({**side_message(), **(kwargs.get("json") or {})} if status == 200
-                else {"message": "Bad Gateway", "code": 0})
+        if isinstance(status, tuple):
+            status, body = status
+        else:
+            body = ({**side_message(), **(kwargs.get("json") or {})} if status == 200
+                    else {"message": "Bad Gateway", "code": 0})
 
         class Response:
             headers = {"content-type": "application/json"}
@@ -164,7 +169,8 @@ class TestOpeningPostResultStore(FinalMongoCase):
         self.assertEqual({}, await self.owed())
 
         await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
-        self.assert_each_effect_ran_once()
+        # The re-save only tries to end the side message again, which is idempotent.
+        self.assert_each_effect_ran_once(failed="side_message")
 
     async def test_a_step_that_failed_runs_on_the_next_submission_and_no_other_step_repeats(self):
         for failing, effect in self.effects.items():
@@ -201,7 +207,8 @@ class TestOpeningPostResultStore(FinalMongoCase):
         await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
 
         self.assert_each_effect_ran_once()
-        self.assertEqual({"0": {"notice": False}}, await self.owed())
+        # The claim the lost receipt left behind keeps the notice from being sent again.
+        self.assertRegex((await self.owed())["0"]["notice"], r"^claimed [0-9a-f]{32}$")
 
     def all_steps(self) -> dict:
         return {"notice": True, "side_message": True, "clan": {"tag": "#C0", "availability": SIDE_CLAN},
@@ -355,6 +362,114 @@ class TestOpeningPostResultStore(FinalMongoCase):
         self.ended.assert_awaited_with(clicked, require_confirmation=True)
         self.assertNotIn("could not be updated", retry.send.await_args.args[0])
         self.assert_each_effect_ran_once(failed="side_message")
+
+    def kick_reply(self, *notes: str) -> str:
+        return (f"{SUCCESS_EMOJI} You have stored the match result for <@111>.\n\n"
+                f"{IMPORTANT_EMOJI} *Please kick the player out of the clan once the attacks are done!*"
+                + "".join(f"\n{IMPORTANT_EMOJI} *{note}*" for note in notes))
+
+    async def test_an_autoqueue_that_discord_failed_stays_owed_and_the_next_save_queues_the_player(self):
+        # Regression: the queue service logged the guild lookup's 503 and returned normally, so the step was cleared
+        # and re-saving never queued the player.
+        await Player(id="111", user_id="111", tag="#P111", elo=1000, highest_elo=1000, auto_queue="9999999999").insert()
+        self.autoqueue.side_effect = autoqueue_completed_match_participants
+        member = MagicMock()
+        self.bot.fetch_guild = AsyncMock(side_effect=[
+            ipy.errors.HTTPException(MagicMock(status=503, reason="Unavailable")),
+            MagicMock(fetch_member=AsyncMock(return_value=member))])
+        queue = self.enterContext(patch("elo_bot.features.queue.matching.queue_player", new=AsyncMock()))
+
+        first = await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+
+        first.send.assert_awaited_once_with(self.kick_reply(), ephemeral=True)
+        self.assertEqual({"0": {"autoqueue": True}}, await self.owed())
+        queue.assert_not_awaited()
+
+        second = await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+
+        second.send.assert_awaited_once_with(self.kick_reply(), ephemeral=True)
+        queue.assert_awaited_once_with(self.bot, member, priority=False)
+        self.assertEqual({}, await self.owed())
+        self.notify.assert_awaited_once()
+
+    async def test_a_failed_autoqueue_hands_back_only_its_own_claim(self):
+        # While this run's autoqueue fails, a newer run takes the step; handing the claim back must not re-owe it.
+        collection = Match.get_pymongo_collection()
+
+        async def newer_run_claims_then_this_attempt_fails(*_args):
+            await collection.update_one({"_id": self.match_id},
+                                        {"$set": {"result_completion_pending.0.autoqueue": "claimed newer"}})
+            return False
+
+        self.autoqueue.side_effect = newer_run_claims_then_this_attempt_fails
+        await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+
+        self.assertEqual({"0": {"autoqueue": "claimed newer"}}, await self.owed())
+
+    async def test_a_result_dm_discord_never_confirmed_stays_owed_and_the_next_save_sends_it(self):
+        # Regression: after three 502s User.send() returns None, and the notice step was cleared as if delivered.
+        client = ipy.Client()
+        transport = DiscordTransport((200, {"id": "77", "type": 1, "recipients": [
+            {"id": "111", "username": "p", "discriminator": "0", "avatar": None}]}), 502, 502, 502,
+            (200, {**side_message(), "id": "901", "channel_id": "77", "embeds": []}))
+        client.http._HTTPClient__session = transport
+        user = client.cache.place_user_data({"id": "111", "username": "p", "discriminator": "0", "avatar": None})
+        self.bot.fetch_user = AsyncMock(return_value=user)
+        self.notify.side_effect = notify_stored_result
+        no_wait = SimpleNamespace(**{**vars(asyncio), "sleep": AsyncMock()})
+
+        with patch("interactions.api.http.http_client.asyncio", new=no_wait):
+            first = await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+
+            first.send.assert_awaited_once_with(self.kick_reply(), ephemeral=True)
+            self.assertEqual(4, len(transport.requests))
+            self.assertEqual({"0": {"notice": True}}, await self.owed())
+
+            second = await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+
+        second.send.assert_awaited_once_with(self.kick_reply(), ephemeral=True)
+        method, url, payload = transport.requests[-1]
+        self.assertEqual(("POST", "/channels/77/messages"), (method, url[url.index("/channels"):]))
+        self.assertEqual("**Match Result Stored**", payload["embeds"][0]["title"])
+        # This war was stored without districts: an empty Result field would make Discord reject the DM.
+        self.assertFalse(payload["embeds"][0].get("fields"))
+        self.assertEqual({}, await self.owed())
+        for step in ("side_message", "clan", "helper", "autoqueue"):
+            self.effects[step].assert_awaited_once()
+
+    async def test_re_saving_a_complete_legacy_side_without_a_marker_ends_its_message_or_warns(self):
+        # Regression: a side completed before the marker existed could keep showing Match Started; re-saving it no
+        # longer edited its message and said nothing.
+        await Match.get_pymongo_collection().update_one({"_id": self.match_id}, {"$set": {
+            "old_msgs": [900, None], "participants.0.result": ["3.100", "2.90", "2.80"], "submitters": ["300", None],
+        }})
+        clicked = MagicMock(id=900)
+        self.bot.fetch_channel = AsyncMock(return_value=MagicMock(fetch_message=AsyncMock(return_value=clicked)))
+        self.side_message.side_effect = _end_stored_side_message
+        self.ended.side_effect = [ipy.errors.HTTPException(MagicMock(status=503, reason="Unavailable")), None]
+
+        async def resave() -> MagicMock:
+            ctx = staff_context(ipy.ModalContext,
+                                f"store_modal|TOKEN|0|{side_result_revision(['3.100', '2.90', '2.80'])}",
+                                message_id=900)
+            ctx.message = clicked
+            await self.cog.result_store_modal.callback.func(self.cog, ctx, results="3.100\n2.90\n2.80")
+            return ctx
+
+        first = await resave()
+
+        first.send.assert_awaited_once_with(self.kick_reply(
+            "The match message could not be updated. Store this result again to retry."), ephemeral=True)
+        self.assertNotIn("result_completion_pending", await self.raw())
+
+        second = await resave()
+
+        second.send.assert_awaited_once_with(self.kick_reply(), ephemeral=True)
+        self.assertEqual(2, self.ended.await_count)
+        self.ended.assert_awaited_with(clicked, require_confirmation=True)
+        self.assertNotIn("result_completion_pending", await self.raw())
+        for step in ("notice", "clan", "helper", "autoqueue"):
+            self.effects[step].assert_not_awaited()
 
     async def test_a_side_owed_under_the_old_boolean_marker_loads_and_finishes_on_store_result(self):
         # A build stored one boolean per side; such a row failed validation, so the match could not even load.

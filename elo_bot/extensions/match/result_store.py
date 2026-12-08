@@ -4,6 +4,7 @@ import json
 import logging
 import re
 from typing import assert_never
+from uuid import uuid4
 
 import interactions as ipy
 from interactions import utils
@@ -369,7 +370,9 @@ class MatchResultStoreCommands:
         unfinished: frozenset[str] = frozenset()
         if all(player_results):
             if not completes:
-                owed = match.result_completion_pending.get(str(index), {})
+                # A side completed before the marker existed may still show Match Started; ending its message is
+                # idempotent, so a re-save without a marker tries it again.
+                owed = match.result_completion_pending.get(str(index), {"side_message": True})
             unfinished = await self._complete_stored_side(match, index, player, owed)
         message_note = (f"\n{IMPORTANT_EMOJI} *The match message could not be updated. Store this result again to "
                         f"retry.*" if "side_message" in unfinished else "")
@@ -465,16 +468,18 @@ class MatchResultStoreCommands:
                                     owed: Mapping[str, JsonValue]) -> frozenset[str]:
         """Run the completion steps `player`'s side still owes, each at most once; return the steps left unfinished.
 
-        `owed` maps each step to its stored value. A step that must not repeat (True while owed) claims its key
-        (True -> False) first, so concurrent retries cannot both run it; a failure hands it back, and a claim
-        interrupted by a crash is never retried. Any other step runs, then removes its key while it still holds the
+        `owed` maps each step to its stored value. A step that must not repeat (True while owed) claims its key with
+        a unique claim first, so concurrent retries cannot both run it; a failure (an exception or a False outcome)
+        hands back only that claim, so it never re-owes a newer pending state, and a claim interrupted by a crash is
+        never retried. Any other step runs, then removes its key while it still holds the
         same value. The clan and Helper steps act only on the clan occupancy and task recorded for this side, so a
         retry never frees a clan or deletes a task someone took since.
 
         The steps are independent: one that fails is logged and stays owed for the next submission, and the others
         and the caller's reply still run.
         """
-        due = [step for step in RESULT_COMPLETION_STEPS if owed.get(step) not in (None, False)]
+        due = [step for step in RESULT_COMPLETION_STEPS
+               if (owed.get(step) is True if step in _UNREPEATABLE_STEPS else owed.get(step) not in (None, False))]
         if not due:
             return frozenset()
         collection = Match.get_pymongo_collection()
@@ -498,15 +503,19 @@ class MatchResultStoreCommands:
         async def run(step: str, value: JsonValue) -> bool:
             field = f"{side}.{step}"
             if step in _UNREPEATABLE_STEPS:
-                claim = await collection.update_one({"_id": match.id, field: True}, {"$set": {field: False}})
-                if claim.modified_count != 1:
+                claim = f"claimed {uuid4().hex}"
+                write = await collection.update_one({"_id": match.id, field: True}, {"$set": {field: claim}})
+                if write.modified_count != 1:
                     return True
                 try:
-                    await effects[step](value)
+                    done = await effects[step](value)
                 except BaseException:
-                    await collection.update_one({"_id": match.id, field: False}, {"$set": {field: True}})
+                    await collection.update_one({"_id": match.id, field: claim}, {"$set": {field: True}})
                     raise
-                await collection.update_one({"_id": match.id, field: False}, {"$unset": {field: ""}})
+                if done is False:
+                    await collection.update_one({"_id": match.id, field: claim}, {"$set": {field: True}})
+                    return False
+                await collection.update_one({"_id": match.id, field: claim}, {"$unset": {field: ""}})
             elif await effects[step](value) is False:
                 return False
             else:

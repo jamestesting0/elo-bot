@@ -267,8 +267,10 @@ async def autoqueue_completed_match_participants(
         bot: ipy.Client,
         token: str,
         participant_ids: tuple[str, ...],
-) -> None:
+) -> bool:
+    """Queue each participant whose autoqueue is active; False when any attempt failed (it is reported here)."""
     now = int(datetime.now().timestamp())
+    succeeded = True
     for participant_id in participant_ids:
         try:
             player = await Player.find_one(Player.user_id == participant_id)
@@ -283,3 +285,5 @@ async def autoqueue_completed_match_participants(
         except Exception:  # noqa: BROAD_EXCEPT_OK
             print(f"Terminal autoqueue failed for match {token}, participant {participant_id}.", file=sys.stderr)
             traceback.print_exc()
+            succeeded = False
+    return succeeded

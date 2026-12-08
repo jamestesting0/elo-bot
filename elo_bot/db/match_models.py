@@ -142,9 +142,10 @@ class Match(Document):
     )
     # Per side ("0", "1"), the completion steps Store Result still owes after completing the side's scores
     # (RESULT_COMPLETION_STEPS), set with the completing score write; each key is removed once its step ran. A step
-    # that must not repeat is True while owed and False while claimed. `clan` holds the {"tag", "availability"} the
-    # side occupied and `helper` the Helper task id it owned, so a retry only touches those. Dicts, so the dotted
-    # paths are valid on rows stored before the field existed.
+    # that must not repeat is True while owed and a "claimed <id>" string while a run holds it (False in rows from an
+    # earlier build). `clan` holds the {"tag", "availability"} the side occupied and `helper` the Helper task id it
+    # owned, so a retry only touches those. Dicts, so the dotted paths are valid on rows stored before the field
+    # existed.
     result_completion_pending: dict[str, dict[str, JsonValue]] = Field(default_factory=dict)
     hosts: conlist(Optional[str], min_length=2, max_length=2) = Field(
         default_factory=lambda: [None, None]

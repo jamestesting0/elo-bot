@@ -37,7 +37,8 @@ class Setup:
         edition = await self._ongoing_edition(ctx, access="manager")
         edition = await lifecycle.add_entrant(edition, str(player.id), nickname or player.display_name,
                                              override=bool(nickname and nickname.strip()))
-        names = await final_member_names(edition, await member_guild(ctx), [str(player.id)])
+        names = await final_member_names(edition, await member_guild(ctx), [str(player.id)],
+                                         include_wishlist_tab=True)
         await ctx.send(f"{SUCCESS_EMOJI} Added {names[str(player.id)]} ({len(edition.entrant_ids)} of 8).",
                        ephemeral=True)
         await sync_registration_posts(self.bot, edition)
@@ -53,7 +54,8 @@ class Setup:
         await ctx.defer(ephemeral=True)
         edition = await self._ongoing_edition(ctx, access="manager")
         await lifecycle.remove_entrant(edition, str(player.id))
-        names = await final_member_names(edition, await member_guild(ctx), [str(player.id)])
+        names = await final_member_names(edition, await member_guild(ctx), [str(player.id)],
+                                         include_wishlist_tab=True)
         await ctx.send(f"{SUCCESS_EMOJI} Removed {names[str(player.id)]} ({len(edition.entrant_ids) - 1} of 8).",
                        ephemeral=True)
         await sync_registration_posts(self.bot, edition)

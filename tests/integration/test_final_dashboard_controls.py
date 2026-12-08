@@ -84,8 +84,9 @@ class TestFinalDashboardControls(FinalUICase):
         self.assertIsNotNone(current.bracket_message_id)
         self.posts[current.bracket_message_id].pin.assert_awaited_once()
         self.assertIn("Bracket confirmed and published", confirm.edit_origin.await_args.kwargs["content"])
-        matches = next(field for field in confirm.edit_origin.await_args.kwargs["embed"].fields if "Matches" in field.name)
-        self.assertEqual(matches.value.count("\n") + 1, 7)
+        rounds = {field.name: field.value.count("\n") + 1 for field in confirm.edit_origin.await_args.kwargs["embed"].fields
+                  if field.name in {"**Quarterfinals**", "**Semifinals**", "**Final**"}}
+        self.assertEqual(rounds, {"**Quarterfinals**": 4, "**Semifinals**": 2, "**Final**": 1})
         self.assertEqual([button.label for row in confirm.edit_origin.await_args.kwargs["components"]
                           for button in row.components], ["Open Predictions", "Start Quarterfinals", "Replace Player", None])
 

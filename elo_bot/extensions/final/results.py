@@ -13,7 +13,8 @@ from elo_bot.db import Match
 from elo_bot.db.final_models import FinalMatchResult
 from elo_bot.discord.channel_edits import schedule_channel_name_edit
 from elo_bot.discord.members import member_guild
-from elo_bot.features.finals.labels import final_member_names
+from elo_bot.discord.mentions import fetch_members
+from elo_bot.features.finals.labels import final_member_names, final_player_link
 from elo_bot.extensions.final.checks import final_action
 from elo_bot.extensions.final.groups import final, match_group
 from elo_bot.features.finals import lifecycle
@@ -207,7 +208,11 @@ class Results:
                 if thread is not None and not thread.name.startswith("🔴"):
                     schedule_channel_name_edit(thread, "🔴")
         guild = await member_guild(ctx)
-        names = await final_member_names(edition, guild, result.snapshot.contestants)
-        await ctx.edit_origin(content=result_receipt(edition, result, names, pending=bool(pending),
+        members = await fetch_members(guild, result.snapshot.contestants)
+        # The receipt is message content and keeps the wishlist-tab link; the embed does not need it.
+        links = {user: final_player_link(edition, user, member, include_wishlist_tab=True)
+                 for user, member in members.items()}
+        names = {user: final_player_link(edition, user, member) for user, member in members.items()}
+        await ctx.edit_origin(content=result_receipt(edition, result, links, pending=bool(pending),
                                                     round_completed=round_completed),
                               embed=result_embed(edition, result, names), components=[])

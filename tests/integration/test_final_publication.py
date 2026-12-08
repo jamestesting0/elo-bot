@@ -393,7 +393,7 @@ class TestFinalPublication(FinalScenarioCase):
         self.assertEqual(current.player_nicknames["1"], "Captain | Finalist")
         self.assertIn("1", current.nickname_overrides)
         self.assertEqual(current.bracket_message_id, str(self.message.id))
-        self.assertIn("**[Captain | Finalist](<https://discordapp.com/users/1?tab=wishlist>)**",
+        self.assertIn("**[Captain | Finalist](<https://discordapp.com/users/1>)**",
                       self.message.edit.await_args.kwargs["embed"].fields[0].value)
         self.channel.send.assert_awaited_once()
 
@@ -414,7 +414,7 @@ class TestFinalPublication(FinalScenarioCase):
         self.assertEqual(self.channel.send.await_count, initial_sends)
         for post_id in post_ids:
             embed = self.messages[post_id].edit.await_args.kwargs["embed"]
-            self.assertIn("**[Captain](<https://discordapp.com/users/1?tab=wishlist>)**", str(embed.to_dict()))
+            self.assertIn("**[Captain](<https://discordapp.com/users/1>)**", str(embed.to_dict()))
 
     async def test_nickname_command_updates_the_open_match_title_and_public_players_field(self):
         source = await self.scheduled_pairing(self.final, "QF1")
@@ -441,7 +441,7 @@ class TestFinalPublication(FinalScenarioCase):
 
         thread.edit.assert_awaited_once_with(name="🔵 QF1 · Captain vs. discord8")
         fields = self.message.edit.await_args.kwargs["embed"]["fields"]
-        self.assertIn("**[Captain](<https://discordapp.com/users/1?tab=wishlist>)**", fields[0]["value"])
+        self.assertIn("**[Captain](<https://discordapp.com/users/1>)**", fields[0]["value"])
         published = (await Match.get(source.id)).public_message_publication
         self.assertFalse(published.pending)
         self.channel.send.assert_not_awaited()

@@ -643,7 +643,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
             builder_id="Any", page=2, total=2, field="**Defense Log**",
         )
         expected = [
-            f"**[{attacker_names[attacker_ids[i]]}](<https://discordapp.com/users/{attacker_ids[i]}?tab=wishlist>)**"
+            f"**[{attacker_names[attacker_ids[i]]}](<https://discordapp.com/users/{attacker_ids[i]}>)**"
             " → 2⭐ 89.0%" + (f" <t:{1700000000 + i}:R>" if i != 9 else "")
             for i in range(9, -1, -1)
         ]

@@ -285,7 +285,8 @@ class Betting:
             except FinalError as error:
                 publication_pending = str(error)
             available, debt = await wallet_summary(await TokenWallet.get(bet.wallet_id))
-            names = await final_member_names(edition, await member_guild(ctx), market.contestants)
+            names = await final_member_names(edition, await member_guild(ctx), market.contestants,
+                                             include_wishlist_tab=True)
             copy = (f"{SUCCESS_EMOJI} Bet updated: {bet.amount:,} {TOKEN_EMOJI} on {names[bet.contestant]}." if bet.active else
                     f"{SUCCESS_EMOJI} Bet cancelled. {old.amount if old else 0:,} {TOKEN_EMOJI} returned.")
             await ctx.edit_origin(content=f"**Season {edition.season_number} Final · {market.node_id}**\n" + copy

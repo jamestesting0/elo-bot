@@ -107,7 +107,7 @@ class EmbedAuditFixture(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("description", public_payload)
         self.assertEqual([field["name"] for field in public_payload["fields"]],
                          ["**Players**", "**Host**", "**Time**", "**Host Clan**"])
-        self.assertEqual(fields_by_name(public_payload)["**Host**"], "**[User 999](<https://discordapp.com/users/999?tab=wishlist>)**")
+        self.assertEqual(fields_by_name(public_payload)["**Host**"], "**[User 999](<https://discordapp.com/users/999>)**")
         self.assertEqual(fields_by_name(public_payload)["**Host Clan**"], "[New Clan](https://example.test/clan)")
 
     async def test_set_clan_preserves_started_title_and_updates_public_clan(self) -> None:
@@ -229,7 +229,7 @@ class EmbedAuditFixture(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("description", embed)
         self.assertEqual([field["name"] for field in embed["fields"]],
                          ["**Players**", "**Host**", "**Time**", "**Host Clan**"])
-        self.assertEqual(fields_by_name(embed)["**Host**"], "**[User 999](<https://discordapp.com/users/999?tab=wishlist>)**")
+        self.assertEqual(fields_by_name(embed)["**Host**"], "**[User 999](<https://discordapp.com/users/999>)**")
         self.assertEqual(fields_by_name(embed)["**Host Clan**"], "[New Clan](https://example.test/clan)")
 
     async def test_live_start_refreshes_existing_public_host_clan_field(self) -> None:

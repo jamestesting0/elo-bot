@@ -5,7 +5,7 @@ import interactions as ipy
 
 from elo_bot.config.emojis import IMPORTANT_EMOJI, REFRESH_EMOJI, TOKEN_EMOJI
 from elo_bot.config.presentation import FOOTER_TEXT
-from elo_bot.discord.embeds import footer_image
+from elo_bot.discord.embeds import add_line_fields, footer_image
 from elo_bot.core.finals import FINAL_PICK_COUNT, FINAL_SEATS, NODE_IDS, ROUND_NODES, round_of
 from elo_bot.db import EloFinal
 from elo_bot.db.final_invitation_models import FinalInvitation
@@ -176,11 +176,14 @@ def dashboard_embed(state: DashboardState, names: dict[str, str], *, manager: bo
     embed = final_embed(final.season_number, "Dashboard", description=description)
     fields = []
     if final.nodes:
-        lines = [match_line(final.nodes[key], names, state.activity,
-                            cancelled=final.state in {"CANCELLING", "CANCELLED"})
-                 + (f" · <#{final.nodes[key].thread_id}>" if manager and final.nodes[key].thread_id else "")
-                 for key in NODE_IDS if key in final.nodes]
-        fields.append(("Matches", lines))
+        # One field per round, as on the bracket post; a round too long for one field still continues unnamed.
+        for round_name, keys in ROUND_NODES.items():
+            lines = [match_line(final.nodes[key], names, state.activity,
+                                cancelled=final.state in {"CANCELLING", "CANCELLED"})
+                     + (f" · <#{final.nodes[key].thread_id}>" if manager and final.nodes[key].thread_id else "")
+                     for key in keys if key in final.nodes]
+            if lines:
+                fields.append((round_name, lines))
     elif manager:
         lines = []
         for seed, user in enumerate(seeded_players(final), 1):
@@ -230,10 +233,6 @@ def dashboard_embed(state: DashboardState, names: dict[str, str], *, manager: bo
         elif actions:
             fields.append(("Next step", [actions[0][1] + "."]))
     for title, lines in fields:
-        while lines:
-            value = lines.pop(0)
-            while lines and len(value) + len(lines[0]) + 1 <= 1024:
-                value += "\n" + lines.pop(0)
-            embed.add_field(name=f"**{title}**", value=value, inline=False)
+        add_line_fields(embed, f"**{title}**", lines)
     embed.set_footer(text=FOOTER_TEXT, icon_url=footer_image())
     return embed

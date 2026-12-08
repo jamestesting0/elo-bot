@@ -7,7 +7,7 @@ from functools import partial
 import interactions as ipy
 
 from elo_bot.config.presentation import FOOTER_TEXT
-from elo_bot.discord.embeds import embed_color, footer_image, profile_author
+from elo_bot.discord.embeds import add_line_fields, embed_color, footer_image, profile_author
 from elo_bot.config.ids import ELO_BLACKLIST_ROLE, GUILD_IDS, LVL1_ROLES
 from elo_bot.config.emojis import ERROR_EMOJI, LOADING_EMOJI, SUCCESS_EMOJI, TOKEN_EMOJI
 from elo_bot.discord.interactions import reply_privately
@@ -286,11 +286,7 @@ class TokenCommands(ipy.Extension):
                               + (f"\n**Debt:** {debt:,} {TOKEN_EMOJI}" if debt else ""))
             embed.add_field(name="__**Bets**__", value=betting_lines((await betting_stats(wallet_id=wallet.id)).get(wallet.id)))
             lines = await open_bet_lines(wallet, await member_guild(ctx))
-            while lines:
-                value = lines.pop(0)
-                while lines and len(value) + len(lines[0]) + 1 <= 1024:
-                    value += "\n" + lines.pop(0)
-                embed.add_field(name="__**Open Bets**__", value=value, inline=False)
+            add_line_fields(embed, "__**Open Bets**__", lines)
             stakes = await ParticipantStake.find({"wallets": wallet.id, "state": "locked"}).to_list()
             if stakes:
                 total = sum(stake.committed_amount(user) for stake in stakes
@@ -344,7 +340,7 @@ class TokenCommands(ipy.Extension):
         except FinalError as error:
             await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
             return
-        name = (await member_names(await member_guild(ctx), [str(player.id)]))[str(player.id)]
+        name = (await member_names(await member_guild(ctx), [str(player.id)], include_wishlist_tab=True))[str(player.id)]
         await ctx.send(f"{SUCCESS_EMOJI} {verb} {abs(amount):,} {TOKEN_EMOJI} {'to' if amount > 0 else 'from'} {name}. "
                        f"Available: {max(wallet.balance, 0):,} {TOKEN_EMOJI}", ephemeral=True)
 

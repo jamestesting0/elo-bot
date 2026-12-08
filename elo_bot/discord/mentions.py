@@ -12,9 +12,10 @@ async def fetch_members(guild: Guild, user_ids: Iterable[str]) -> dict[str, Memb
     return dict(zip(users, members))
 
 
-async def member_names(guild: Guild, user_ids: Iterable[str]) -> dict[str, str]:
+async def member_names(guild: Guild, user_ids: Iterable[str], *, include_wishlist_tab: bool = False) -> dict[str, str]:
     """Resolve non-pinging player links concurrently in the publication's guild."""
-    return {user: mention_user(member, user) for user, member in (await fetch_members(guild, user_ids)).items()}
+    return {user: mention_user(member, user, include_wishlist_tab=include_wishlist_tab)
+            for user, member in (await fetch_members(guild, user_ids)).items()}
 
 
 def member_usernames(members: dict[str, Member | None]) -> dict[str, str]:
@@ -24,7 +25,7 @@ def member_usernames(members: dict[str, Member | None]) -> dict[str, str]:
 
 def mention_user(user: User | Member | None, user_id: int | str = 0,
                  mention_type: Literal["Player", "Builder", "Unknown Builder", "Helper"] = "Player",
-                 *, include_wishlist_tab: bool = True, display_name: str | None = None) -> str:
+                 *, include_wishlist_tab: bool = False, display_name: str | None = None) -> str:
     if display_name is not None:
         display_name = re.sub(r"([\\`*_~\[\]<>])", r"\\\1", display_name)
     if user:

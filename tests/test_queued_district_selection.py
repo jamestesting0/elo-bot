@@ -1187,7 +1187,7 @@ class TestQueuedDistrictSelection(unittest.IsolatedAsyncioTestCase):
         ctx.send.assert_not_awaited()
         self.bot.fetch_guild.assert_awaited_once_with(match_results_module.MAIN_GUILD)
         opponent = next(field for field in ctx.message.embeds[0].fields if field.name == "**Opponent**")
-        self.assertEqual(opponent.value, "**[Player 222](<https://discordapp.com/users/222?tab=wishlist>)**")
+        self.assertEqual(opponent.value, "**[Player 222](<https://discordapp.com/users/222>)**")
 
     async def test_reveal_opponent_in_dm_names_the_opponent_from_the_main_server(self):
         self.seed()
@@ -1197,7 +1197,7 @@ class TestQueuedDistrictSelection(unittest.IsolatedAsyncioTestCase):
         await self.invoke("reveal_opponent_button", ctx)
         self.bot.fetch_guild.assert_awaited_once_with(match_results_module.MAIN_GUILD)
         opponent = next(field for field in ctx.message.embeds[0].fields if field.name == "**Opponent**")
-        self.assertEqual(opponent.value, "**[Player 222](<https://discordapp.com/users/222?tab=wishlist>)**")
+        self.assertEqual(opponent.value, "**[Player 222](<https://discordapp.com/users/222>)**")
         self.assertIn("opponent is now revealed", self.shown(ctx))
         ctx.send.assert_not_awaited()
 

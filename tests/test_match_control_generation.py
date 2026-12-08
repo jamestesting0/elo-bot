@@ -140,7 +140,7 @@ class TestMatchControlGeneration(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.match.hosts[0], "999")
         payload = self.ctx.message.edit.await_args.kwargs["embed"]
         self.assertEqual(payload["description"], "")
-        self.assertEqual(payload["fields"][1]["value"], "**[Host](<https://discordapp.com/users/999?tab=wishlist>)**")
+        self.assertEqual(payload["fields"][1]["value"], "**[Host](<https://discordapp.com/users/999>)**")
         # The Host field is the confirmation; no private receipt repeats it.
         self.ctx.send.assert_not_awaited()
         self.ctx.client.http.post_followup.assert_not_awaited()

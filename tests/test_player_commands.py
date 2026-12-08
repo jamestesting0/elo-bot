@@ -224,7 +224,7 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         main_guild.fetch_member.assert_awaited_once_with("55")
         recent = next(field.value for field in ctx.send.await_args.kwargs["embed"].fields
                       if field.name == "__**Recent Matches**__")
-        self.assertTrue(recent.startswith("vs. **[Kelly](<https://discordapp.com/users/55?tab=wishlist>)** ("))
+        self.assertTrue(recent.startswith("vs. **[Kelly](<https://discordapp.com/users/55>)** ("))
         self.assertIn("<t:1761900000:R>", recent)
 
     @patch_sites(('elo_bot.extensions.player.Player', 'elo_bot.features.players.match_choices.Player'))

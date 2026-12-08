@@ -1349,7 +1349,7 @@ class TestMatchCommands(MatchCommandsCase):
         self.assertIs(publisher.await_args.kwargs["existing_message"], public)
         self.assertIsNone(embed.description)
         self.assertEqual([(field.name, field.value) for field in embed.fields], [
-            ("**Players**", "A vs. B"), ("**Host**", "**[Host](<https://discordapp.com/users/999?tab=wishlist>)**"),
+            ("**Players**", "A vs. B"), ("**Host**", "**[Host](<https://discordapp.com/users/999>)**"),
             ("**Time**", "<t:1:F>"), ("**Host Clan**", "[New Clan](http://clan)"),
         ])
 

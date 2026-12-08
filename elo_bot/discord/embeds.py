@@ -30,6 +30,19 @@ def profile_author(user: ipy.User | ipy.Member | None, *, display_name: str | No
                            icon_url=user.display_avatar.url)
 
 
+def add_line_fields(embed: ipy.Embed, name: str, lines: list[str]) -> None:
+    """Pack lines into as few fields as the 1,024-character limit allows; continuations have a blank name,
+    so a long list reads as one block under one heading."""
+    field_name = name
+    remaining = list(lines)
+    while remaining:
+        value = remaining.pop(0)
+        while remaining and len(value) + len(remaining[0]) + 1 <= 1024:
+            value += "\n" + remaining.pop(0)
+        embed.add_field(name=field_name, value=value, inline=False)
+        field_name = "\u200b"
+
+
 def embed_edit_payload(embed: ipy.Embed) -> dict[str, JsonValue] | list[dict[str, JsonValue]]:
     """Include an explicit description reset; Embed.to_dict drops None and empty strings."""
     payload = embed.to_dict()

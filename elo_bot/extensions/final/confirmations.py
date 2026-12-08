@@ -79,7 +79,8 @@ class Confirmations:
             await self._recover(edition)
             await lifecycle.end_final(edition)
             current = await lifecycle.reload_final(edition)
-            names = await final_member_names(current, await member_guild(ctx), [current.champion])
+            names = await final_member_names(current, await member_guild(ctx), [current.champion],
+                                             include_wishlist_tab=True)
             content = f"{SUCCESS_EMOJI} Season {current.season_number} Final ended. Champion: {names[current.champion]}."
             if not await recover_awards(final_id):
                 content += f" {IMPORTANT_EMOJI} Prediction rewards are pending and retry automatically."

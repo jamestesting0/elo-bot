@@ -110,9 +110,9 @@ class TestLeaderboardScopes(unittest.IsolatedAsyncioTestCase):
                 payload = ctx.send.await_args.kwargs
                 self.assertEqual(payload["embed"].fields[0].value, "Current Season")
                 self.assertEqual(selected(payload["components"]), ["Current Season"])
-                self.assertIn("/current?tab=wishlist>", payload["embed"].description.splitlines()[0])
+                self.assertIn("/current>", payload["embed"].description.splitlines()[0])
                 if lb_type != "Addiction":
-                    self.assertNotIn("/old?tab=wishlist>", payload["embed"].description)
+                    self.assertNotIn("/old>", payload["embed"].description)
 
     async def test_match_defaults_fall_back_when_current_has_no_eligible_entries(self):
         self.players[1].matches = self.players[1].matches[:4]
@@ -122,8 +122,8 @@ class TestLeaderboardScopes(unittest.IsolatedAsyncioTestCase):
                 payload = ctx.send.await_args.kwargs
                 self.assertEqual(payload["embed"].fields[0].value, "All Seasons")
                 self.assertEqual(selected(payload["components"]), ["All Seasons"])
-                self.assertIn("/old?tab=wishlist>", payload["embed"].description)
-                self.assertNotIn("/current?tab=wishlist>", payload["embed"].description)
+                self.assertIn("/old>", payload["embed"].description)
+                self.assertNotIn("/current>", payload["embed"].description)
 
     async def test_explicit_empty_match_scopes_do_not_fall_back(self):
         self.players[1].matches = []
@@ -145,7 +145,7 @@ class TestLeaderboardScopes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["embed"].fields[0].value, "All Seasons")
         self.assertEqual(selected(payload["components"]), ["All Seasons"])
         self.assertIn("`6`", payload["embed"].description)
-        self.assertIn("/zero?tab=wishlist>", payload["embed"].description)
+        self.assertIn("/zero>", payload["embed"].description)
 
     async def test_addiction_explicit_empty_scopes_keep_zero_players(self):
         self.players[1].matches = []

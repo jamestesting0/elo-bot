@@ -69,7 +69,7 @@ class TestFinalPublicationNames(unittest.IsolatedAsyncioTestCase):
                     await publish_bracket(bot, final)
                 publication = message.edit if message_id else channel.send
                 text = publication.await_args.kwargs["embed"].fields[0].value
-                self.assertIn("[Player A](<https://discordapp.com/users/1?tab=wishlist>)", text)
+                self.assertIn("[Player A](<https://discordapp.com/users/1>)", text)
                 self.assertIn("https://discordapp.com/users/2", text)
                 self.assertIn(str(WIN_EMOJI), text)
 
@@ -99,7 +99,7 @@ class TestFinalPublicationNames(unittest.IsolatedAsyncioTestCase):
                     await publish_result(bot, final, result)
                 publication = message.edit if message_id else channel.send
                 embed = publication.await_args.kwargs["embed"]
-                self.assertIn("[Player A](<https://discordapp.com/users/1?tab=wishlist>)", embed.description)
+                self.assertIn("[Player A](<https://discordapp.com/users/1>)", embed.description)
                 self.assertIn("https://discordapp.com/users/2", embed.description)
                 self.assertIn(str(WIN_EMOJI), embed.description)
                 self.assertIn(str(LOSS_EMOJI), embed.description)

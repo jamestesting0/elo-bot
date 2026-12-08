@@ -79,7 +79,8 @@ text outside uses `STAR_EMOJI`. Neutral views and confirmation prompts carry no 
   empty-state text; keep meaningful zeroes, coverage context and failure or recovery information.
 - **Limits:** field values 1,024 characters, descriptions 4,096, titles 256, select labels and autocomplete
   names 100, 25 autocomplete choices. Check before rendering; `stats_embed` raises an error instead of
-  silently truncating data the user needs.
+  silently truncating data the user needs. A line list longer than one field continues in further fields with
+  a blank name (`add_line_fields` in `elo_bot/discord/embeds.py`), so the heading appears once.
 - **Editing:** every edit of a channel message goes through `edit_channel_message`, which queues all edits in
   a channel with room under Discord's per-channel rate. Use `require_confirmation=True` when a Final edit
   must be confirmed before marking it complete. Never call `message.edit(...)` directly (only `context=` edits and
@@ -102,7 +103,9 @@ embed.set_footer(text=FOOTER_TEXT, icon_url=footer_image())
 - **Users:** Reuse `mention_user(member, user_id, mention_type)` for bold, non-pinging profile links. For a
   saved display name, use `mention_user(None, user_id, display_name=name)`. This escapes Markdown in the
   supplied name and keeps `|` literal. Without a member or saved name, the helper uses "❌Invalid Player",
-  "❓Unknown Builder" or "❌Invalid Helper". Use
+  "❓Unknown Builder" or "❌Invalid Helper". Links in embeds omit the profile tab. A link sent in message
+  content passes `include_wishlist_tab=True` (also accepted by `member_names`, `final_player_link` and
+  `final_member_names`) so it opens the profile's wishlist tab. Use
   `member.mention` or `<@id>` only when the person must be notified: DM fallbacks, the players pinged on
   their match messages, auto-win and penalty notices. Send bulk announcements with
   `allowed_mentions=ipy.AllowedMentions.none()`, or `AllowedMentions(users=[user_id])` to ping one person.
@@ -429,7 +432,8 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
 - Final commands take `final_season`, an autocomplete of seasons that have a Final (newest first). A season
   restarted after a cancellation shows its latest Final. The ranked `season` autocomplete is separate.
 - `/final dashboard` is private. Its controls end with an emoji-only 🔄 refresh button. Managers see thread links, attention items, the next step and the available
-  actions. Players see Matches, Predictions and Betting without thread links or manager controls.
+  actions. Matches are listed under one field per round (Quarterfinals, Semifinals, Final), as on the bracket post.
+  Players see the rounds, Predictions and Betting without thread links or manager controls.
   During setup, managers see entrants in Elo seeding order, one linked name per line. Dashboard action
   feedback goes above the updated embed.
   **Announcements** links to **Lineup**, **Bracket**, **QF Betting**, **SF Betting** and **Final Betting**

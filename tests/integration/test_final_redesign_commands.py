@@ -189,7 +189,7 @@ class TestFinalRedesignCommands(FinalScenarioCase):
         embed = ctx.send.await_args.kwargs["embed"]
         self.assertEqual([field.name for field in embed.fields], ["__**Bets**__", "__**Open Bets**__"])
         self.assertIn(f"S7 QF2 · 1,000 {TOKEN_EMOJI}", embed.fields[1].value)
-        self.assertIn("https://discordapp.com/users/4?tab=wishlist", embed.fields[1].value)
+        self.assertIn("https://discordapp.com/users/4", embed.fields[1].value)
         await cog.tokens_history.callback.func(cog, ctx)
         payload = ctx.send.await_args.kwargs
         lines = payload["embed"].description.splitlines()

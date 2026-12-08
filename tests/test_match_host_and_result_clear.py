@@ -53,10 +53,10 @@ class TestMatchHostAndResultClear(unittest.IsolatedAsyncioTestCase):
         # Then
         self.assertEqual(self.match["hosts"], ["888", "888"])
         self.assertEqual(self.message.edit.await_args.kwargs["embed"]["fields"][1]["value"],
-                         "**[Host](<https://discordapp.com/users/888?tab=wishlist>)**")
+                         "**[Host](<https://discordapp.com/users/888>)**")
         public = self.public.edit.await_args.kwargs["embed"]
         self.assertEqual([(field["name"], field["value"]) for field in public["fields"]], [
-            ("**Players**", "A vs. B"), ("**Host**", "**[Host](<https://discordapp.com/users/888?tab=wishlist>)**"),
+            ("**Players**", "A vs. B"), ("**Host**", "**[Host](<https://discordapp.com/users/888>)**"),
             ("**Time**", "<t:100:F>"),
         ])
         self.assertEqual(public["description"], "")

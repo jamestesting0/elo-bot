@@ -143,7 +143,7 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
         # Then only the player whose preset was loaded is identified in Notes.
         embed = thread.send.await_args.kwargs["embed"]
         notes = next(field for field in embed.fields if field.name == "**Notes**")
-        self.assertEqual(notes.value, "- **[First Player](<https://discordapp.com/users/111?tab=wishlist>)** has preset bases.")
+        self.assertEqual(notes.value, "- **[First Player](<https://discordapp.com/users/111>)** has preset bases.")
         scheduling = next(field for field in embed.fields if field.name == "**Scheduling**")
         self.assertIn("`/timestamp`", scheduling.value)
         self.assertNotIn("</timestamp:", scheduling.value)

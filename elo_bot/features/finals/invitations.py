@@ -72,7 +72,7 @@ async def _refusal(final: EloFinal, user_id: str, member: ipy.Member | None) -> 
 async def add_players(final: EloFinal, members: Mapping[str, ipy.Member | None]) -> RosterOutcome:
     outcome = RosterOutcome()
     for user_id, member in members.items():
-        name = mention_user(member, user_id)
+        name = mention_user(member, user_id, include_wishlist_tab=True)
         if reason := await _refusal(final, user_id, member):
             outcome.refused.append((name, reason))
             continue
@@ -106,7 +106,7 @@ async def invite_players(final: EloFinal, members: Mapping[str, ipy.Member | Non
     outcome = RosterOutcome()
     await expire_invitations()
     for user_id, member in members.items():
-        name = mention_user(member, user_id)
+        name = mention_user(member, user_id, include_wishlist_tab=True)
         if reason := await _refusal(final, user_id, member):
             outcome.refused.append((name, reason))
             continue
@@ -196,7 +196,7 @@ async def withdraw_invitation(final: EloFinal, invitation_id: str) -> FinalInvit
 
 async def notify(bot: ipy.Client, state: InvitationState, user_id: str, member: ipy.Member | None,
                  entrants: int) -> None:
-    name = mention_user(member, user_id)
+    name = mention_user(member, user_id, include_wishlist_tab=True)
     match state:
         case "accepted":
             content = f"{SUCCESS_EMOJI} {name} accepted the invitation · `{entrants}/{FINAL_SEATS}` entrants"

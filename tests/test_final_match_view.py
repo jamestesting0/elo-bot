@@ -106,9 +106,9 @@ class TestFinalMatchView(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(embed.color, GREEN_COLOR)
         self.assertIsNone(embed.description)
         self.assertEqual([(field.name, field.value) for field in embed.fields], [
-            ("**Players**", "**[A](<https://discordapp.com/users/1?tab=wishlist>)** vs. "
-                            "**[B](<https://discordapp.com/users/2?tab=wishlist>)**"),
-            ("**Host**", "**[Host](<https://discordapp.com/users/9?tab=wishlist>)**"),
+            ("**Players**", "**[A](<https://discordapp.com/users/1>)** vs. "
+                            "**[B](<https://discordapp.com/users/2>)**"),
+            ("**Host**", "**[Host](<https://discordapp.com/users/9>)**"),
             ("**Time**", "<t:100:F>\n<t:100:R>"),
             ("**Host Clan**", f"[Host Clan]({CLAN_LINK_PREFIX}CLAN)"),
         ])

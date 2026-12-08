@@ -216,8 +216,8 @@ class TestFinalThreadControls(FinalScenarioCase):
         bot.fetch_channel.side_effect = lambda channel_id: thread if str(channel_id) == source.thread else queue
         commands = MatchCommands(bot)
         state = SimpleNamespace(hosting_queue_embed=SimpleNamespace(channel=300, message=301))
-        first_link = f"**[Player {first}](<https://discordapp.com/users/{first}?tab=wishlist>)**"
-        second_link = f"**[Player {second}](<https://discordapp.com/users/{second}?tab=wishlist>)**"
+        first_link = f"**[Player {first}](<https://discordapp.com/users/{first}>)**"
+        second_link = f"**[Player {second}](<https://discordapp.com/users/{second}>)**"
         with patch.object(ServerState, "current", new=AsyncMock(return_value=state)):
             await commands.update_hosting_queue_embed.callback.func(commands)
             self.assertEqual(queue_message.embeds[0].description,

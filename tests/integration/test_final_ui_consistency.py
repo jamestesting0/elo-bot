@@ -179,9 +179,9 @@ class TestFinalUIConsistency(FinalScenarioCase):
         self.assertEqual(embed.description.splitlines()[0], "[#P1](https://link.clashofclans.com/en?action=OpenPlayerProfile&tag=%23P1)")
         row = FinalBoardRow("9", 2, 1, "Season 7 Final", eligible=3)
         self.assertEqual(final_board_text([row], "Predictions"),
-                         "🥇 **[❌Invalid Player](<https://discordapp.com/users/9?tab=wishlist>)** `2/3` → `66.67%`")
+                         "🥇 **[❌Invalid Player](<https://discordapp.com/users/9>)** `2/3` → `66.67%`")
         self.assertEqual(final_board_text([FinalBoardRow("9", 5000, 1, "Lifetime")], "Tokens"),
-                         f"🥇 **[❌Invalid Player](<https://discordapp.com/users/9?tab=wishlist>)** `5,000` {TOKEN_EMOJI}")
+                         f"🥇 **[❌Invalid Player](<https://discordapp.com/users/9>)** `5,000` {TOKEN_EMOJI}")
         self.final.manual_draft = automatic_pairs(self.final)
         pairing, rows = editor_view(self.final, {})
         self.assertEqual(pairing.title, "**Bracket**")
@@ -379,7 +379,7 @@ class TestFinalUIConsistency(FinalScenarioCase):
         before = (await FinalBet.find_one({"user_id": "9"})).model_dump()
         wallet = (await TokenWallet.get("9")).model_dump()
         embed, controls = await bet_review(market, "9", "1", 300, 1, guild=self.ctx.guild)
-        self.assertEqual(embed.description, f"**[❌Invalid Player](<https://discordapp.com/users/1?tab=wishlist>)** · 300 {TOKEN_EMOJI}")
+        self.assertEqual(embed.description, f"**[❌Invalid Player](<https://discordapp.com/users/1>)** · 300 {TOKEN_EMOJI}")
         self.assertEqual([(field.name, field.value) for field in embed.fields],
                          [("**Estimated Profit**", f"200 {TOKEN_EMOJI}")])
         self.assertEqual([button.label for button in controls], ["Confirm Bet", "Back"])
@@ -435,7 +435,7 @@ class TestFinalUIConsistency(FinalScenarioCase):
         recent = next(field for field in embed.fields if "Recent Matches" in field.name)
         self.assertEqual(recent.name, "__**Recent Matches**__")
         self.assertEqual(recent.value.count("vs."), 1)
-        self.assertIn(f"vs. **[❌Invalid Player](<https://discordapp.com/users/{opponent}?tab=wishlist>)**", recent.value)
+        self.assertIn(f"vs. **[❌Invalid Player](<https://discordapp.com/users/{opponent}>)**", recent.value)
         self.assertIn(f"({LOSS_EMOJI})", recent.value)
         self.assertNotIn("Loss", recent.value)
         self.assertIn("560% - 21", recent.value)

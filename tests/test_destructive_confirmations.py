@@ -29,6 +29,7 @@ class TestDestructiveConfirmations(unittest.IsolatedAsyncioTestCase):
         """Each command, how to run it, and the writes that must not happen without Confirm."""
         user = MagicMock(spec=ipy.Member, id=123, mention="<@123>", roles=[], remove_role=AsyncMock())
         base = MagicMock(district="Barbarian Camp", delete=AsyncMock())
+        helper = MagicMock(delete=AsyncMock())
         deregister = AsyncMock()
         bot = MagicMock()
         return (
@@ -44,8 +45,8 @@ class TestDestructiveConfirmations(unittest.IsolatedAsyncioTestCase):
              lambda: patch.object(auditlog_module.AuditLogEntry, "delete_all", new=AsyncMock()),
              lambda delete_all: delete_all.assert_not_awaited()),
             ("helper remove", HelperCommands(bot).helper_remove, {"user": user},
-             lambda: patch.object(helper_module, "Helper"),
-             lambda helpers: (helpers.find_one.assert_not_called(), user.remove_role.assert_not_awaited())),
+             lambda: patch.object(helper_module, "Helper", find_one=AsyncMock(return_value=helper)),
+             lambda _helpers: (helper.delete.assert_not_awaited(), user.remove_role.assert_not_awaited())),
             ("player deregister", PlayerCommands(bot).player_deregister, {"player": user},
              lambda: patch.multiple(player_module, guard_deregistration=AsyncMock(), deregister_player=deregister,
                                     Player=MagicMock(find_one=AsyncMock(return_value=MagicMock()))),

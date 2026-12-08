@@ -8,7 +8,7 @@ from tests._contexts import answer_prompt, track_acknowledgement
 from elo_bot.extensions.helper import HelperCommands, HelperScore
 from elo_bot.config.presentation import LB_ENTRIES_PER_PAGE
 from elo_bot.config.ids import STAFF_ROLE
-from elo_bot.config.emojis import SUCCESS_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 
 
 class TestHelperPagination(unittest.IsolatedAsyncioTestCase):
@@ -273,6 +273,22 @@ class TestHelperRemove(unittest.IsolatedAsyncioTestCase):
         await self.cog.helper_remove.callback(ctx, user=member)
 
         member.remove_role.assert_awaited_once_with(STAFF_ROLE)
+
+    @patch("elo_bot.extensions.helper.Helper")
+    async def test_user_without_helper_record_or_role_is_refused_before_the_prompt(self, mock_helper):
+        mock_helper.find_one = AsyncMock(return_value=None)
+        ctx = MagicMock(spec=ipy.SlashContext)
+        ctx.send = AsyncMock()
+        member = MagicMock(spec=ipy.Member)
+        member.id = 123456789012345678
+        member.mention = "<@123456789012345678>"
+        member.roles = []
+        member.remove_role = AsyncMock()
+
+        await self.cog.helper_remove.callback(ctx, user=member)
+
+        ctx.send.assert_awaited_once_with(f"{ERROR_EMOJI} <@123456789012345678> is not a helper.", ephemeral=True)
+        member.remove_role.assert_not_awaited()
 
 
 if __name__ == "__main__":

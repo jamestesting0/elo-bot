@@ -367,6 +367,18 @@ class HelperCommands(ipy.Extension):
         required=True
     )
     async def helper_remove(self, ctx: ipy.SlashContext, user: ipy.User | ipy.Member):
+        helper_doc = await Helper.find_one(Helper.user_id == str(user.id))
+        match user:
+            case ipy.Member():
+                has_helper_role = STAFF_ROLE in [int(role.id) for role in user.roles]
+            case ipy.User():
+                has_helper_role = False
+            case unreachable:
+                assert_never(unreachable)
+        if not helper_doc and not has_helper_role:
+            await ctx.send(f"{ERROR_EMOJI} {user.mention} is not a helper.", ephemeral=True)
+            return
+
         used = await confirm_prompt(
             ctx, f"Are you sure that you would like to **remove** {user.mention} from the helpers? Their points "
                  "and linked accounts are deleted.\n\n*Note: you cannot undo this action.*",
@@ -374,18 +386,10 @@ class HelperCommands(ipy.Extension):
         if used is None:
             return
 
-        helper_doc = await Helper.find_one(Helper.user_id == str(user.id))
         if helper_doc:
             await helper_doc.delete()
-
-        match user:
-            case ipy.Member():
-                if STAFF_ROLE in [int(role.id) for role in user.roles]:
-                    await user.remove_role(STAFF_ROLE)
-            case ipy.User():
-                pass
-            case unreachable:
-                assert_never(unreachable)
+        if has_helper_role:
+            await user.remove_role(STAFF_ROLE)
 
         await used.edit_origin(content=f"{SUCCESS_EMOJI} {user.mention} is removed from the helpers.", components=[])
 

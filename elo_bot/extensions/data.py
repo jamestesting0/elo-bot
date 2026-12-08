@@ -240,6 +240,7 @@ class DataCommands(ipy.Extension):
             return
 
         player_doc.tag = coc_player.tag
+        player_doc.last_known_name = coc_player.name
         await player_doc.save_changes()
 
         await ctx.send(f"{SUCCESS_EMOJI} The **{user}**'s in-game tag is now changed to "

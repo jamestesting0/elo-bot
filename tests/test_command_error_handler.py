@@ -36,7 +36,7 @@ class TestCommandErrorHandler(unittest.IsolatedAsyncioTestCase):
                 old.close.side_effect = close
                 with patch.object(errors.runtime, "bot", bot, create=True), \
                         patch.object(errors.runtime, "VERSION", next(iter(errors.COC_API_KEYS)), create=True), \
-                        patch.object(errors.coc, "EventsClient", return_value=replacement):
+                        patch.object(errors, "PlayerNameCachingClient", return_value=replacement):
                     if failure:
                         with self.assertRaisesRegex(RuntimeError, "login failed"):
                             await errors.on_command_error.callback(event)

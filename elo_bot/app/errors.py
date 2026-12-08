@@ -13,6 +13,7 @@ from elo_bot.app.error_reports import (
     copy_error_to_channel, log_error_traceback, report_unexpected_error, send_error_to_owner,
 )
 from elo_bot.app.events import on_raid_weekend_end
+from elo_bot.app.clash_client import PlayerNameCachingClient
 from elo_bot.config.emojis import ERROR_EMOJI, STAFF_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.presentation import FOOTER_TEXT
 from elo_bot.discord.embeds import embed_color, footer_image
@@ -185,7 +186,7 @@ async def on_command_error(event: ipy.events.CommandError):
 
         async with runtime.bot.coc_client_lock:
             old_client = runtime.bot.coc_client
-            coc_client = coc.EventsClient(key_names=COC_API_KEYS[runtime.VERSION])
+            coc_client = PlayerNameCachingClient(key_names=COC_API_KEYS[runtime.VERSION])
             coc_client.add_events(on_raid_weekend_end)
             await coc_client.login(COC_API_EMAIL, COC_API_PASSWORD)
             runtime.bot.coc_client = coc_client

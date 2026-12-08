@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch, AsyncMock, PropertyMock
 import sys
 import os
 import interactions as ipy
+import coc
 from beanie.odm.fields import ExpressionField
 from PIL import Image, ImageChops
 
@@ -90,6 +91,7 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         # Mock coc player
         mock_coc_player = MagicMock()
         mock_coc_player.tag = "#TAG"
+        mock_coc_player.name = "RegisteredName"
         self.bot.coc_client.get_player.return_value = mock_coc_player
 
         # Execute
@@ -97,6 +99,7 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
 
         # Verify
         mock_player.assert_called() # Constructor called
+        self.assertEqual(mock_player.call_args.kwargs["last_known_name"], "RegisteredName")
         mock_player.return_value.insert.assert_awaited_once()
         ctx.author.add_role.assert_awaited_once_with(PLAYER_ROLE)
         ctx.send.assert_awaited_once()
@@ -126,6 +129,47 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         self.deregister_write.assert_awaited_once_with("123")
         ctx.send.assert_called()
         self.assertIn("deregistered", ctx.send.call_args[0][0])
+
+    @patch_sites(('elo_bot.extensions.player.Player', 'elo_bot.features.players.match_choices.Player'))
+    @patch("elo_bot.extensions.player.Season")
+    async def test_profile_remains_available_during_maintenance(self, mock_season, mock_player):
+        ctx = MagicMock(spec=ipy.SlashContext)
+        ctx.author.id = 123
+        ctx.defer = AsyncMock()
+        ctx.send = AsyncMock()
+        player = MagicMock(
+            elo=1000, highest_elo=1100, tag="#TAG", wins=0, avg_stars=0, avg_destruction=0,
+            opponent_avg_stars=0, opponent_avg_destruction=0, matches=[],
+        )
+        mock_player.find_one = AsyncMock(return_value=player)
+        mock_player.find.return_value.count = AsyncMock(return_value=0)
+        mock_player.elo.__gt__ = MagicMock(return_value=True)
+        mock_season.find_all.return_value.sort.return_value.project.return_value.to_list = AsyncMock(return_value=[])
+        for error, saved_name, expected_name in [
+            (coc.Maintenance(503), "LastName", "LastName"),
+            (coc.Maintenance(503), None, "Unknown"),
+            (coc.GatewayError(502), "LastName", "LastName"),
+            (coc.errors.HTTPException(500), "LastName", "LastName"),
+            (TimeoutError(), "LastName", "LastName"),
+        ]:
+            with self.subTest(error=type(error), saved_name=saved_name):
+                self.bot.coc_client.get_player.side_effect = error
+                player.last_known_name = saved_name
+                ctx.send.reset_mock()
+                await self.cog.player_profile.callback.func(self.cog, ctx, user=None, hidden=False)
+                embed = ctx.send.await_args.kwargs.get("embed")
+                self.assertIsNotNone(embed)
+                self.assertIn(f"{expected_name} (#TAG)", embed.description)
+
+        self.bot.coc_client.get_player.side_effect = coc.NotFound(404)
+        ctx.send.reset_mock()
+        await self.cog.player_profile.callback.func(self.cog, ctx, user=None, hidden=False)
+        self.assertNotIn("embed", ctx.send.await_args.kwargs)
+        self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
+
+        self.bot.coc_client.get_player.side_effect = coc.Forbidden(403)
+        with self.assertRaises(coc.Forbidden):
+            await self.cog.player_profile.callback.func(self.cog, ctx, user=None, hidden=False)
 
     @patch_sites(('elo_bot.extensions.player.Player', 'elo_bot.features.players.match_choices.Player'))
     @patch("elo_bot.extensions.player.Season")

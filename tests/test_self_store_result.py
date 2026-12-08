@@ -49,6 +49,21 @@ class TestSelfStoreResult(unittest.IsolatedAsyncioTestCase):
             await self.cog.self_store_result.callback.func(self.cog, ctx)
             return match_model
 
+    async def test_a_match_whose_mode_changed_after_the_first_read_is_refused(self) -> None:
+        # The first read chose a private (war) reply; the match the full read returns is live.
+        ctx = self.make_context()
+        live = self.make_match()
+        live.is_war = False
+        with patch("elo_bot.extensions.self_service.Match") as match_model:
+            match_model.find_one = AsyncMock(side_effect=[SimpleNamespace(is_war=True), live])
+            await self.cog.self_store_result.callback.func(self.cog, ctx)
+
+        ctx.defer.assert_awaited_once_with(ephemeral=True)
+        ctx.send.assert_awaited_once_with(f"{ERROR_EMOJI} The match changed. Use `/self store result` again.",
+                                          ephemeral=True)
+        self.match_commands.store_self_result.assert_not_awaited()
+        self.match_commands.store_self_live_result.assert_not_awaited()
+
     def test_registration_has_no_options_and_no_shared_bucket(self) -> None:
         # One decorator bucket would make two war players in one thread wait on each other; the result store's
         # per-side lock (war) and per-match lock (live) serialize what must not overlap.

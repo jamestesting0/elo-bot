@@ -341,6 +341,11 @@ class SelfCommands(ipy.Extension):
         private = mode is None or mode.is_war
         await ctx.defer(ephemeral=private)
         match = await Match.find_one(Match.thread == str(ctx.channel.id))
+        # The reply's visibility was chosen from the first read; a match whose mode changed since is not handled
+        # by the other mode's flow.
+        if mode is not None and match is not None and match.is_war != mode.is_war:
+            await ctx.send(f"{ERROR_EMOJI} The match changed. Use `/self store result` again.", ephemeral=private)
+            return
 
         participants = match.participants[:2] if match else []
         caller_id = str(ctx.author.id)

@@ -95,11 +95,17 @@ class MatchBaseCommands:
         for side in (opponent,) if match.is_war else (0, 1):
             query.update({f"times.{side}": match.times[side], f"hosts.{side}": match.hosts[side],
                           f"host_clans.{side}": match.host_clans[side]})
-        update = {"$set": {f"participants.{player}.bases.{index}": None for index in removed}}
+        field = f"participants.{player}.bases"
+        update = {"$set": {f"{field}.{index}": None for index in removed}}
         if is_final_match(match):
             query["final_base_page_revision"] = match.final_base_page_revision
             update["$inc"] = {"final_base_page_revision": 1}
-        return await update_match(match, query, update)
+        # A dotted index into a missing list would store an object, so it is written only into a list; a row
+        # stored before the list existed gets the whole (empty) list instead.
+        if await update_match(match, {**query, field: {"$type": "array"}}, update):
+            return True
+        return await update_match(match, {**query, field: {"$exists": False}},
+                                  {**update, "$set": {field: [None] * len(match.participants[player].bases)}})
 
     @staticmethod
     async def _reply_base_submission_requested(ctx: ipy.ComponentContext, both_confirmed: bool) -> None:

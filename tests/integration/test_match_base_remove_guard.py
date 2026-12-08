@@ -1,12 +1,14 @@
 """`/match base remove` against real MongoDB: stored or started bases are never removed, even when the
-reservation or start commits between the command's read and its write."""
+reservation or start commits between the command's read and its write, and a reservation read before a removal
+committed is not made with the removed bases."""
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
 
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
-from elo_bot.db import BaseLink, Match, OverrideCode, Participant
+from elo_bot.db import BaseLink, BaseStore, Match, OverrideCode, Participant
 from elo_bot.extensions.match import MatchCommands
+from elo_bot.features.base_store.preparation import _claim_base_store
 from tests.integration._final_fixture import FinalMongoCase
 
 LINK = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
@@ -67,3 +69,26 @@ class TestMatchBaseRemoveGuard(FinalMongoCase):
         reply = await self.remove({"$set": {"times.1": 100, "hosts.1": "555"}})
         self.assertTrue(reply.startswith(str(ERROR_EMOJI)))
         self.assertEqual((await self.stored_bases())[0].link, LINK)
+
+    async def test_a_removal_committed_first_stops_a_reservation_read_before_it(self):
+        # The reservation read the bases, then the removal committed: storing them would keep removed links.
+        stale = await Match.get(self.match_id)
+        self.assertTrue((await self.remove()).startswith(str(SUCCESS_EMOJI)))
+
+        claimed = await _claim_base_store(stale, 1, BaseStore(**STORE))
+
+        self.assertFalse(claimed)
+        raw = await Match.get_pymongo_collection().find_one({"_id": self.match_id})
+        self.assertIsNone(raw["participants"][1].get("base_store"))
+
+    async def test_a_reservation_reads_unchanged_bases_and_holds_them(self):
+        claimed = await _claim_base_store(await Match.get(self.match_id), 1, BaseStore(**STORE))
+        self.assertTrue(claimed)
+        self.assertIn("Undo", await self.remove())
+
+    async def test_removing_from_a_legacy_side_without_a_bases_list_stores_a_list(self):
+        await Match.get_pymongo_collection().update_one({"_id": self.match_id},
+                                                        {"$unset": {"participants.0.bases": ""}})
+        self.assertTrue((await self.remove()).startswith(str(SUCCESS_EMOJI)))
+        raw = await Match.get_pymongo_collection().find_one({"_id": self.match_id})
+        self.assertEqual(raw["participants"][0]["bases"], [None, None, None])

@@ -14,7 +14,7 @@ import elo_bot.extensions.match.base_store as match_base_store_module
 import elo_bot.extensions.match.dashboards as match_dashboards_module
 import elo_bot.features.matches.resources as resources_module
 from elo_bot.config.game import HOST_CLAN_CHOICES
-from elo_bot.config.ids import GUILD_IDS, MAIN_GUILD
+from elo_bot.config.ids import GUILD_IDS, MAIN_GUILD, MANAGER_ROLE
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from elo_bot.core.season_calendar import season_calendar
 from elo_bot.db import BaseStore, ServerState
@@ -378,6 +378,27 @@ class TestEmbedCommands(unittest.IsolatedAsyncioTestCase):
                          [row.to_dict() for row in clan_availability_controls()])
         self.assertTrue(ctx.message.edit.await_args.kwargs["embed"]["description"].endswith("\nLocked"))
         ctx.send.assert_not_awaited()
+
+    async def test_a_manager_who_lost_the_role_while_confirming_frees_nothing(self) -> None:
+        bot = MagicMock()
+        cog = EmbedCommands(bot)
+        clan = MagicMock(tag="#A", availability_str="<#101> <@1> vs <@2>", available_slots=[])
+        clan.name = "Alpha"
+        ctx = self.clan_pick(bot, clan)
+        ctx.author = MagicMock(spec=ipy.Member, has_role=MagicMock(side_effect=lambda role: role == MANAGER_ROLE))
+        # The Confirm click carries the member's current roles: no longer a manager.
+        confirm = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock(),
+                            author=MagicMock(spec=ipy.Member, has_role=MagicMock(return_value=False)))
+        bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=confirm))
+        ctx.send.return_value = MagicMock(id=1)
+        collection = self.store_clan(clan)
+
+        await cog.free_clan_select.callback.func(cog, ctx)
+
+        confirm.edit_origin.assert_awaited_once_with(
+            content=f"{ERROR_EMOJI} You do not have permission to run this command!", components=[])
+        self.assertEqual(clan.availability_str, "<#101> <@1> vs <@2>")
+        collection.update_one.assert_not_awaited()
 
     async def test_freeing_an_occupied_clan_needs_a_confirmation(self) -> None:
         # Regression: one pick freed a clan that was hosting a match, taking it from that match.

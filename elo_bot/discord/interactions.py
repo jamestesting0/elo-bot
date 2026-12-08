@@ -4,6 +4,7 @@ import interactions as ipy
 from interactions.models.discord.message import process_message_payload
 
 from elo_bot.config.emojis import CROSS_EMOJI, ERROR_EMOJI, IMPORTANT_EMOJI, TICK_EMOJI
+from elo_bot.config.ids import LVL3_ROLES
 
 PROMPT_TIMEOUT_SECONDS = 180
 
@@ -72,14 +73,22 @@ async def confirm_prompt(
     if used.custom_id == cancel.custom_id:
         await used.edit_origin(content=f"{IMPORTANT_EMOJI} Cancelled. Nothing changed.", components=[])
         return None
-    # The command's checks passed when the prompt opened; a role lost while it was open must still stop the action.
-    # Only a slash command has checks to re-run: a component context looks up no command.
-    if isinstance(ctx, ipy.SlashContext) and not await _still_permitted(ctx.command, used):
+    # The checks passed when the prompt opened; a role lost while it was open must still stop the action. The
+    # Confirm click carries the member's roles as they are now. A slash command re-runs its checks; a component
+    # has none registered, so it is stopped when the member lost any permission role the first click had.
+    if not (await _still_permitted(ctx.command, used) if isinstance(ctx, ipy.SlashContext)
+            else _kept_permission_roles(ctx.author, used.author)):
         await used.edit_origin(content=f"{ERROR_EMOJI} You do not have permission to run this command!",
                                components=[])
         return None
     await used.defer(edit_origin=True)
     return used
+
+
+def _kept_permission_roles(before: ipy.User | ipy.Member, now: ipy.User | ipy.Member) -> bool:
+    """Whether `now` still has every permission role `before` had; a DM user has none."""
+    held = [role for role in LVL3_ROLES if isinstance(before, ipy.Member) and before.has_role(role)]
+    return all(isinstance(now, ipy.Member) and now.has_role(role) for role in held)
 
 
 async def _still_permitted(command: ipy.BaseCommand | None, used: ipy.ComponentContext) -> bool:

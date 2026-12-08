@@ -120,7 +120,8 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
 
         # Verify
         mock_base_layout.find_one.assert_called_once()
-        delete_one.assert_awaited_once_with({"_id": mock_base.id, "link": mock_base.link})
+        delete_one.assert_awaited_once_with({"_id": mock_base.id, "link": mock_base.link,
+                                             "expiration_date": mock_base.expiration_date})
         self.assertEqual(click.edit_origin.await_args.kwargs["content"],
                          f"{SUCCESS_EMOJI} You have successfully removed a base for `Barbarian Camp`.")
 
@@ -564,7 +565,8 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
             delete_one = AsyncMock(return_value=MagicMock(deleted_count=1))
             layouts.get_pymongo_collection.return_value.delete_one = delete_one
             await self.cog.base_remove.callback(ctx, legacy)
-        delete_one.assert_awaited_once_with({"_id": stored.id, "link": stored.link})
+        delete_one.assert_awaited_once_with({"_id": stored.id, "link": stored.link,
+                                             "expiration_date": stored.expiration_date})
         self.assertEqual(click.edit_origin.await_args.kwargs["content"],
                          f"{SUCCESS_EMOJI} You have successfully removed a base for `Barbarian Camp`.")
 

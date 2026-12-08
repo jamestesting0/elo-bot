@@ -289,8 +289,10 @@ class BaseManagementCommands:
         )
         if used is None:
             return
-        # Only the base the prompt named: a link changed while it was open means another base now owns it.
-        removed = await BaseLayout.get_pymongo_collection().delete_one({"_id": base.id, "link": base.link})
+        # Only the base the prompt named: a link changed while it was open means another base now owns it, and a
+        # renewal (which moves the expiration, with or without a new link) means staff kept it on purpose.
+        removed = await BaseLayout.get_pymongo_collection().delete_one(
+            {"_id": base.id, "link": base.link, "expiration_date": base.expiration_date})
         if removed.deleted_count != 1:
             await used.edit_origin(content=f"{ERROR_EMOJI} This base changed after the confirmation opened. "
                                            "Nothing was removed.", components=[])

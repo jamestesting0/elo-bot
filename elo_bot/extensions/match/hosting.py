@@ -751,15 +751,21 @@ class MatchHostingCommands:
             await used.edit_origin(content=outcome, components=[])
 
         async with match_message_lock(ctx.channel.id):
-            await self._abort_match_button(ctx, token, int(index), report)
+            await self._abort_match_button(ctx, token, int(index), report, used.author)
 
     async def _abort_match_button(
             self, ctx: ipy.ComponentContext, token: str, index: int, report: Callable[[str], Awaitable[None]],
+            actor: ipy.Member | ipy.User,
     ) -> None:
+        """`actor` is the member as of the Confirm click, whose current roles and hosting decide the abort."""
         match = await Match.find_one(Match.token == token)
         if match is None:
             await edit_channel_message(ctx.message, components=utils.misc_utils.disable_components(*ctx.message.components))
             await report(f"{ERROR_EMOJI} Unable to fetch a valid match, the match has probably ended.")
+            return
+
+        if refusal := abort_permission_refusal(match, index, actor):
+            await report(refusal)
             return
 
         if not match.is_war:
@@ -775,10 +781,6 @@ class MatchHostingCommands:
             return
         if refusal := await open_run_refusal(match, index):
             await report(f"{ERROR_EMOJI} {refusal}")
-            return
-
-        if refusal := abort_permission_refusal(match, index, ctx.author):
-            await report(refusal)
             return
 
         abort = war_start.WarAbort(match=match, player=index, message=ctx.message, pause_scouting=True)

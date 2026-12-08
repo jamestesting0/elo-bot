@@ -278,6 +278,28 @@ class TestResetAllConsistency(reset_fixture.DataResetFixture):
                          "were already deleted and their clans freed. Player data and recorded matches were not "
                          "reset. Use **Undo** on any stored bases before trying again.")
 
+    async def test_a_database_error_mid_reset_reports_the_matches_already_deleted(self) -> None:
+        # Given: two unreserved matches; deleting the second fails after the first was deleted and freed.
+        self.match.participants[0].base_store = None
+        self.match.participants[0].opponent_bases_stored = False
+        second = self.match.model_copy(deep=True)
+        second.id, second.thread = PydanticObjectId(), "77"
+        Match.find_all().to_list.side_effect = lambda: [self.match, second]
+        free = AsyncMock()
+        # When
+        with patch.multiple(data_commands, free_match_clans=free,
+                            delete_unreserved_match=AsyncMock(side_effect=[True, OperationFailure("lost primary")])), \
+                self.assertLogs(level="ERROR"):
+            await self.invoke(context())
+        # Then: the reply still says what completed, and nothing after the failure ran.
+        free.assert_awaited_once_with(self.match)
+        self.reset_players.assert_not_awaited()
+        self.delete_recorded.assert_not_awaited()
+        self.assertEqual(self.reset_used.edit_origin.await_args.kwargs["content"],
+                         f"{ERROR_EMOJI} The reset failed partway. 1 of 2 matches were already deleted and their "
+                         "clans freed. Player data and recorded matches were not reset. Check the logs before "
+                         "trying again.")
+
     async def test_replacement_after_preflight_prevents_reset_and_resource_release(self) -> None:
         # Given: a reservation appears after preflight but before conditional Match deletion.
         self.match.participants[0].base_store = None

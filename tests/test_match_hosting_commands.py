@@ -51,7 +51,8 @@ class TestMatchCommands(MatchCommandsCase):
         prompt_context(ctx, self.bot)
         ctx.token = "token"
         self.bot.http.post_followup = AsyncMock(return_value={"id": "1", "channel_id": "12345"})
-        confirm = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock())
+        # The private prompt's Confirm is clicked by the same member.
+        confirm = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock(), author=ctx.author)
 
         def click(custom_id: str) -> None:
             ctx.custom_id = custom_id

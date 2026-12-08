@@ -83,19 +83,23 @@ class TestStaleConfirmations(FinalMongoCase):
         self.assertEqual((await Player.find_one(Player.user_id == "123")).tag, "#NEW")
         self.assertTrue(click.edit_origin.await_args.kwargs["content"].startswith(str(ERROR_EMOJI)))
 
-    async def test_base_remove_refuses_when_the_base_changed_link(self):
+    async def test_base_remove_refuses_when_the_base_was_relinked_or_renewed(self):
         layouts = BaseLayout.get_pymongo_collection()
-        stored = await layouts.insert_one({"district": "Barbarian Camp", "link": LINK, "image_url": "x",
-                                           "records": [], "expiration_date": 1, "quality": "Good"})
+        changes = {"relinked": {"link": LINK + "B"}, "renewed in place": {"expiration_date": 2_000_000_000.0}}
         cog = BaseCommands(self.bot)
+        for case, change in changes.items():
+            with self.subTest(case):
+                await layouts.delete_many({})
+                stored = await layouts.insert_one({"district": "Barbarian Camp", "link": LINK, "image_url": "x",
+                                                   "records": [], "expiration_date": 1, "quality": "Good"})
 
-        async def relink():
-            await layouts.update_one({"_id": stored.inserted_id}, {"$set": {"link": LINK + "B"}})
+                async def renew(change=change, stored=stored):
+                    await layouts.update_one({"_id": stored.inserted_id}, {"$set": change})
 
-        ctx = MagicMock(spec=ipy.SlashContext, id=103, defer=AsyncMock())
-        click = confirmed_after(ctx, relink)
-        await cog.base_remove.callback.func(cog, ctx, base_link=LINK)
+                ctx = MagicMock(spec=ipy.SlashContext, id=103, defer=AsyncMock())
+                click = confirmed_after(ctx, renew)
+                await cog.base_remove.callback.func(cog, ctx, base_link=LINK)
 
-        self.assertIsNotNone(await layouts.find_one({"_id": stored.inserted_id}))
-        self.assertEqual(click.edit_origin.await_args.kwargs["content"],
-                         f"{ERROR_EMOJI} This base changed after the confirmation opened. Nothing was removed.")
+                self.assertIsNotNone(await layouts.find_one({"_id": stored.inserted_id}))
+                self.assertEqual(click.edit_origin.await_args.kwargs["content"],
+                                 f"{ERROR_EMOJI} This base changed after the confirmation opened. Nothing was removed.")

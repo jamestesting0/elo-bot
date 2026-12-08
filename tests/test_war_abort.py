@@ -262,7 +262,7 @@ class TestWarAbort(unittest.IsolatedAsyncioTestCase):
         ctx.message.embeds = [MagicMock(title="**Match Started**")]
         ctx.channel.id = 12345
         prompt_context(ctx, bot)
-        confirm = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock())
+        confirm = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock(), author=ctx.author)
         bot.wait_for_component = AsyncMock(return_value=MagicMock(ctx=confirm))
         match = MagicMock(
             is_autowin=False,
@@ -327,7 +327,8 @@ class TestWarAbort(unittest.IsolatedAsyncioTestCase):
                     participants=[MagicMock(user_id="100", result=[None] * 3),
                                   MagicMock(user_id="200", result=[None] * 3)],
                 ))
-                confirm = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock())
+                confirm = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock(),
+                                    author=author)
                 bot = MagicMock(wait_for_component=AsyncMock(return_value=MagicMock(ctx=confirm)))
                 ctx = MagicMock(spec=ipy.ComponentContext, custom_id="match_abort|TOKEN|0", send=AsyncMock())
                 ctx.author = author
@@ -344,6 +345,45 @@ class TestWarAbort(unittest.IsolatedAsyncioTestCase):
                     abort.assert_awaited_once()
                     self.assertEqual(confirm.edit_origin.await_args.kwargs["content"],
                                      f"{SUCCESS_EMOJI} The match has been aborted.")
+
+    @patch("elo_bot.features.hosting.war.war_start.abort_war_start", new_callable=AsyncMock)
+    @patch("elo_bot.extensions.match.hosting.Match")
+    async def test_abort_is_decided_by_the_member_who_confirms(self, mock_match, abort) -> None:
+        # The roles and hosts at the Confirm click decide, not those of the click that opened the prompt.
+        def member(*roles):
+            author = MagicMock(spec=ipy.Member, id=555)
+            author.has_role.side_effect = lambda role: role in roles
+            return author
+
+        cases = (
+            ("staff lost their role", True, [None, None], member(),
+             f"{ERROR_EMOJI} You do not have permission to run this command!"),
+            ("live match got another host", False, ["999", None], member(*LVL2_ROLES),
+             f"{ERROR_EMOJI} You are not the host of this match."),
+        )
+        for label, is_war, hosts, confirmer, refusal in cases:
+            with self.subTest(label):
+                abort.reset_mock()
+                opened = MagicMock(is_war=is_war, is_autowin=False, hosts=[None, None])
+                current = MagicMock(is_war=is_war, is_autowin=False, hosts=hosts)
+                mock_match.find_one = AsyncMock(side_effect=[opened, current])
+                confirm = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock(),
+                                    author=confirmer)
+                bot = MagicMock(wait_for_component=AsyncMock(return_value=MagicMock(ctx=confirm)))
+                ctx = MagicMock(spec=ipy.ComponentContext, custom_id="match_abort|TOKEN|0", send=AsyncMock())
+                ctx.author = member(*LVL2_ROLES)
+                ctx.message.embeds = [MagicMock(title="**Match Started**")]
+                ctx.channel.id = 12345
+                prompt_context(ctx, bot)
+                cog = MatchCommands(bot)
+                with patch.object(cog, "_abort_live_match", new=AsyncMock()) as live_abort, \
+                        patch("elo_bot.extensions.match.hosting.check_match_control", new=AsyncMock(return_value=True)), \
+                        patch("elo_bot.extensions.match.hosting.open_run_refusal", new=AsyncMock(return_value=None)):
+                    await cog.abort_match_button.callback.func(cog, ctx)
+                bot.wait_for_component.assert_awaited_once()
+                abort.assert_not_awaited()
+                live_abort.assert_not_awaited()
+                self.assertEqual(confirm.edit_origin.await_args.kwargs["content"], refusal)
 
 if __name__ == "__main__":
     unittest.main()

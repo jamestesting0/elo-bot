@@ -1,3 +1,4 @@
+import logging
 import anyio
 from beanie.odm.operators.update.general import Set
 
@@ -20,6 +21,7 @@ from weakref import WeakValueDictionary
 from datetime import datetime
 
 import coc
+from pymongo.errors import PyMongoError
 import json
 from elo_bot.core.match_results import is_valid_match_result_entry
 from elo_bot.core.parsing import past_timestamp
@@ -716,6 +718,22 @@ class DataCommands(ipy.Extension):
         async def report(outcome: str) -> None:
             await used.edit_origin(content=outcome, components=[])
 
+        matches: list[Match] = []
+        deleted = freed = 0
+        players_reset = False
+
+        def completed() -> str:
+            """What the reset already did; the matches before a failure stay deleted."""
+            if not deleted:
+                done = "No match was deleted"
+            elif freed == deleted:
+                done = f"{deleted} of {len(matches)} matches were already deleted and their clans freed"
+            else:
+                done = (f"{deleted} of {len(matches)} matches were already deleted; the clans of "
+                        f"{deleted - freed} of them may still be held")
+            return done + (". Player data was reset, but recorded matches were not deleted" if players_reset
+                           else ". Player data and recorded matches were not reset")
+
         try:
             async with PLAYER_DATA_BOUNDARY.reset():
                 await guard_full_reset()
@@ -728,18 +746,16 @@ class DataCommands(ipy.Extension):
                             "Player data was not reset.",
                         )
                         return
-                for deleted, match in enumerate(matches):
+                for match in matches:
                     if not await delete_unreserved_match(match, allow_pending_operations=True):
-                        # The matches before this one stay deleted; say so rather than imply nothing happened.
-                        done = (f"{deleted} of {len(matches)} matches were already deleted and their clans freed"
-                                if deleted else "No match was deleted")
                         await report(
                             f"{ERROR_EMOJI} Match <#{match.thread}> changed during reset, so the reset stopped. "
-                            f"{done}. Player data and recorded matches were not reset. "
-                            "Use **Undo** on any stored bases before trying again.",
+                            f"{completed()}. Use **Undo** on any stored bases before trying again.",
                         )
                         return
+                    deleted += 1
                     await free_match_clans(match)
+                    freed += 1
 
                 # Reset all player data
                 await Player.find_all().update(Set({
@@ -754,6 +770,7 @@ class DataCommands(ipy.Extension):
                     Player.matches: [],
                     Player.last_challenged: []
                 }))
+                players_reset = True
 
                 # Clear all matches in MongoDB
                 await RecordedMatch.delete_all()
@@ -763,6 +780,10 @@ class DataCommands(ipy.Extension):
                 request_leaderboard_player_reload(self.bot)
         except (PlayerDataReset, FinalError) as error:
             await report(f"{ERROR_EMOJI} {error}")
+        except PyMongoError:
+            # Reported, not swallowed: the staff member must learn what was already deleted.
+            logging.exception("/data reset all stopped partway")
+            await report(f"{ERROR_EMOJI} The reset failed partway. {completed()}. Check the logs before trying again.")
 
     @ipy.listen(ipy.events.Startup)
     async def on_start(self):

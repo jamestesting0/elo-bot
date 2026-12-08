@@ -7,15 +7,19 @@ import interactions as ipy
 
 from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.config.ids import STAFF_ROLE
-from elo_bot.db import Match, Participant
+from elo_bot.db import Clan, HelperTask, Match, Participant
 from elo_bot.extensions.match import MatchCommands
-from elo_bot.extensions.match.result_store import COMPLETION_STEPS, side_result_revision
+from elo_bot.extensions.match.result_store import _end_stored_side_message, side_result_revision
+from elo_bot.features.matches.resources import free_clan, remove_helper_task_by_id
 from elo_bot.features.finals.lifecycle import confirm_bracket
 from elo_bot.features.finals.matches import bind_thread, prepare_match
 from tests.integration._final_fixture import FinalMongoCase
 from tests.integration._final_ui_fixture import FinalUICase
 
 OPENING_POST = 500
+# Side 0 plays the war in clan #C0; the opponent may claim the same clan in the same thread once it is free.
+SIDE_CLAN = "<#42> <@111> <t:1:R>"
+OPPONENT_CLAN = "<#42> <@222> <t:2:R>"
 
 
 def staff_context(kind, custom_id: str, *, message_id: int = OPENING_POST, user: int = 300) -> MagicMock:
@@ -37,8 +41,8 @@ class TestOpeningPostResultStore(FinalMongoCase):
                                               new=AsyncMock()))
         self.autoqueue = self.enterContext(patch(
             "elo_bot.extensions.match.result_store.autoqueue_completed_match_participants", new=AsyncMock()))
-        self.helper_task = self.enterContext(patch("elo_bot.extensions.match.result_store.remove_helper_task",
-                                                   new=AsyncMock()))
+        self.helper_task = self.enterContext(patch(
+            "elo_bot.extensions.match.result_store.remove_helper_task_by_id", new=AsyncMock()))
         self.notify = self.enterContext(patch(
             "elo_bot.extensions.match.result_store.result_store_ui.notify_stored_result", new=AsyncMock()))
         self.free = self.enterContext(patch("elo_bot.extensions.match.result_store.free_clan", new=AsyncMock()))
@@ -53,14 +57,18 @@ class TestOpeningPostResultStore(FinalMongoCase):
 
     async def insert_match(self) -> None:
         await Match.get_pymongo_collection().delete_many({})
+        await Clan.get_pymongo_collection().delete_many({})
+        await HelperTask.get_pymongo_collection().delete_many({})
         match = Match(token="TOKEN", matched_time=1, thread="42", thread_message_id=OPENING_POST,
                       participants=[Participant(user_id="111"), Participant(user_id="222")])
         await match.insert()
         # A legacy war played without a bot schedule or start: no message IDs, times, hosts, clans or owed
-        # completions.
+        # completions. Side 0 still holds its war clan and a Helper task, so completing it owes every step.
         await Match.get_pymongo_collection().update_one({"_id": match.id}, {"$unset": {
-            "old_msgs": "", "times": "", "hosts": "", "host_clans": "", "result_completion_pending": "",
-        }})
+            "old_msgs": "", "times": "", "hosts": "", "result_completion_pending": "",
+        }, "$set": {"host_clans": ["#C0", None]}})
+        await Clan(tag="#C0", name="War clan", availability_str=SIDE_CLAN).insert()
+        self.task = await HelperTask(thread="42", player_id="111", timestamp=1).insert()
         self.match_id = match.id
 
     async def open_form(self, side: int) -> str:
@@ -86,6 +94,23 @@ class TestOpeningPostResultStore(FinalMongoCase):
 
     async def owed(self) -> dict:
         return (await self.raw()).get("result_completion_pending", {})
+
+    def lose_the_receipt_of(self, step: str):
+        """Fail the first write that clears `step` for side 0, after the step itself ran."""
+        collection = Match.get_pymongo_collection()
+        commit = collection.update_one
+        failed = []
+
+        async def lose(query, update, **kwargs):
+            if update.get("$unset") == {f"result_completion_pending.0.{step}": ""} and not failed:
+                failed.append(True)
+                raise ConnectionError("disconnected")
+            return await commit(query, update, **kwargs)
+
+        return patch.object(collection, "update_one", new=lose)
+
+    async def clan(self) -> str:
+        return (await Clan.get_pymongo_collection().find_one({"tag": "#C0"}))["availability_str"]
 
     async def test_a_failed_reply_neither_skips_nor_repeats_the_sides_completion(self):
         # Regression: the completion ran after the reply, so a failed reply skipped it for good.
@@ -133,10 +158,82 @@ class TestOpeningPostResultStore(FinalMongoCase):
         self.assert_each_effect_ran_once()
         self.assertEqual({"0": {"notice": False}}, await self.owed())
 
+    def all_steps(self) -> dict:
+        return {"notice": True, "side_message": True, "clan": {"tag": "#C0", "availability": SIDE_CLAN},
+                "helper": str(self.task.id), "autoqueue": True}
+
+    async def test_completing_a_side_records_the_clan_occupancy_and_helper_task_it_releases(self):
+        await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+        self.free.assert_awaited_once_with("#C0", expected_thread="42", expected_availability=SIDE_CLAN, locked=False)
+        self.helper_task.assert_awaited_once_with(str(self.task.id))
+
+    async def test_a_retry_leaves_the_clan_the_opponent_claimed_after_this_side_released_it(self):
+        # Regression: the clan was released but the receipt was lost; the opponent then took the same clan in the
+        # same thread, and the retry released the opponent's clan because it only checked the thread.
+        self.free.side_effect = free_clan
+        with self.lose_the_receipt_of("clan"), self.assertRaises(ConnectionError):
+            await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+        self.assertEqual("Available", await self.clan())
+        await Clan.get_pymongo_collection().update_one({"tag": "#C0"}, {"$set": {"availability_str": OPPONENT_CLAN}})
+
+        await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+
+        self.assertEqual(OPPONENT_CLAN, await self.clan())
+        self.assertEqual({}, await self.owed())
+
+    async def test_a_retry_keeps_a_helper_task_created_after_this_side_removed_its_own(self):
+        # Regression: the side's task was deleted but the receipt was lost; a new task for the same thread and
+        # player was then created, and the retry deleted it because it looked the task up by thread and player.
+        self.helper_task.side_effect = remove_helper_task_by_id
+        with self.lose_the_receipt_of("helper"), self.assertRaises(ConnectionError):
+            await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+        self.assertIsNone(await HelperTask.get(self.task.id))
+        fresh = await HelperTask(thread="42", player_id="111", timestamp=2).insert()
+
+        await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+
+        self.assertIsNotNone(await HelperTask.get(fresh.id))
+        self.assertEqual({}, await self.owed())
+
+    async def test_a_side_message_edit_that_failed_stays_owed_until_it_succeeds(self):
+        # Regression: a failed edit (Discord 503) still cleared the step, so the side message never showed ended.
+        await Match.get_pymongo_collection().update_one({"_id": self.match_id}, {"$set": {"old_msgs": [900, None]}})
+        self.side_message.side_effect = _end_stored_side_message
+        message = MagicMock()
+        channel = MagicMock(fetch_message=AsyncMock(side_effect=[
+            ipy.errors.HTTPException(MagicMock(status=503, reason="Unavailable")), message]))
+        self.bot.fetch_channel = AsyncMock(return_value=channel)
+
+        await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+        self.ended.assert_not_awaited()
+        self.assertEqual({"0": {"side_message": True}}, await self.owed())
+
+        await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+        self.ended.assert_awaited_once_with(message)
+        self.assertEqual({}, await self.owed())
+        self.assert_each_effect_ran_once(failed="side_message")
+
+    async def test_a_side_owed_under_the_old_boolean_marker_loads_and_finishes_on_store_result(self):
+        # A build stored one boolean per side; such a row failed validation, so the match could not even load.
+        await Match.get_pymongo_collection().update_one({"_id": self.match_id}, {"$set": {
+            "participants.0.result": ["3.100", "2.90", "2.80"], "result_completion_pending": {"0": True, "1": False},
+        }})
+        self.assertEqual({"0": {"notice": True, "side_message": True, "autoqueue": True}, "1": {}},
+                         (await Match.get(self.match_id)).result_completion_pending)
+
+        await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+
+        for step in ("notice", "side_message", "autoqueue"):
+            self.effects[step].assert_awaited_once()
+        # Which clan and Helper task the old marker meant is unknown, so neither is touched.
+        self.free.assert_not_awaited()
+        self.helper_task.assert_not_awaited()
+        self.assertNotIn("0", await self.owed())
+
     async def test_concurrent_retries_send_the_notice_and_autoqueue_once(self):
         await Match.get_pymongo_collection().update_one({"_id": self.match_id}, {"$set": {
             "participants.0.result": ["3.100", "2.90", "2.80"],
-            "result_completion_pending.0": dict.fromkeys(COMPLETION_STEPS, True),
+            "result_completion_pending.0": self.all_steps(),
         }})
 
         async def slow(*_args, **_kwargs):
@@ -146,7 +243,7 @@ class TestOpeningPostResultStore(FinalMongoCase):
         for effect in self.effects.values():
             effect.side_effect = slow
         match = await Match.get(self.match_id)
-        await asyncio.gather(*(self.cog._complete_stored_side(match, 0, MagicMock(), COMPLETION_STEPS)
+        await asyncio.gather(*(self.cog._complete_stored_side(match, 0, MagicMock(), self.all_steps())
                                for _ in range(2)))
 
         self.notify.assert_awaited_once()

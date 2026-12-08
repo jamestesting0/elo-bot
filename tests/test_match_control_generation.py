@@ -10,9 +10,12 @@ from elo_bot.config.ids import STAFF_ROLE
 from elo_bot.config.emojis import SUCCESS_EMOJI
 from elo_bot.db import Match, Player
 from elo_bot.features.matches.message_lock import match_message_lock
-from elo_bot.extensions.match.result_store import COMPLETION_STEPS, side_result_revision
+from elo_bot.extensions.match.result_store import side_result_revision
 from tests._contexts import private_reply, private_reply_context
 from tests._patch_sites import patch_sites
+
+
+OWED = {"notice": True, "side_message": True, "helper": "0" * 24, "autoqueue": True}
 
 
 class TestMatchControlGeneration(unittest.IsolatedAsyncioTestCase):
@@ -117,6 +120,8 @@ class TestMatchControlGeneration(unittest.IsolatedAsyncioTestCase):
         collection = MagicMock(update_one=AsyncMock(return_value=UpdateResult({"n": 1}, True)))
         with (patch.object(Match, "get_pymongo_collection", return_value=collection),
               patch.object(Player, "find_one", new=AsyncMock(return_value=None)),
+              patch("elo_bot.extensions.match.result_store._completion_steps",
+                    new=AsyncMock(return_value=OWED)),
               patch.object(self.cog, "_complete_stored_side", new=AsyncMock()) as complete):
             await self.cog.result_store_modal.callback.func(
                 self.cog, self.ctx, results="3.100\n2.90\n1.80",
@@ -125,8 +130,8 @@ class TestMatchControlGeneration(unittest.IsolatedAsyncioTestCase):
         collection.update_one.assert_awaited_once()
         _, update = collection.update_one.await_args.args
         self.assertEqual(update["$set"]["submitters.0"], "999")
-        self.assertEqual(update["$set"]["result_completion_pending.0"], dict.fromkeys(COMPLETION_STEPS, True))
-        self.assertEqual(complete.await_args.args[3], COMPLETION_STEPS)
+        self.assertEqual(update["$set"]["result_completion_pending.0"], OWED)
+        self.assertEqual(complete.await_args.args[3], OWED)
         self.assertEqual(self.match.participants[0].result, ["3.100", "2.90", "1.80"])
         self.assertIn(str(SUCCESS_EMOJI), self.ctx.send.await_args.args[0])
 

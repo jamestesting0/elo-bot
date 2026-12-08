@@ -9,7 +9,7 @@ from tests.integration._mongo import disposable_mongo_uri
 
 from elo_bot.features.finals.persistence import FINAL_DOCUMENT_MODELS, register_final_indexes, require_transactions
 from elo_bot.features.finals import persistence
-from elo_bot.db import BaseLayout, Clan, EloFinal, Helper, Match, Player, PlayerSeasonData, RecordedMatch, Season
+from elo_bot.db import BaseLayout, Clan, EloFinal, Helper, HelperTask, Match, Player, PlayerSeasonData, RecordedMatch, Season
 from elo_bot.db.sequential_models import HelperSequentialRun
 from elo_bot.db.chat_reset_models import ClanChatReset
 from elo_bot.db.thread_cleanup_models import DeletedThreadCleanup
@@ -23,7 +23,7 @@ class FinalMongoCase(unittest.IsolatedAsyncioTestCase):
         self.database = self.client[f"elo_final_it_{uuid4().hex}_main"]
         self.addAsyncCleanup(self.cleanup_database)
         await init_beanie(database=self.database, document_models=[
-            Match, Player, Season, EloFinal, BaseLayout, RecordedMatch, Helper, Clan, HelperSequentialRun,
+            Match, Player, Season, EloFinal, BaseLayout, RecordedMatch, Helper, HelperTask, Clan, HelperSequentialRun,
             DeletedThreadCleanup, ClanChatReset, *FINAL_DOCUMENT_MODELS,
         ], skip_indexes=True)
         await register_final_indexes()

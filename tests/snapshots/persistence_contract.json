@@ -5609,7 +5609,7 @@
      "result_completion_pending": {
       "additionalProperties": {
        "additionalProperties": {
-        "type": "boolean"
+        "$ref": "#/$defs/JsonValue"
        },
        "type": "object"
       },

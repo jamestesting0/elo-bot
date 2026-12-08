@@ -139,8 +139,8 @@ class TestResultOperationBoundaries(unittest.IsolatedAsyncioTestCase):
             observed_results.append((user_ids, list(self.runtime.match["participants"][0]["result"])))
 
         self.runtime.state.invite.side_effect = check_after_write
-        with patch("elo_bot.extensions.match.result_store.result_store_ui.notify_stored_result", new=AsyncMock()), \
-                patch.object(self.runtime.cog, "_finish_stored_result_side", new=AsyncMock()):
+        with patch("elo_bot.extensions.match.result_store._completion_steps", new=AsyncMock(return_value={})), \
+                patch.object(self.runtime.cog, "_complete_stored_side", new=AsyncMock()):
             await self.runtime.cog.result_store_modal.callback.func(
                 self.runtime.cog, ctx, results="2.90\n3.100\n3.100",
             )

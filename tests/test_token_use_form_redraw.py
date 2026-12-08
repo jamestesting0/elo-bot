@@ -6,6 +6,7 @@ import interactions as ipy
 
 import elo_bot.discord.panel_tokens as panel_tokens
 import elo_bot.extensions.tokens as tokens_module
+from elo_bot.config.emojis import IMPORTANT_EMOJI
 from elo_bot.discord.panel_tokens import TOKEN_LIFETIME
 from elo_bot.extensions.tokens import TokenCommands
 
@@ -54,6 +55,8 @@ class TestUseFormRedraw(unittest.IsolatedAsyncioTestCase):
         payload, app_id, token, message = self.http.edit_interaction_message.await_args.args
         self.assertEqual((app_id, message), (42, "@original"))
         self.assertEqual(payload["embeds"], [self.embed.to_dict()])
+        # A status line such as the refresh notice is cleared by the redraw.
+        self.assertEqual(payload["content"], "")
         return token
 
     async def test_public_inventory_is_redrawn_through_the_channel_after_the_form_opens(self) -> None:
@@ -66,7 +69,8 @@ class TestUseFormRedraw(unittest.IsolatedAsyncioTestCase):
         await self.cog.token_item_control.callback.func(self.cog, ctx)
 
         self.assertEqual([entry[0] for entry in order.mock_calls], ["send_modal", "channel_edit"])
-        self.assertEqual(self.channel_edit.await_args, call(ctx.message, embed=self.embed, components=self.controls))
+        self.assertEqual(self.channel_edit.await_args, call(ctx.message, content="", embed=self.embed,
+                                                     components=self.controls))
         self.http.edit_interaction_message.assert_not_awaited()
         ctx.edit.assert_not_awaited()
 
@@ -99,24 +103,27 @@ class TestUseFormRedraw(unittest.IsolatedAsyncioTestCase):
         await self.pick("pick-token", hidden=True)
         self.assertEqual(self.patched_token(), "submit-token")
 
-    async def test_without_a_live_token_the_picks_own_edit_is_tried_and_logged(self) -> None:
+    async def test_without_a_live_token_the_panel_refreshes_and_the_next_pick_opens_the_form(self) -> None:
         await self.open_hidden_inventory("slash-token")
         self.clock += TOKEN_LIFETIME
-        failure = ipy.errors.HTTPException(MagicMock(status=404, reason="Unknown Webhook"))
 
-        with self.assertLogs(level="WARNING") as logs:
-            ctx = self.component(f"tokenitems|pick|{OWNER}|inventory|0|{KEY}", "pick-token", hidden=True,
+        refresh = self.component(f"tokenitems|pick|{OWNER}|inventory|0|{KEY}", "refresh-token", hidden=True,
                                  values=["queue_priority_pro"])
-            ctx.edit.side_effect = failure
-            await self.cog.token_item_control.callback.func(self.cog, ctx)
+        await self.cog.token_item_control.callback.func(self.cog, refresh)
 
-        ctx.send_modal.assert_awaited_once()
-        ctx.edit.assert_awaited_once_with(ctx.message, embed=self.embed, components=self.controls)
+        refresh.send_modal.assert_not_awaited()
+        refresh.edit.assert_not_awaited()
+        refresh.defer.assert_awaited_once_with(edit_origin=True)
+        refresh.edit_origin.assert_awaited_once_with(
+            content=f"{IMPORTANT_EMOJI} This panel was refreshed. Pick the item again to use it.",
+            embed=self.embed, components=self.controls)
         self.http.edit_interaction_message.assert_not_awaited()
-        self.assertEqual(panel_tokens._tokens, {})
-        self.assertTrue(any("No interaction token can redraw" in line for line in logs.output))
-        self.assertTrue(any("redraw after the use form failed: HTTPException" in line for line in logs.output))
+        self.assertEqual(panel_tokens.panel_token(PANEL), "refresh-token")
 
+        second = await self.pick("second-pick-token", hidden=True)
+        self.assertEqual(self.patched_token(), "refresh-token")
+        second.edit.assert_not_awaited()
+        second.edit_origin.assert_not_awaited()
 
 if __name__ == "__main__":
     unittest.main()

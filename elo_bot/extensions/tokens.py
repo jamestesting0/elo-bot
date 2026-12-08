@@ -11,7 +11,7 @@ from interactions.models.discord.message import process_message_payload
 from elo_bot.config.presentation import FOOTER_TEXT
 from elo_bot.discord.embeds import add_line_fields, embed_color, footer_image, profile_author
 from elo_bot.config.ids import ELO_BLACKLIST_ROLE, GUILD_IDS, LVL1_ROLES
-from elo_bot.config.emojis import ERROR_EMOJI, LOADING_EMOJI, SUCCESS_EMOJI, TOKEN_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, LOADING_EMOJI, SUCCESS_EMOJI, TOKEN_EMOJI
 from elo_bot.discord.interactions import reply_privately
 from elo_bot.discord.message_edits import edit_channel_message
 from elo_bot.discord.panel_tokens import panel_token, remember_panel_token, remember_updated_panel
@@ -220,29 +220,29 @@ class TokenCommands(ipy.Extension):
             await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
             return
         item = TokenItem(ctx.values[0])
-        await ctx.send_modal(use_form(item, wallet.inventory.get(item, 0), str(ctx.author.id), page))
-        # Discord sends nothing when the option a dismissed form left selected is picked again, so the panel is
-        # redrawn now. This select's own token answered with a modal and cannot be relied on to edit the panel.
         hidden = ctx.message is not None and bool(ctx.message.flags & ipy.MessageFlags.EPHEMERAL)
         embed, controls = await self._item_view(ctx, wallet, "inventory", page, hidden=hidden, user=ctx.author)
+        token = panel_token(ctx.message.id) if hidden else None
+        if hidden and token is None:
+            # Once a form opens, only a stored token can redraw a hidden panel, and none is live (older than its
+            # 15 minutes, or a restart). Refresh instead: this answer stores one, so the next pick opens the form.
+            await ctx.defer(edit_origin=True)
+            remember_updated_panel(ctx)
+            await ctx.edit_origin(content=f"{IMPORTANT_EMOJI} This panel was refreshed. Pick the item again to use it.",
+                                  embed=embed, components=controls)
+            return
+        await ctx.send_modal(use_form(item, wallet.inventory.get(item, 0), str(ctx.author.id), page))
+        # Discord sends nothing when the option a dismissed form left selected is picked again, so the panel is
+        # redrawn now, never with this select's own token, which answered with the form.
         try:
-            await self._reset_inventory(ctx, hidden, embed, controls)
+            if token is None:
+                # A public panel is the bot's own message, which the bot token can always edit.
+                await edit_channel_message(ctx.message, content="", embed=embed, components=controls)
+            else:
+                payload = process_message_payload(content="", embeds=[embed], components=controls)
+                await ctx.client.http.edit_interaction_message(payload, ctx.client.app.id, token, "@original")
         except ipy.errors.HTTPException as error:
             logging.warning("Token inventory redraw after the use form failed: %s", type(error).__name__)
-
-    async def _reset_inventory(self, ctx: ipy.ComponentContext, hidden: bool, embed: ipy.Embed,
-                               controls: list[ipy.ActionRow]) -> None:
-        if not hidden:
-            # A public panel is the bot's own message, which the bot token can always edit.
-            await edit_channel_message(ctx.message, embed=embed, components=controls)
-            return
-        if (token := panel_token(ctx.message.id)) is not None:
-            payload = process_message_payload(embeds=[embed], components=controls)
-            await ctx.client.http.edit_interaction_message(payload, ctx.client.app.id, token, "@original")
-            return
-        # After 15 minutes or a restart no token can edit the panel; the select's own token is the last chance.
-        logging.warning("No interaction token can redraw the hidden token inventory; trying the use form's.")
-        await ctx.edit(ctx.message, embed=embed, components=controls)
 
     @ipy.modal_callback(re.compile(r"^tokenuse\|[a-z_]+\|\d+\|\d+$"))
     async def token_use_form(self, ctx: ipy.ModalContext, amount: str, district: list[str] | str | None = None):

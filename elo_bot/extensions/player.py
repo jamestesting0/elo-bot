@@ -3,6 +3,7 @@ import logging
 import re
 import time
 
+import aiohttp
 import anyio
 import coc
 
@@ -34,6 +35,7 @@ from elo_bot.features.players.match_choices import select_match_id_choices
 from elo_bot.features.finals.administration import guard_deregistration, deregister_player
 from elo_bot.features.finals.head_to_head import matchup_avatar, render_head_to_head
 from elo_bot.core.finals import FinalError
+from elo_bot.core.links import generate_player_link
 from elo_bot.features.tokens.wallets import ensure_wallet, wallet_summary
 from elo_bot.features.players.preferences import (
     blocked_changes,
@@ -530,6 +532,7 @@ class PlayerCommands(ipy.Extension):
             id=str(ctx.user.id),
             user_id=str(ctx.user.id),
             tag=player.tag,
+            last_known_name=player.name,
             elo=950,
             highest_elo=950,
             wins=0,
@@ -694,10 +697,15 @@ class PlayerCommands(ipy.Extension):
                            f"please ask a staff to renew it!", ephemeral=True)
 
             return
-        except coc.errors.Maintenance:
-            await ctx.send(f"{ERROR_EMOJI} Please try again after the maintenance break has ended.",
-                           ephemeral=True)
-            return
+        except coc.errors.HTTPException as error:
+            if error.status < 500:
+                raise
+            player_account = None
+        except (aiohttp.ClientError, TimeoutError):
+            player_account = None
+
+        player_name = player_account.name if player_account else player_doc.last_known_name or "Unknown"
+        player_url = generate_player_link(player_doc.tag)
 
         seasons = await Season.find_all().sort("season_number").project(SeasonWindowRow).to_list()
         select_options = [
@@ -726,7 +734,7 @@ class PlayerCommands(ipy.Extension):
         embed = ipy.Embed(
             title="**Player Profile**",
             author=profile_author(user),
-            description=f"[{player_account.name} ({player_account.tag})]({player_account.share_link})\n"
+            description=f"[{player_name} ({player_doc.tag})]({player_url})\n"
                         f"**Elo:** {elo}\n"
                         f"**Highest Elo:** {player_doc.highest_elo}\n"
                         f"**League:** {LEAGUE_EMOJIS[league]} {league}\n"

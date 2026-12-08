@@ -78,6 +78,7 @@ class Player(Document):
     id: str
     user_id: str
     tag: str
+    last_known_name: str | None = None
     elo: int
     highest_elo: int
     wins: int = 0

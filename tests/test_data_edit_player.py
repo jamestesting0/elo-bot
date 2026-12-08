@@ -15,7 +15,7 @@ from elo_bot.extensions.data import DataCommands
 class TestDataEditPlayer(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         self.bot = MagicMock(ext={})
-        self.bot.coc_client.get_player = AsyncMock(return_value=SimpleNamespace(tag="#NEW"))
+        self.bot.coc_client.get_player = AsyncMock(return_value=SimpleNamespace(tag="#NEW", name="Nova Main"))
         self.cog = DataCommands(self.bot)
         self.player = MagicMock(id="123", tag="#OLD", elo=1000, highest_elo=1100, priority=False)
         self.tag_owner = None
@@ -53,7 +53,7 @@ class TestDataEditPlayer(unittest.IsolatedAsyncioTestCase):
 
         self.bot.coc_client.get_player.assert_awaited_once_with("#new")
         self.write.assert_awaited_once()
-        self.assertEqual(self.written(), {"$set": {"tag": "#NEW", "elo": 1050, "highest_elo": 1200, "priority": True}})
+        self.assertEqual(self.written(), {"$set": {"tag": "#NEW", "last_known_name": "Nova Main", "elo": 1050, "highest_elo": 1200, "priority": True}})
         ctx.send.assert_awaited_once_with(
             f"{SUCCESS_EMOJI} **Nova**'s player data is now changed.\n"
             "**Tag:** `#OLD` → `#NEW`\n**Elo:** `1000` → `1050`\n**Highest Elo:** `1100` → `1200`\n"

@@ -171,6 +171,7 @@ class DataCommands(ipy.Extension):
                                ephemeral=True)
                 return
             changes["tag"] = coc_player.tag
+            changes["last_known_name"] = coc_player.name
         if elo is not None:
             changes["elo"] = elo
         if highest_elo is not None:

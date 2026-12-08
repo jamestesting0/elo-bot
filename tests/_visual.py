@@ -19,7 +19,7 @@ BOT = {"name": "Elo Bot", "avatar": "assets/images/elo-bot.png"}
 LOCAL_ASSETS = {ASSETS_URL + "/": "assets/images/"}
 # Send arguments a screen keeps; any other one would be dropped silently, so it is refused instead.
 SEND_OPTIONS = {"content", "embeds", "components", "allowed_mentions", "reply_to", "flags", "tts", "stickers",
-                "attachments", "poll"}
+                "attachments", "poll", "nonce", "enforce_nonce"}
 
 
 def _file(upload) -> tuple[str, bytes]:

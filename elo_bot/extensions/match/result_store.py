@@ -364,13 +364,15 @@ class MatchResultStoreCommands:
         player_results = match.participants[index].result
         opponent_results = match.participants[opponent_index].result
 
-        # Completion runs before the reply, so a failed reply cannot skip it.
+        # Completion runs before the reply, so a failed reply cannot skip it. The clicked Store Result message is the
+        # side's bound message, which the side_message step marks ended.
+        unfinished: frozenset[str] = frozenset()
         if all(player_results):
-            if not opening:
-                await mark_match_message_ended(ctx.message)
             if not completes:
                 owed = match.result_completion_pending.get(str(index), {})
-            await self._complete_stored_side(match, index, player, owed)
+            unfinished = await self._complete_stored_side(match, index, player, owed)
+        message_note = (f"\n{IMPORTANT_EMOJI} *The match message could not be updated. Store this result again to "
+                        f"retry.*" if "side_message" in unfinished else "")
 
         if all(player_results) and all(opponent_results):
             submit_button = ipy.Button(
@@ -382,14 +384,14 @@ class MatchResultStoreCommands:
 
             await ctx.send(
                 f"{SUCCESS_EMOJI} You have stored the match result for {player.mention}.\n\n"
-                f"{IMPORTANT_EMOJI} *Both players' matches are recorded, you may submit them now!*",
+                f"{IMPORTANT_EMOJI} *Both players' matches are recorded, you may submit them now!*{message_note}",
                 components=submit_button,
                 ephemeral=True,
             )
         else:
             await ctx.send(
                 f"{SUCCESS_EMOJI} You have stored the match result for {player.mention}.\n\n"
-                f"{IMPORTANT_EMOJI} *Please kick the player out of the clan once the attacks are done!*",
+                f"{IMPORTANT_EMOJI} *Please kick the player out of the clan once the attacks are done!*{message_note}",
                 ephemeral=True,
             )
 
@@ -460,8 +462,8 @@ class MatchResultStoreCommands:
             await ctx.send("No scores changed.", ephemeral=True)
 
     async def _complete_stored_side(self, match: Match, player: int, user: ipy.User,
-                                    owed: Mapping[str, JsonValue]) -> None:
-        """Run the completion steps `player`'s side still owes, each at most once.
+                                    owed: Mapping[str, JsonValue]) -> frozenset[str]:
+        """Run the completion steps `player`'s side still owes, each at most once; return the steps left unfinished.
 
         `owed` maps each step to its stored value. A step that must not repeat (True while owed) claims its key
         (True -> False) first, so concurrent retries cannot both run it; a failure hands it back, and a claim
@@ -472,8 +474,9 @@ class MatchResultStoreCommands:
         The steps are independent: one that fails is logged and stays owed for the next submission, and the others
         and the caller's reply still run.
         """
-        if not owed:
-            return
+        due = [step for step in RESULT_COMPLETION_STEPS if owed.get(step) not in (None, False)]
+        if not due:
+            return frozenset()
         collection = Match.get_pymongo_collection()
         user_id = match.participants[player].user_id
 
@@ -492,20 +495,23 @@ class MatchResultStoreCommands:
         }
         side = f"result_completion_pending.{player}"
 
-        async def run(step: str, value: JsonValue) -> None:
+        async def run(step: str, value: JsonValue) -> bool:
             field = f"{side}.{step}"
             if step in _UNREPEATABLE_STEPS:
                 claim = await collection.update_one({"_id": match.id, field: True}, {"$set": {field: False}})
                 if claim.modified_count != 1:
-                    return
+                    return True
                 try:
                     await effects[step](value)
                 except BaseException:
                     await collection.update_one({"_id": match.id, field: False}, {"$set": {field: True}})
                     raise
                 await collection.update_one({"_id": match.id, field: False}, {"$unset": {field: ""}})
-            elif await effects[step](value) is not False:
+            elif await effects[step](value) is False:
+                return False
+            else:
                 await collection.update_one({"_id": match.id, field: value}, {"$unset": {field: ""}})
+            return True
 
         try:
             # A row from the build that stored one boolean per side gets the per-step keys the claims match.
@@ -513,20 +519,21 @@ class MatchResultStoreCommands:
         except PyMongoError:
             logging.warning("Store Result steps for side %s of match %s remain owed", player, match.token,
                             exc_info=True)
-            return
-        for step in RESULT_COMPLETION_STEPS:
-            value = owed.get(step)
-            if value is None or value is False:
-                continue
+            return frozenset(due)
+        unfinished = set()
+        for step in due:
             try:
-                await run(step, value)
+                if not await run(step, owed[step]):
+                    unfinished.add(step)
             except Exception:
                 logging.warning("Store Result step %s for side %s of match %s remains owed", step, player,
                                 match.token, exc_info=True)
+                unfinished.add(step)
         try:
             await collection.update_one({"_id": match.id, side: {}}, {"$unset": {side: ""}})
         except PyMongoError:
             logging.warning("Clearing the finished side %s of match %s failed", player, match.token, exc_info=True)
+        return frozenset(unfinished)
 
     async def _finish_stored_result_side(self, match: Match, player: int, *, release_clan: bool = True) -> None:
         await _end_stored_side_message(self.bot, match, player)

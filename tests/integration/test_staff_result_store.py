@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
 
-from elo_bot.config.emojis import ERROR_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.ids import STAFF_ROLE
 from elo_bot.db import Clan, HelperTask, Match, Participant
 from elo_bot.extensions.match import MatchCommands
@@ -316,6 +316,44 @@ class TestOpeningPostResultStore(FinalMongoCase):
         self.assertEqual(["GET", "PATCH"], [method for method, _, _ in transport.requests[3:]])
         self.assertEqual("**Match Ended**", transport.requests[-1][2]["embeds"][0]["title"])
         self.assertEqual({}, await self.owed())
+        self.assert_each_effect_ran_once(failed="side_message")
+
+    async def test_a_failed_edit_of_the_clicked_side_message_still_saves_finishes_and_replies(self):
+        # Regression: Store Result on the side's own message marked it ended before completion with an ordinary
+        # edit, so a failed edit gave staff the generic error and skipped every completion step.
+        await Match.get_pymongo_collection().update_one({"_id": self.match_id}, {"$set": {"old_msgs": [900, None]}})
+        clicked = MagicMock()
+        self.bot.fetch_channel = AsyncMock(return_value=MagicMock(fetch_message=AsyncMock(return_value=clicked)))
+        self.side_message.side_effect = _end_stored_side_message
+        self.ended.side_effect = [ipy.errors.HTTPException(MagicMock(status=503, reason="Unavailable")), None]
+
+        async def store(prefilled: list) -> MagicMock:
+            ctx = staff_context(ipy.ModalContext, f"store_modal|TOKEN|0|{side_result_revision(prefilled)}",
+                                message_id=900)
+            ctx.message = clicked
+            clicked.id = 900
+            await self.cog.result_store_modal.callback.func(self.cog, ctx, results="3.100\n2.90\n2.80")
+            return ctx
+
+        ctx = await store([None] * 3)
+
+        self.assertEqual(["3.100", "2.90", "2.80"], (await self.raw())["participants"][0]["result"])
+        for step in ("notice", "clan", "helper", "autoqueue"):
+            self.effects[step].assert_awaited_once()
+        self.assertEqual({"0": {"side_message": True}}, await self.owed())
+        ctx.send.assert_awaited_once_with(
+            f"{SUCCESS_EMOJI} You have stored the match result for <@111>.\n\n"
+            f"{IMPORTANT_EMOJI} *Please kick the player out of the clan once the attacks are done!*\n"
+            f"{IMPORTANT_EMOJI} *The match message could not be updated. Store this result again to retry.*",
+            ephemeral=True)
+
+        # Storing the same scores again from the side's message finishes the edit.
+        retry = await store(["3.100", "2.90", "2.80"])
+
+        self.assertEqual({}, await self.owed())
+        self.assertEqual(2, self.ended.await_count)
+        self.ended.assert_awaited_with(clicked, require_confirmation=True)
+        self.assertNotIn("could not be updated", retry.send.await_args.args[0])
         self.assert_each_effect_ran_once(failed="side_message")
 
     async def test_a_side_owed_under_the_old_boolean_marker_loads_and_finishes_on_store_result(self):

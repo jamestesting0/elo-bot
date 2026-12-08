@@ -231,11 +231,25 @@ class TestHelpCommands(unittest.IsolatedAsyncioTestCase):
         self.cog.bot.application_commands = [slash_command("help", "Show the command manual"),
                                              SelfCommands.self_host_live]
         for error in (ipy.errors.NotFound(SimpleNamespace(status=404, reason="Not Found"), {"code": 10003}),
-                      ipy.errors.Forbidden(SimpleNamespace(status=403, reason="Forbidden"), {"code": 50001})):
+                      ipy.errors.Forbidden(SimpleNamespace(status=403, reason="Forbidden"), {"code": 50001}),
+                      ipy.errors.DiscordError(SimpleNamespace(status=503, reason="Unavailable"))):
             with self.subTest(type(error).__name__), \
                     patch("elo_bot.extensions.self_service.is_automatic_thread_member",
                           new=AsyncMock(side_effect=error)), self.assertLogs(level="WARNING"):
                 self.assertEqual(await self.manual(help_context(THREAD_MEMBER)), {"Help": ["/help"]})
+
+    async def test_an_unconfirmed_thread_membership_does_not_offer_self_commands(self) -> None:
+        self.cog.bot.application_commands = [slash_command("help", "Show the command manual"),
+                                             SelfCommands.self_host_live]
+        ctx = help_context(THREAD_MEMBER)
+        ctx.bot.http.request = AsyncMock(return_value=None)
+
+        await self.cog.help.callback.func(self.cog, ctx)
+
+        ctx.bot.http.request.assert_awaited_once()
+        self.assertEqual(["Help"], [option.label for option in menu_from(ctx).options])
+        self.assertEqual("`/help` — Show the command manual", ctx.send.await_args.kwargs["embed"].description)
+        self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
 
     async def test_manual_lists_only_commands_registered_where_it_runs(self) -> None:
         self.cog.bot.application_commands = [

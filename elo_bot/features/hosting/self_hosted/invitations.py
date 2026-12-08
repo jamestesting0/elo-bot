@@ -21,9 +21,10 @@ INVITATION_LOCKS: WeakValueDictionary[str, anyio.Lock] = WeakValueDictionary()
 PAIRING_GRANTS: dict[str, asyncio.Task[None]] = {}
 
 
-async def is_automatic_thread_member(bot: ipy.Client, user_id: str) -> bool:
+async def is_automatic_thread_member(bot: ipy.Client, user_id: str) -> bool | None:
+    """Return membership, or None when Discord's HTTP retries ended without a response."""
     try:
-        await bot.http.request(Route(
+        membership = await bot.http.request(Route(
             "GET", "/channels/{thread_id}/thread-members/{user_id}",
             thread_id=AUTOMATIC_MATCH_THREAD, user_id=user_id,
         ))
@@ -31,13 +32,16 @@ async def is_automatic_thread_member(bot: ipy.Client, user_id: str) -> bool:
         if error.code == 10003:
             raise
         return False
+    if membership is None:
+        logging.warning("Discord did not confirm automatic match thread membership for player %s", user_id)
+        return None
     return True
 
 
 async def grant_at_pairing(bot: ipy.Client, user_id: str) -> None:
     lock = INVITATION_LOCKS.setdefault(user_id, anyio.Lock())
     async with lock:
-        if await is_automatic_thread_member(bot, user_id):
+        if await is_automatic_thread_member(bot, user_id) is not False:
             return
         try:
             member = await bot.fetch_member(user_id, MAIN_GUILD, force=True)
@@ -134,7 +138,7 @@ async def invite_eligible_players(bot: ipy.Client, user_ids: Sequence[str], *, p
                     continue
                 if not await has_two_completed_matches(player):
                     continue
-                if await is_automatic_thread_member(bot, user_id):
+                if await is_automatic_thread_member(bot, user_id) is not False:
                     continue
 
                 thread = await bot.fetch_channel(AUTOMATIC_MATCH_THREAD)

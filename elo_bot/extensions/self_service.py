@@ -41,10 +41,10 @@ from elo_bot.core.finals import FINAL_SELF_HOSTING_REFUSAL, is_final_match
 
 
 async def is_automatic_match_thread_member(ctx: ipy.BaseContext) -> bool:
-    """Eligibility for `/self`; a thread Discord will not show (missing or forbidden) makes no one eligible."""
+    """Grant thread-based `/self` access only when Discord confirms membership."""
     try:
-        return await is_automatic_thread_member(ctx.bot, str(ctx.author.id))
-    except (ipy.errors.Forbidden, ipy.errors.NotFound) as error:
+        return await is_automatic_thread_member(ctx.bot, str(ctx.author.id)) is True
+    except ipy.errors.HTTPException as error:
         logging.warning("The automatic match thread could not be checked: %s", type(error).__name__)
         return False
 

@@ -19,12 +19,16 @@ from elo_bot.extensions.giveaway import GiveawayCommands
 from elo_bot.extensions.helper import HelperCommands
 from elo_bot.extensions.player import PlayerCommands
 from elo_bot.extensions.season import SeasonCommands
+from elo_bot.config.emojis import ERROR_EMOJI
 from tests._contexts import answer_prompt
 
 BASE_LINK = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
 
 
 class TestDestructiveConfirmations(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        self.enterContext(patch.object(SeasonCommands, "_latest_season_number", new=AsyncMock(return_value=0)))
+
     def scenarios(self):
         """Each command, how to run it, and the writes that must not happen without Confirm."""
         user = MagicMock(spec=ipy.Member, id=123, mention="<@123>", roles=[], remove_role=AsyncMock())
@@ -81,6 +85,22 @@ class TestDestructiveConfirmations(unittest.IsolatedAsyncioTestCase):
                     else:
                         closed = ctx.edit.await_args.kwargs["content"]
                     self.assertTrue(closed.endswith("Nothing changed."), closed)
+
+    async def test_confirm_after_losing_the_role_changes_nothing(self) -> None:
+        cog = SeasonCommands(MagicMock())
+        ctx = MagicMock(spec=ipy.SlashContext, id=7)
+        ctx.command = cog.season_reset
+        click = answer_prompt(ctx, "confirm")
+        click.guild = MagicMock()
+        click.author.has_role.return_value = False
+        with patch.object(season_module, "transaction", new=AsyncMock()) as transaction:
+            await cog.season_reset.callback(ctx)
+
+        transaction.assert_not_awaited()
+        click.defer.assert_not_awaited()
+        self.assertEqual(click.edit_origin.await_args.kwargs,
+                         {"content": f"{ERROR_EMOJI} You do not have permission to run this command!",
+                          "components": []})
 
 
 if __name__ == "__main__":

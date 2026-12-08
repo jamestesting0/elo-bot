@@ -12,7 +12,7 @@ from pymongo.results import DeleteResult, UpdateResult
 from elo_bot.extensions import data as data_commands
 from tests import _data_reset_fixture as reset_fixture
 from elo_bot.config.game import BASE_STORE_SLOTS
-from elo_bot.config.emojis import SUCCESS_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from elo_bot.db import Match, MatchPlayerStats, Player, RecordedMatch
 
 
@@ -256,6 +256,27 @@ class TestResetAllConsistency(reset_fixture.DataResetFixture):
         self.bot.http.edit_message.assert_not_awaited()
         self.bulk_delete_matches.assert_not_awaited()
         self.assertEqual(self.bot.match_id_choices, {})
+
+    async def test_a_match_that_changes_mid_reset_reports_the_matches_already_deleted(self) -> None:
+        # Given: two unreserved matches; the second changes between the preflight and its guarded deletion.
+        self.match.participants[0].base_store = None
+        self.match.participants[0].opponent_bases_stored = False
+        second = self.match.model_copy(deep=True)
+        second.id, second.thread = PydanticObjectId(), "77"
+        Match.find_all().to_list.side_effect = lambda: [self.match, second]
+        free = AsyncMock()
+        # When
+        with patch.multiple(data_commands, delete_unreserved_match=AsyncMock(side_effect=[True, False]),
+                            free_match_clans=free):
+            await self.invoke(context())
+        # Then: the first match stays deleted and its clans freed, and the reply says so.
+        free.assert_awaited_once_with(self.match)
+        self.reset_players.assert_not_awaited()
+        self.delete_recorded.assert_not_awaited()
+        self.assertEqual(self.reset_used.edit_origin.await_args.kwargs["content"],
+                         f"{ERROR_EMOJI} Match <#77> changed during reset, so the reset stopped. 1 of 2 matches "
+                         "were already deleted and their clans freed. Player data and recorded matches were not "
+                         "reset. Use **Undo** on any stored bases before trying again.")
 
     async def test_replacement_after_preflight_prevents_reset_and_resource_release(self) -> None:
         # Given: a reservation appears after preflight but before conditional Match deletion.

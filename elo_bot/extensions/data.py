@@ -728,11 +728,15 @@ class DataCommands(ipy.Extension):
                             "Player data was not reset.",
                         )
                         return
-                for match in matches:
+                for deleted, match in enumerate(matches):
                     if not await delete_unreserved_match(match, allow_pending_operations=True):
+                        # The matches before this one stay deleted; say so rather than imply nothing happened.
+                        done = (f"{deleted} of {len(matches)} matches were already deleted and their clans freed"
+                                if deleted else "No match was deleted")
                         await report(
-                            f"{ERROR_EMOJI} Match <#{match.thread}> changed during reset. "
-                            "Player data was not reset. Use **Undo** on any stored bases before trying again.",
+                            f"{ERROR_EMOJI} Match <#{match.thread}> changed during reset, so the reset stopped. "
+                            f"{done}. Player data and recorded matches were not reset. "
+                            "Use **Undo** on any stored bases before trying again.",
                         )
                         return
                     await free_match_clans(match)

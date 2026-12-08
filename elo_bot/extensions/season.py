@@ -170,6 +170,12 @@ class SeasonCommands(ipy.Extension):
     async def season_stats_page_modal(self, ctx: ipy.ModalContext, **response: str) -> None:
         await self._stats_update(ctx, response.get("page", ""))
 
+    @staticmethod
+    async def _latest_season_number() -> int:
+        """The last archived season's number, or 0 before the first reset."""
+        latest = await Season.find_all().sort("-season_number").first_or_none()
+        return latest.season_number if latest else 0
+
     @base.subcommand(sub_cmd_name="reset", sub_cmd_description="Reset the season")
     @ipy.check(ipy.has_any_role(*LVL1_ROLES))
     @ipy.slash_option(
@@ -185,6 +191,8 @@ class SeasonCommands(ipy.Extension):
         required=False
     )
     async def season_reset(self, ctx: ipy.SlashContext, start_date: str = None, end_date: str = None):
+        # The confirmation resets the season that was ongoing when it opened, never the one after it.
+        opened_after = await self._latest_season_number()
         used = await confirm_prompt(
             ctx, "Are you sure that you would like to **reset** the season? Every player's Elo is soft-reset "
                  "and the season is archived.\n\n*Note: you cannot undo this action.*",
@@ -205,6 +213,8 @@ class SeasonCommands(ipy.Extension):
                 return archived.season_number, None
 
             last_season = await Season.find_all(session=session).sort("-season_number").first_or_none()
+            if (last_season.season_number if last_season else 0) != opened_after:
+                return None, "The season was already reset after this confirmation opened. Nothing was reset."
             start = extract_integer(start_date or (last_season.end if last_season else now))
             end = extract_integer(end_date or now)
             if not start or not end:

@@ -92,6 +92,8 @@ class Player(Document):
     self_host_invitation_message_id: int | None = None
 
     last_cancel: Optional[float] = None
+    # When this registration was created; registrations stored before the field existed have none.
+    registered_at: Optional[float] = None
     priority: bool = False
     challenge: bool = True
     auto_queue: str = "0"

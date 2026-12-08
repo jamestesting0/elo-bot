@@ -1,5 +1,6 @@
 import math
 import asyncio
+import logging
 import re
 from typing import List, assert_never
 
@@ -386,10 +387,24 @@ class HelperCommands(ipy.Extension):
         if used is None:
             return
 
-        if helper_doc:
-            await helper_doc.delete()
+        # The role goes first: a failed role removal must not leave a helper with the role but no record.
         if has_helper_role:
-            await user.remove_role(STAFF_ROLE)
+            try:
+                await user.remove_role(STAFF_ROLE)
+            except ipy.errors.HTTPException:
+                logging.exception("Unable to remove the helper role from %s", user.id)
+                await used.edit_origin(content=f"{ERROR_EMOJI} The helper role could not be removed from "
+                                               f"{user.mention}. Nothing was changed.", components=[])
+                return
+        if helper_doc:
+            try:
+                await helper_doc.delete()
+            except PyMongoError:
+                logging.exception("Helper %s lost the role but their record was not deleted", user.id)
+                removed = "The helper role was removed from" if has_helper_role else "Nothing was changed for"
+                await used.edit_origin(content=f"{ERROR_EMOJI} {removed} {user.mention}, but their helper record "
+                                               "could not be deleted. Try again.", components=[])
+                return
 
         await used.edit_origin(content=f"{SUCCESS_EMOJI} {user.mention} is removed from the helpers.", components=[])
 

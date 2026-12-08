@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import re
+import time
 
 import anyio
 import coc
@@ -309,7 +310,7 @@ class PlayerCommands(ipy.Extension):
         if used is None:
             return
         try:
-            await deregister_player(str(player.id))
+            await deregister_player(p_doc.id, p_doc.registered_at)
         except FinalError as error:
             await used.edit_origin(content=f"{ERROR_EMOJI} {error}", components=[])
             return
@@ -363,7 +364,8 @@ class PlayerCommands(ipy.Extension):
             opponent_avg_destruction=0,
             statsUpToDate=True,
             last_cancel=None,
-            matches=[]
+            matches=[],
+            registered_at=time.time(),
         )
         await new_player.insert()
         try:

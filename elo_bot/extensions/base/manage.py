@@ -289,7 +289,12 @@ class BaseManagementCommands:
         )
         if used is None:
             return
-        await base.delete()
+        # Only the base the prompt named: a link changed while it was open means another base now owns it.
+        removed = await BaseLayout.get_pymongo_collection().delete_one({"_id": base.id, "link": base.link})
+        if removed.deleted_count != 1:
+            await used.edit_origin(content=f"{ERROR_EMOJI} This base changed after the confirmation opened. "
+                                           "Nothing was removed.", components=[])
+            return
 
         await used.edit_origin(content=f"{SUCCESS_EMOJI} You have successfully removed a base for `{base.district}`.",
                                components=[])

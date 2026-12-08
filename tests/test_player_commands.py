@@ -124,7 +124,7 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         await self.cog.player_deregister.callback(ctx, player=target_user)
 
         # Verify
-        self.deregister_write.assert_awaited_once_with("123")
+        self.deregister_write.assert_awaited_once_with(mock_player_doc.id, mock_player_doc.registered_at)
         self.assertEqual(click.edit_origin.await_args.kwargs["content"],
                          f"{SUCCESS_EMOJI} @User is deregistered from the system.")
 

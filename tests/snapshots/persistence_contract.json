@@ -6783,6 +6783,18 @@
       "title": "Priority",
       "type": "boolean"
      },
+     "registered_at": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Registered At"
+     },
      "secondary_district_presets": {
       "items": {
        "anyOf": [

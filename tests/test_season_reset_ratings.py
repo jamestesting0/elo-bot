@@ -1,6 +1,6 @@
 import unittest
 from copy import deepcopy
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import interactions as ipy
 from types import SimpleNamespace
@@ -130,7 +130,8 @@ class TestSeasonResetRatings(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(get_archive.await_args.kwargs["session"], session)
         find_players.assert_called_once_with(session=session)
-        find_seasons.assert_called_once_with(session=session)
+        # Once before the prompt for the season it confirms, then inside the transaction.
+        self.assertEqual(find_seasons.call_args_list, [call(), call(session=session)])
 
         # Then: committed ratings obey the ceiling without rewriting peaks or historical ratings.
         for index, (elo, peak, expected) in enumerate(cases):
@@ -153,6 +154,7 @@ class TestSeasonResetFeedback(unittest.IsolatedAsyncioTestCase):
         self.cog = SeasonCommands(MagicMock(ext={}, get_ext=MagicMock(return_value=self.leaderboard)))
         self.ctx = MagicMock(spec=ipy.SlashContext, id=123, defer=AsyncMock(), send=AsyncMock())
         self.used = confirm_prompts(self, season_commands)
+        self.enterContext(patch.object(SeasonCommands, "_latest_season_number", new=AsyncMock(return_value=0)))
 
     async def invoke(self):
         await self.cog.season_reset.callback.func(self.cog, self.ctx, start_date="1", end_date="2")

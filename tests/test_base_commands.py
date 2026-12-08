@@ -112,13 +112,15 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         mock_base.district = "Barbarian Camp"
         mock_base.delete = AsyncMock()
         mock_base_layout.find_one = AsyncMock(return_value=mock_base)
+        delete_one = AsyncMock(return_value=MagicMock(deleted_count=1))
+        mock_base_layout.get_pymongo_collection.return_value.delete_one = delete_one
 
         # Execute
         await self.cog.base_remove.callback(ctx, base_link)
 
         # Verify
         mock_base_layout.find_one.assert_called_once()
-        mock_base.delete.assert_called_once()
+        delete_one.assert_awaited_once_with({"_id": mock_base.id, "link": mock_base.link})
         self.assertEqual(click.edit_origin.await_args.kwargs["content"],
                          f"{SUCCESS_EMOJI} You have successfully removed a base for `Barbarian Camp`.")
 
@@ -559,8 +561,10 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         click = answer_prompt(ctx, "confirm")
         with patch("elo_bot.extensions.base.manage.BaseLayout") as layouts:
             layouts.find_one = AsyncMock(return_value=stored)
+            delete_one = AsyncMock(return_value=MagicMock(deleted_count=1))
+            layouts.get_pymongo_collection.return_value.delete_one = delete_one
             await self.cog.base_remove.callback(ctx, legacy)
-        stored.delete.assert_awaited_once()
+        delete_one.assert_awaited_once_with({"_id": stored.id, "link": stored.link})
         self.assertEqual(click.edit_origin.await_args.kwargs["content"],
                          f"{SUCCESS_EMOJI} You have successfully removed a base for `Barbarian Camp`.")
 

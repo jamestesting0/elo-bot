@@ -72,5 +72,22 @@ async def confirm_prompt(
     if used.custom_id == cancel.custom_id:
         await used.edit_origin(content=f"{IMPORTANT_EMOJI} Cancelled. Nothing changed.", components=[])
         return None
+    # The command's checks passed when the prompt opened; a role lost while it was open must still stop the action.
+    # Only a slash command has checks to re-run: a component context looks up no command.
+    if isinstance(ctx, ipy.SlashContext) and not await _still_permitted(ctx.command, used):
+        await used.edit_origin(content=f"{ERROR_EMOJI} You do not have permission to run this command!",
+                               components=[])
+        return None
     await used.defer(edit_origin=True)
     return used
+
+
+async def _still_permitted(command: ipy.BaseCommand | None, used: ipy.ComponentContext) -> bool:
+    """Run the command's own checks, and its extension's, against the Confirm click's member."""
+    if not isinstance(command, ipy.BaseCommand):
+        return True
+    checks = [*command.checks, *(command.extension.extension_checks if command.extension else [])]
+    for check in checks:
+        if not await check(used):
+            return False
+    return True

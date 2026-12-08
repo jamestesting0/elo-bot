@@ -3,6 +3,7 @@ import re
 from datetime import UTC, datetime
 
 import interactions as ipy
+from pydantic import BaseModel
 
 from elo_bot.features.hosting.live.request import (
     LIVE_REQUEST_ACCEPT_PATTERN,
@@ -48,6 +49,11 @@ def is_self_store_available(now: datetime) -> bool:
         now_utc.weekday() == calendar.THURSDAY and now_utc.hour >= 7
         or now_utc.weekday() == calendar.FRIDAY and now_utc.hour < 7
     )
+
+
+class _MatchMode(BaseModel):
+    """The one field `/self store result` reads before it defers; a match stored without it is war-style."""
+    is_war: bool = True
 
 
 class SelfCommands(ipy.Extension):
@@ -329,9 +335,12 @@ class SelfCommands(ipy.Extension):
     async def self_store_result(self, ctx: ipy.SlashContext) -> None:
         # The mode decides who sees the outcome: a war side's result is the caller's own, a live result is both
         # players'. Concurrent requests are serialized by the result store's per-side and per-match locks.
-        match = await Match.find_one(Match.thread == str(ctx.channel.id))
-        private = match is None or match.is_war
+        # Only the mode is read before the deferral, which must come within three seconds: one indexed lookup by
+        # thread that returns one field. The match itself is read after it.
+        mode = await Match.find_one(Match.thread == str(ctx.channel.id), projection_model=_MatchMode)
+        private = mode is None or mode.is_war
         await ctx.defer(ephemeral=private)
+        match = await Match.find_one(Match.thread == str(ctx.channel.id))
 
         participants = match.participants[:2] if match else []
         caller_id = str(ctx.author.id)

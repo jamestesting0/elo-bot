@@ -21,12 +21,14 @@ def _queues() -> list[SimpleNamespace]:
 
 
 def _run(callback, ctx, state: SimpleNamespace) -> None:
-    async def update(**fields):
-        state.__dict__.update(fields)
+    async def set_disabled(disabled):
+        changed = state.queue_disabled != disabled
+        state.queue_disabled = disabled
+        return changed
 
     guild = MagicMock(fetch_member=AsyncMock(side_effect=lambda user: SimpleNamespace(id=user, display_name=USERS[user])))
     with patch.object(ServerState, "current", new=AsyncMock(return_value=state)), \
-            patch.object(ServerState, "update_fields", new=update), \
+            patch.object(ServerState, "set_queue_disabled", new=set_disabled), \
             patch.object(queue_module, "Queue", MagicMock(find_one=AsyncMock(side_effect=_queues()))), \
             patch.object(queue_module, "member_guild", new=AsyncMock(return_value=guild)):
         asyncio.run(callback.callback.func(_COG, ctx))

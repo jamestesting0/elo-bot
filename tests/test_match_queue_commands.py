@@ -473,18 +473,21 @@ class TestQueueView(unittest.IsolatedAsyncioTestCase):
     def view_patches(self, state, events):
         empty = SimpleNamespace(players=[], entered_at={})
 
-        async def update(**fields):
+        async def set_disabled(disabled):
+            # As the conditional write: only a change from the opposite state is stored.
             self.assertTrue(QUEUE_OPERATION_LOCK.locked())
-            for key, value in fields.items():
-                setattr(state, key, value)
-            events.append(fields)
+            if state.queue_disabled == disabled:
+                return False
+            state.queue_disabled = disabled
+            events.append({"queue_disabled": disabled})
+            return True
 
         async def find_queue(*_args, **_kwargs):
             events.append("read queue")
             return empty
 
         self.enterContext(patch.object(ServerState, "current", new=AsyncMock(return_value=state)))
-        self.enterContext(patch.object(ServerState, "update_fields", new=update))
+        self.enterContext(patch.object(ServerState, "set_queue_disabled", new=set_disabled))
         self.enterContext(patch.object(queue_extension, "Queue", MagicMock(find_one=find_queue)))
 
     @staticmethod
@@ -523,9 +526,13 @@ class TestQueueView(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(redrawn["embed"].description, "**Match-making:** Disabled")
         self.assertEqual(self.toggle(redrawn), ("Enable Match-making", "queue_matchmaking|enable"))
 
-        # An older view still offering Disable keeps match-making disabled instead of flipping it back.
+        self.assertEqual(redrawn["content"], "")
+
+        # An older view still offering Disable keeps match-making disabled and says it changed meanwhile.
         await cog.queue_matchmaking_toggle.callback.func(cog, ctx)
         self.assertTrue(state.queue_disabled)
+        self.assertEqual(ctx.edit_origin.await_args.kwargs["content"],
+                         f"{IMPORTANT_EMOJI} This changed since the panel opened.")
 
     async def test_toggle_reports_a_saved_change_when_the_view_cannot_refresh(self):
         state = SimpleNamespace(queue_disabled=False)

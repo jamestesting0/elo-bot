@@ -14,11 +14,15 @@ class TestQueueHardPause(unittest.IsolatedAsyncioTestCase):
         waiting = ["111", "222"]
         events = []
 
-        async def update(**fields):
-            for key, value in fields.items():
-                setattr(state, key, value)
-            events.append(fields)
+        async def set_disabled(disabled):
             self.assertTrue(QUEUE_OPERATION_LOCK.locked())
+            changed = state.queue_disabled != disabled
+            state.queue_disabled = disabled
+            events.append({"queue_disabled": disabled})
+            return changed
+
+        async def update(**fields):
+            events.append(fields)
 
         async def pair(_bot):
             self.assertTrue(QUEUE_OPERATION_LOCK.locked())
@@ -35,6 +39,7 @@ class TestQueueHardPause(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(QueueCommands, "_queue_view", new=AsyncMock(return_value=(MagicMock(), []))),
             patch.object(ServerState, "current", new=AsyncMock(return_value=state)),
+            patch.object(ServerState, "set_queue_disabled", new=set_disabled),
             patch.object(ServerState, "update_fields", new=update),
             patch("elo_bot.extensions.match.queue.run_queue_matching_trigger", new=AsyncMock(side_effect=pair)),
         ):

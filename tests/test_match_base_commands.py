@@ -21,9 +21,13 @@ class TestMatchCommands(MatchCommandsCase):
         mock_base_obj = MagicMock()
         mock_base_obj.link = "http://link"
         mock_match_doc.participants = [
-            MagicMock(user_id="123", bases=[mock_base_obj, None, None]),
-            MagicMock(user_id="456", bases=[None, None, None])
+            MagicMock(user_id="123", bases=[mock_base_obj, None, None], base_store=None, opponent_bases_stored=False),
+            MagicMock(user_id="456", bases=[None, None, None], base_store=None, opponent_bases_stored=False)
         ]
+        mock_match_doc.id = "MATCH"
+        mock_match_doc.host_clans = [None, None]
+        write = mock_match_doc.get_pymongo_collection.return_value.update_one = AsyncMock(
+            return_value=MagicMock(matched_count=1))
         mock_match_doc.is_war = True
         mock_match_doc.is_autowin = False
         mock_match_doc.hosts = [None, None]
@@ -34,8 +38,11 @@ class TestMatchCommands(MatchCommandsCase):
         # Execute: a player removes their own base.
         await self.cog.match_base_remove.callback(ctx, district="Barbarian Camp")
 
-        # Verify
-        mock_match_doc.save_changes.assert_called_once()
+        # Verify: only the removed district is written, and only while the bases are unstored and not started on.
+        query, update = write.await_args.args
+        self.assertEqual(update, {"$set": {"participants.0.bases.0": None}})
+        self.assertEqual(query["participants.1.base_store"], {"$not": {"$type": "object"}})
+        self.assertEqual(query["participants.1.opponent_bases_stored"], {"$ne": True})
         self.assertIsNone(mock_match_doc.participants[0].bases[0])
         ctx.send.assert_called()
         self.assertIn("removed", ctx.send.call_args[0][0])
@@ -179,8 +186,10 @@ class TestMatchCommands(MatchCommandsCase):
         match.times = [None, None]
         match.final_districts = ["Barbarian Camp", "Skeleton Park", "Dragon Cliffs"]
         match.participants = [
-            MagicMock(user_id="111", result=[None, None, None], bases=[own_base, None, None]),
-            MagicMock(user_id="222", result=["3.100", "2.90", "2.80"], bases=[None, None, None]),
+            MagicMock(user_id="111", result=[None, None, None], bases=[own_base, None, None], base_store=None,
+                      opponent_bases_stored=False),
+            MagicMock(user_id="222", result=["3.100", "2.90", "2.80"], bases=[None, None, None], base_store=None,
+                      opponent_bases_stored=False),
         ]
         match.save_changes = AsyncMock()
         mock_match.find_one = AsyncMock(return_value=match)
@@ -190,5 +199,5 @@ class TestMatchCommands(MatchCommandsCase):
         await self.cog.match_base_remove.callback(ctx)
 
         self.assertIs(match.participants[0].bases[0], own_base)
-        match.save_changes.assert_not_awaited()
+        match.get_pymongo_collection.assert_not_called()
         self.assertIn("finished", ctx.send.call_args[0][0].lower())

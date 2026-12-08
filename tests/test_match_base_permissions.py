@@ -53,6 +53,10 @@ class TestMatchBasePermissions(unittest.IsolatedAsyncioTestCase):
             Participant(user_id="222"),
         ]
         match.save_changes = AsyncMock()
+        match.id = "MATCH"
+        match.host_clans = [None, None]
+        # `/match base remove` writes through a guarded update.
+        match.get_pymongo_collection.return_value.update_one = AsyncMock(return_value=MagicMock(matched_count=1))
         return match
 
     async def test_submit_button_omits_recorded_helper_base(self) -> None:
@@ -339,7 +343,7 @@ class TestMatchBasePermissions(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await self.remove(ctx, match, **options), expected)
                 self.assertEqual(match.participants[0].bases[0], None if cleared == 0 else own_base)
                 self.assertEqual(match.participants[1].bases[0], None if cleared == 1 else opponent_base)
-                self.assertEqual(match.save_changes.await_count, 0 if cleared is None else 1)
+                self.assertEqual(match.get_pymongo_collection.return_value.update_one.await_count, 0 if cleared is None else 1)
 
     async def test_override_relaxes_timing_but_never_ownership(self) -> None:
         # Given: the opponent's district result is stored, so only an override code allows removal.
@@ -367,7 +371,7 @@ class TestMatchBasePermissions(unittest.IsolatedAsyncioTestCase):
         reply = await self.remove(self._context(), match, district="Barbarian Camp")
         self.assertEqual(reply, f"{ERROR_EMOJI} You cannot remove a base once the match has been finished.")
         self.assertIs(match.participants[0].bases[0], own_base)
-        match.save_changes.assert_not_awaited()
+        match.get_pymongo_collection.return_value.update_one.assert_not_awaited()
 
     async def test_an_assigned_host_before_the_start_does_not_count_as_started(self) -> None:
         # The Host button assigns a host before the start; only hosting that began protects the bases.
@@ -378,7 +382,7 @@ class TestMatchBasePermissions(unittest.IsolatedAsyncioTestCase):
                 reply = await self.remove(self._context(), match, district="Barbarian Camp")
                 self.assertEqual(reply, f"{SUCCESS_EMOJI} You have successfully removed <@111>'s base for **Barbarian Camp**")
                 self.assertIsNone(match.participants[0].bases[0])
-                match.save_changes.assert_awaited_once()
+                match.get_pymongo_collection.return_value.update_one.assert_awaited_once()
 
     async def test_started_hosting_refuses_even_with_an_override(self) -> None:
         # War bases are attacked on the opponent's side, so the opponent's start protects them; a player's own
@@ -397,7 +401,7 @@ class TestMatchBasePermissions(unittest.IsolatedAsyncioTestCase):
                 if refused:
                     self.assertEqual(reply, f"{ERROR_EMOJI} You cannot remove bases after the match has started.")
                     self.assertIs(match.participants[0].bases[0], own_base)
-                    match.save_changes.assert_not_awaited()
+                    match.get_pymongo_collection.return_value.update_one.assert_not_awaited()
                     self.consume.assert_not_awaited()
                 else:
                     self.assertEqual(reply, f"{SUCCESS_EMOJI} You have successfully removed all bases submitted by <@111>!")

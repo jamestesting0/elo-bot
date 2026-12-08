@@ -634,6 +634,20 @@ class PlayerCommands(ipy.Extension):
                              match_id: str | None = None, hidden: bool = False):
         subject = user or ctx.author
         p_doc = await Player.find_one(Player.user_id == str(subject.id), fetch_links=True)
+        sorted_matches = sorted(p_doc.matches, key=lambda m: int(m.id), reverse=True) if p_doc else []
+        index = 0 if match_id is None else next(
+            (position for position, match in enumerate(sorted_matches) if str(match.id) == match_id), None)
+        if match_id is not None and index is None:
+            # A recorded match missing from the player's list still opens on its own, as the match search did.
+            try:
+                embed = await construct_match_embed(self.bot, ctx.guild, match_id, str(subject.id))
+            except KeyError:
+                await ctx.send(f"{ERROR_EMOJI} The match data is inconsistent and cannot be displayed. "
+                               f"Make sure the match actually exists for this player.", ephemeral=True)
+                return
+            await ctx.send(embed=embed, ephemeral=hidden)
+            return
+
         if not p_doc:
             await ctx.send(f"{ERROR_EMOJI} {subject.mention} is not registered in the elo system.",
                            ephemeral=hidden)
@@ -646,9 +660,6 @@ class PlayerCommands(ipy.Extension):
 
             return
 
-        sorted_matches = sorted(p_doc.matches, key=lambda m: int(m.id), reverse=True)
-        index = 0 if match_id is None else next(
-            (position for position, match in enumerate(sorted_matches) if str(match.id) == match_id), None)
         embed = None
         if index is not None:
             try:

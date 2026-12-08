@@ -79,6 +79,29 @@ class MatchBaseCommands:
         return True
 
     @staticmethod
+    async def _remove_match_bases(match: Match, player: int, removed: list[int]) -> bool:
+        """Clear the side's bases in `removed` only while they are unstored and not started on.
+
+        A stored-base reservation or a start that commits first wins: this write then matches nothing. Only the
+        removed districts are written, so a base submitted meanwhile for another district stays.
+        """
+        opponent = 1 - player
+        query = {"_id": match.id, "is_war": match.is_war,
+                 f"participants.{player}.user_id": match.participants[player].user_id,
+                 # Not `None`: Mongo also reads this path as each participant's missing field "1", so a null
+                 # condition always matches. A negative condition must hold on every path.
+                 f"participants.{opponent}.base_store": {"$not": {"$type": "object"}},
+                 f"participants.{opponent}.opponent_bases_stored": {"$ne": True}}
+        for side in (opponent,) if match.is_war else (0, 1):
+            query.update({f"times.{side}": match.times[side], f"hosts.{side}": match.hosts[side],
+                          f"host_clans.{side}": match.host_clans[side]})
+        update = {"$set": {f"participants.{player}.bases.{index}": None for index in removed}}
+        if is_final_match(match):
+            query["final_base_page_revision"] = match.final_base_page_revision
+            update["$inc"] = {"final_base_page_revision": 1}
+        return await update_match(match, query, update)
+
+    @staticmethod
     async def _reply_base_submission_requested(ctx: ipy.ComponentContext, both_confirmed: bool) -> None:
         if both_confirmed:
             # Both players confirmed; the districts are set when the thread opens.
@@ -383,6 +406,11 @@ class MatchBaseCommands:
         if hosting_started(match, o_idx) if match.is_war else hosting_started(match):
             await ctx.send(f"{ERROR_EMOJI} You cannot remove bases after the match has started.", ephemeral=True)
             return
+        # The opponent's stored-base slot holds these bases; removing them would strand that reservation.
+        if o.base_store is not None or o.opponent_bases_stored:
+            await ctx.send(f"{ERROR_EMOJI} <@{p.user_id}>'s bases are stored for this match. Use **Undo** on the "
+                           "stored-base message before removing them.", ephemeral=True)
+            return
 
         has_override = await OverrideCode.is_valid("match", override_code)
         district_index = None
@@ -412,12 +440,14 @@ class MatchBaseCommands:
             return
 
         if district_index is None:
-            for i in range(min(len(p.bases), len(match.final_districts))):
-                if match.final_districts[i]:
-                    p.bases[i] = None
+            removed = [i for i in range(min(len(p.bases), len(match.final_districts))) if match.final_districts[i]]
         else:
-            p.bases[district_index] = None
-        if not await self._save_match_bases(ctx, match, p_idx, district=district_index):
+            removed = [district_index]
+        for i in removed:
+            p.bases[i] = None
+        if not await self._remove_match_bases(match, p_idx, removed):
+            await ctx.send(f"{ERROR_EMOJI} The match changed, so no base was removed. Check the match and try again.",
+                           ephemeral=True)
             return
 
         if district_index is None:

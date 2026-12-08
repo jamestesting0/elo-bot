@@ -383,7 +383,16 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([(arrow.custom_id, arrow.disabled) for arrow in arrows],
                                  [("match_left|123|1", False), ("match_right|123|1", False)])
 
-        for label, match_id, failure in (("unknown match", "8", None), ("inconsistent data", "7", KeyError("7"))):
+        # A recorded match missing from the player's cached list opens on its own, as the match search did.
+        construct.side_effect = None
+        ctx = MagicMock(spec=ipy.SlashContext)
+        ctx.send = AsyncMock()
+        await self.cog.player_matches.callback.func(self.cog, ctx, user=user, match_id="8", hidden=False)
+        construct.assert_awaited_with(self.cog.bot, ctx.guild, "8", "123")
+        ctx.send.assert_awaited_once_with(embed=embed, ephemeral=False)
+
+        for label, match_id, failure in (("uncached, not the player's", "8", KeyError("123")),
+                                         ("inconsistent data", "7", KeyError("7"))):
             with self.subTest(label):
                 construct.side_effect = failure
                 ctx = MagicMock(spec=ipy.SlashContext)

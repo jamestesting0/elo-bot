@@ -58,11 +58,15 @@ class QueueCommands(ipy.Extension):
         # The redraw fetches every queued member, which can outlast the interaction's three seconds.
         await ctx.defer(edit_origin=True)
         async with QUEUE_OPERATION_LOCK:
-            await ServerState.update_fields(queue_disabled=disabled)
+            changed = await ServerState.set_queue_disabled(disabled)
+        # A view drawn before another manager's change shows the current state instead of flipping it back.
+        content = "" if changed else f"{IMPORTANT_EMOJI} This changed since the panel opened."
         try:
             embed, components = await self._queue_view(ctx)
-            await ctx.edit_origin(embed=embed, components=components)
+            await ctx.edit_origin(content=content, embed=embed, components=components)
         except ipy.errors.HTTPException as error:
+            if not changed:
+                raise
             # The setting is saved; only this view is stale, so say so instead of reporting a failure.
             logging.warning("Queue view redraw after the match-making toggle failed: %s", type(error).__name__)
             await reply_privately(ctx, f"{IMPORTANT_EMOJI} Match-making is now "

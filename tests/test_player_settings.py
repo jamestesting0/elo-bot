@@ -11,6 +11,7 @@ from pymongo.errors import OperationFailure
 from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI
 from elo_bot.config.ids import LVL3_ROLES
 from elo_bot.db import Player
+from elo_bot.discord.embeds import v2_footer_text
 from elo_bot.extensions.player import NOT_REGISTERED, PlayerCommands
 from elo_bot.features.players.preferences import BLOCKED_PER_PAGE, blocked_version
 from elo_bot.features.queue.state import autoqueue_expiry, is_autoqueue_active
@@ -52,7 +53,7 @@ class Card:
     """The `/player settings` container, read the way a player sees it."""
 
     def __init__(self, payload: dict) -> None:
-        [container] = payload["components"]
+        container, *controls = payload["components"]
         self.parts = container.components
         texts = [part.content for part in self.parts if isinstance(part, ipy.TextDisplayComponent)]
         header, blocked, self.footer = texts
@@ -62,8 +63,9 @@ class Card:
         heading, *self.blocked = blocked.splitlines()
         assert heading == "**Blocked Challengers**"
         rows = [part for part in self.parts if isinstance(part, ipy.ActionRow)]
-        self.pager = rows.pop(0) if rows[0].components[0].custom_id.startswith("settings|blockedpage|") else None
-        autoqueue, blocked_select, self.toggles = rows
+        self.pager = rows.pop() if rows else None
+        assert not rows
+        autoqueue, blocked_select, self.toggles = controls
         self.autoqueue, self.blocked_select = autoqueue.components[0], blocked_select.components[0]
 
     @property
@@ -330,6 +332,34 @@ class TestBlockedChallengers(PanelCase):
         self.row["blocked_users"] = list(users)
         self.names = {user: f"Player {user}" for user in users}
         return users
+
+    def assert_controls_below_a_text_only_card(self, components: list) -> None:
+        container, *controls = components
+        self.assertIsInstance(container, ipy.ContainerComponent)
+        self.assertEqual([type(part) for part in container.components], [
+            ipy.TextDisplayComponent, ipy.TextDisplayComponent, ipy.ActionRow, ipy.TextDisplayComponent])
+        self.assertTrue(all(button.custom_id.startswith("settings") and "blocked" in button.custom_id
+                            for button in container.components[2].components))
+        self.assertEqual(container.components[-1].content, v2_footer_text())
+        self.assertTrue(all(isinstance(row, ipy.ActionRow) for row in controls))
+        self.assertEqual([[component.custom_id.split("|")[1] for component in row.components] for row in controls],
+                         [["autoqueue"], ["blocked"], ["challenges", "capital_peak"]])
+
+    async def test_the_controls_sit_below_the_card_on_open_and_on_every_redraw(self) -> None:
+        # The card holds only its text, the Blocked Challengers pager and the footer; the selects and toggles are
+        # top-level message components below it, and each redraw sends them again.
+        self.block(11)
+        ctx = self.command()
+        await self.cog.player_settings.callback.func(self.cog, ctx)
+        self.assert_controls_below_a_text_only_card(ctx.send.await_args.kwargs["components"])
+
+        page = self.click(f"settings|blockedpage|{OWNER}|1")
+        await self.cog.settings_blocked_page.callback.func(self.cog, page)
+        self.assert_controls_below_a_text_only_card(page.edit_origin.await_args.kwargs["components"])
+
+        toggle = self.click(f"settings|capital_peak|{OWNER}|off|0")
+        await self.cog.settings_capital_peak.callback.func(self.cog, toggle)
+        self.assert_controls_below_a_text_only_card(toggle.edit_origin.await_args.kwargs["components"])
 
     async def test_select_writes_only_the_added_and_removed_users(self) -> None:
         self.row["blocked_users"] = ["222", "333"]

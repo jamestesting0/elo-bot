@@ -306,8 +306,8 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
   `vs. {opponent} ({elo change}) {relative time}` then both scores, and Final player history shows the
   current official result once per match.
 - `/player settings` is a private Components V2 card: label lines, then **Blocked Challengers** ten per page with
-  its pager directly under the list, then the autoqueue select, the blocked-users select (preselecting the
-  page's users) and the toggles. The select changes only the shown page; a panel drawn before another change is
+  its pager directly under the list, then the footer. The controls sit below the card as message components, like
+  an embed's: the autoqueue select, the blocked-users select (preselecting the page's users) and the toggles. The select changes only the shown page; a panel drawn before another change is
   redrawn instead of applied.
 - Prediction leaderboards rank by accuracy, then by correct picks. Rows use rank or medal, name,
   `correct/eligible` and an arrow to the percentage,

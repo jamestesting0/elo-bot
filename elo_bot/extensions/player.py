@@ -137,7 +137,7 @@ class PlayerCommands(ipy.Extension):
         if not player:
             await ctx.send(NOT_REGISTERED, ephemeral=True)
             return
-        await ctx.send(components=[await self._settings_card(ctx, player, 0)], ephemeral=True,
+        await ctx.send(components=await self._settings_panel(ctx, player, 0), ephemeral=True,
                        allowed_mentions=ipy.AllowedMentions.none())
 
     @base.subcommand(sub_cmd_name="districts", sub_cmd_description="Choose the districts picked for you in new matches")
@@ -163,7 +163,9 @@ class PlayerCommands(ipy.Extension):
         return ({user: mention_user(member, user) for user, member in members.items()},
                 {user for user, member in members.items() if member is not None})
 
-    async def _settings_card(self, ctx: ipy.BaseContext, player: Player, page: int) -> ipy.ContainerComponent:
+    async def _settings_panel(self, ctx: ipy.BaseContext, player: Player,
+                              page: int) -> list[ipy.ContainerComponent | ipy.ActionRow]:
+        """The full component list: every send and redraw replaces the card and its controls together."""
         return settings_view(player, page, *await self._blocked_users(ctx, player, page))
 
     async def _panel_player(self, ctx: ipy.ComponentContext) -> Player | None:
@@ -187,8 +189,8 @@ class PlayerCommands(ipy.Extension):
         """Redraw on `page`, clamped. After a committed change, a failed redraw says the change was saved."""
         # Beanie's set and update return the stored document, so `player` is already current.
         try:
-            card = await self._settings_card(ctx, player, page)
-            await ctx.edit_origin(components=[card], allowed_mentions=ipy.AllowedMentions.none())
+            panel = await self._settings_panel(ctx, player, page)
+            await ctx.edit_origin(components=panel, allowed_mentions=ipy.AllowedMentions.none())
         except ipy.errors.HTTPException as error:
             if not saved:
                 raise

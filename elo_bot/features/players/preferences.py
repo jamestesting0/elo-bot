@@ -71,8 +71,11 @@ def _blocked_pager(owner: str, page: int, pages: int) -> ipy.ActionRow:
     )
 
 
-def settings_view(player: Player, page: int, names: dict[str, str], resolved: set[str]) -> ipy.ContainerComponent:
-    """`names` are the page's blocked users as links; `resolved` are those Discord can show in the select.
+def settings_view(player: Player, page: int, names: dict[str, str],
+                  resolved: set[str]) -> list[ipy.ContainerComponent | ipy.ActionRow]:
+    """The whole panel: the card (text, the Blocked Challengers pager, the footer), then its controls below it.
+
+    `names` are the page's blocked users as links; `resolved` are those Discord can show in the select.
     An ID Discord cannot show stays blocked: it is listed, but never preselected, so it is never unblocked."""
     page, pages, users = blocked_page(player, page)
     shown = [user for user in users if user in resolved]
@@ -112,9 +115,9 @@ def settings_view(player: Player, page: int, names: dict[str, str], resolved: se
                    label="Disable Capital Peak" if player.capital_peak_enabled else "Enable Capital Peak",
                    custom_id=f"settings|capital_peak|{owner}|{'off' if player.capital_peak_enabled else 'on'}|{page}"),
     )
-    contents += [ipy.ActionRow(autoqueue_select), ipy.ActionRow(blocked_select), toggles,
-                 ipy.TextDisplayComponent(v2_footer_text())]
-    return ipy.ContainerComponent(*contents, accent_color=embed_color())
+    contents.append(ipy.TextDisplayComponent(v2_footer_text()))
+    return [ipy.ContainerComponent(*contents, accent_color=embed_color()),
+            ipy.ActionRow(autoqueue_select), ipy.ActionRow(blocked_select), toggles]
 
 
 def _preset(player: Player, slot: int, field: str = "district_presets") -> str | None:

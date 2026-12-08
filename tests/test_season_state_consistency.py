@@ -9,6 +9,7 @@ from pymongo.errors import OperationFailure
 
 import elo_bot.extensions.season as commands
 from elo_bot.db import BaseLayout, Player, Season
+from tests._contexts import confirm_prompts, prompt_outcome
 
 
 def apply_set(row, update):
@@ -84,6 +85,7 @@ class TestSeasonStateConsistency(unittest.IsolatedAsyncioTestCase):
                 seasons = MagicMock()
                 seasons.sort.return_value.first_or_none = AsyncMock(return_value=None)
                 ctx = MagicMock(spec=ipy.SlashContext, id=123, defer=AsyncMock(), send=AsyncMock())
+                used = confirm_prompts(self, commands)
                 inserted = []
 
                 async def insert_season(document, **_kwargs):
@@ -109,7 +111,7 @@ class TestSeasonStateConsistency(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(updates, [{"$set": {"elo": expected_elo}}])
                 self.assertEqual(len(inserted), 1)
                 self.assertEqual(inserted[0].players[0].elo, original_elo)
-                self.assertIn("season 1 is recorded", ctx.send.await_args.args[0])
+                self.assertIn("season 1 is recorded", prompt_outcome(used))
 
     async def test_district_write_failure_never_reports_success(self) -> None:
         seed = Season.model_construct(

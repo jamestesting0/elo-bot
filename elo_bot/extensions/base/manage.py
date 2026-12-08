@@ -18,7 +18,6 @@ from elo_bot.config.ids import (
     BASE_RENEWAL_LOGS_CHANNEL,
     BASE_RENEWAL_THREAD,
     LVL1_ROLES,
-    LVL2_ROLES,
     LVL3_ROLES,
     MAIN_GUILD,
     WHITELISTED_STAFFS,
@@ -31,7 +30,7 @@ from elo_bot.config.presentation import (
 from elo_bot.discord.embeds import embed_color, footer_image
 from elo_bot.db import BaseLayout
 from elo_bot.discord.checks import has_any, has_any_id
-from elo_bot.discord.interactions import reply_privately
+from elo_bot.discord.interactions import confirm_prompt, reply_privately
 from elo_bot.discord.members import member_guild
 from elo_bot.extensions.base.groups import BASE_QUALITY_CHOICES
 from elo_bot.features.base_submission.parsing import parse_base_district
@@ -284,13 +283,20 @@ class BaseManagementCommands:
             await ctx.send(missing_base_message(base_link), ephemeral=True)
             return
 
+        used = await confirm_prompt(
+            ctx, f"Are you sure that you would like to **remove** this {base.district} base? Its performance "
+                 "stats are deleted.\n\n*Note: you cannot undo this action.*",
+        )
+        if used is None:
+            return
         await base.delete()
 
-        await ctx.send(f"{SUCCESS_EMOJI} You have successfully removed a base for `{base.district}`.")
+        await used.edit_origin(content=f"{SUCCESS_EMOJI} You have successfully removed a base for `{base.district}`.",
+                               components=[])
 
     @base.subcommand(sub_cmd_name="renew", sub_cmd_description="Preserve a base link and renew its expiration")
     @ipy.max_concurrency(ipy.Buckets.USER, 1)
-    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
+    @ipy.check(has_any(ipy.has_any_role(*LVL1_ROLES), has_any_id(*WHITELISTED_STAFFS)))
     @ipy.slash_option(
         name="base_link",
         description="The stored base link",
@@ -301,7 +307,7 @@ class BaseManagementCommands:
         await helper_preserve.autorenew_base(self, ctx, base_link)
 
     @set_group.subcommand(sub_cmd_name="link", sub_cmd_description="Set a renewed link for a base")
-    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
+    @ipy.check(has_any(ipy.has_any_role(*LVL1_ROLES), has_any_id(*WHITELISTED_STAFFS)))
     @ipy.slash_option(
         name="old_base_link",
         description="The old base link",
@@ -560,6 +566,7 @@ class BaseManagementCommands:
         await ctx.send_modal(modal)
 
     @ipy.modal_callback("renew_base_modal")
+    @ipy.check(has_any(ipy.has_any_role(*LVL1_ROLES), has_any_id(*WHITELISTED_STAFFS)))
     async def base_renew_modal(self, ctx: ipy.ModalContext, **response):
         # The form is opened from the public reminder, and the reminder shows the outcome.
         await ctx.defer(edit_origin=True)

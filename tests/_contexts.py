@@ -1,4 +1,4 @@
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
 
@@ -50,3 +50,36 @@ def private_reply_context(ctx):
 
 def private_reply(ctx) -> str:
     return ctx.client.http.post_followup.await_args.args[0]["content"]
+
+
+def confirm_prompts(test, *modules):
+    """Answer `confirm_prompt` with Confirm wherever `modules` look it up, and return that click.
+
+    Commands write their outcome into the prompt with the click's `edit_origin`; `prompt_outcome` reads it.
+    """
+    used = MagicMock(edit_origin=AsyncMock(), edit=AsyncMock())
+    for module in modules:
+        test.enterContext(patch.object(module, "confirm_prompt", new=AsyncMock(return_value=used)))
+    return used
+
+
+def prompt_outcome(used) -> str:
+    return used.edit_origin.await_args.kwargs["content"]
+
+
+def answer_prompt(ctx, answer: str):
+    """Let a mocked command open the real `confirm_prompt` and answer it with "confirm", "cancel" or "timeout".
+
+    Returns the button click; the command writes its outcome into the prompt with the click's `edit_origin`.
+    """
+    click = MagicMock(custom_id=PROMPT_CONFIRM if answer == "confirm" else PROMPT_CANCEL,
+                      defer=AsyncMock(), edit_origin=AsyncMock(), edit=AsyncMock())
+    client = MagicMock()
+    if answer == "timeout":
+        client.wait_for_component = AsyncMock(side_effect=TimeoutError)
+    else:
+        client.wait_for_component = AsyncMock(return_value=MagicMock(ctx=click))
+    ctx.send = AsyncMock(return_value=MagicMock(id=1))
+    ctx.edit = AsyncMock()
+    prompt_context(ctx, client)
+    return click

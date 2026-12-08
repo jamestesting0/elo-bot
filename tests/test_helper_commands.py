@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
 
-from tests._contexts import track_acknowledgement
+from tests._contexts import answer_prompt, track_acknowledgement
 from elo_bot.extensions.helper import HelperCommands, HelperScore
 from elo_bot.config.presentation import LB_ENTRIES_PER_PAGE
 from elo_bot.config.ids import STAFF_ROLE
@@ -236,8 +236,7 @@ class TestHelperRemove(unittest.IsolatedAsyncioTestCase):
         mock_helper.user_id.__eq__.return_value = {"user_id": "123456789012345678"}
         mock_helper.find_one = AsyncMock(return_value=helper_doc)
         ctx = MagicMock(spec=ipy.SlashContext)
-        ctx.defer = AsyncMock()
-        ctx.send = AsyncMock()
+        click = answer_prompt(ctx, "confirm")
         user = ipy.User.from_dict(
             {
                 "id": "123456789012345678",
@@ -254,10 +253,8 @@ class TestHelperRemove(unittest.IsolatedAsyncioTestCase):
 
         mock_helper.find_one.assert_awaited_once_with({"user_id": str(user.id)})
         helper_doc.delete.assert_awaited_once_with()
-        ctx.send.assert_awaited_once_with(
-            f"{SUCCESS_EMOJI} {user.mention} is removed from the helpers.",
-            ephemeral=True,
-        )
+        self.assertEqual(click.edit_origin.await_args.kwargs,
+                         {"content": f"{SUCCESS_EMOJI} {user.mention} is removed from the helpers.", "components": []})
 
     @patch("elo_bot.extensions.helper.Helper")
     async def test_member_with_helper_role_still_has_role_removed(self, mock_helper):
@@ -266,8 +263,7 @@ class TestHelperRemove(unittest.IsolatedAsyncioTestCase):
         mock_helper.user_id.__eq__.return_value = {"user_id": "123456789012345678"}
         mock_helper.find_one = AsyncMock(return_value=helper_doc)
         ctx = MagicMock(spec=ipy.SlashContext)
-        ctx.defer = AsyncMock()
-        ctx.send = AsyncMock()
+        answer_prompt(ctx, "confirm")
         member = MagicMock(spec=ipy.Member)
         member.id = 123456789012345678
         member.mention = "<@123456789012345678>"

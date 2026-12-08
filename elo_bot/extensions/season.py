@@ -21,7 +21,7 @@ from elo_bot.core.finals import FinalError
 from elo_bot.features.finals.persistence import transaction
 from elo_bot.features.players.data_boundary import PLAYER_DATA_BOUNDARY, PlayerDataReset
 from elo_bot.db import BaseLayout, Season, Player, DistrictSeasonData, PlayerSeasonData
-from elo_bot.discord.interactions import reply_privately
+from elo_bot.discord.interactions import confirm_prompt, reply_privately
 from elo_bot.discord.pagination import (
     InvalidPageError, build_offset_pager, build_page_jump_modal, clamp_page_offset, parse_page_number,
 )
@@ -185,7 +185,15 @@ class SeasonCommands(ipy.Extension):
         required=False
     )
     async def season_reset(self, ctx: ipy.SlashContext, start_date: str = None, end_date: str = None):
-        await ctx.defer(ephemeral=True)
+        used = await confirm_prompt(
+            ctx, "Are you sure that you would like to **reset** the season? Every player's Elo is soft-reset "
+                 "and the season is archived.\n\n*Note: you cannot undo this action.*",
+        )
+        if used is None:
+            return
+
+        async def report(outcome: str) -> None:
+            await used.edit_origin(content=outcome, components=[])
 
         # A replay of the same Discord interaction can only find or create this one archive.
         archive_id = PydanticObjectId(sha256(f"season-reset:{ctx.id}".encode()).digest()[:12])
@@ -236,8 +244,8 @@ class SeasonCommands(ipy.Extension):
                 try:
                     new_season_number, error = await transaction(reset_ratings)
                 except FinalError:
-                    await ctx.send(f"{ERROR_EMOJI} Season reset requires a transaction-capable database. "
-                                   "No ratings were reset.", ephemeral=True)
+                    await report(f"{ERROR_EMOJI} Season reset requires a transaction-capable database. "
+                                   "No ratings were reset.")
                     return
                 except PyMongoError as failure:
                     uncertain = failure.has_error_label("UnknownTransactionCommitResult")
@@ -252,13 +260,13 @@ class SeasonCommands(ipy.Extension):
                     if archived is None:
                         if not uncertain:
                             raise
-                        await ctx.send(f"{IMPORTANT_EMOJI} The season reset could not be verified. "
-                                       "Check the latest season archive before trying again.", ephemeral=True)
+                        await report(f"{IMPORTANT_EMOJI} The season reset could not be verified. "
+                                       "Check the latest season archive before trying again.")
                         return
                     new_season_number, error = archived["season_number"], None
 
                 if error:
-                    await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+                    await report(f"{ERROR_EMOJI} {error}")
                     return
 
                 # Cache and interaction I/O must never repeat with the Mongo transaction body.
@@ -272,9 +280,9 @@ class SeasonCommands(ipy.Extension):
                         logging.exception("Season %s committed but its leaderboard cache refresh failed",
                                           new_season_number)
                         message += f"\n{IMPORTANT_EMOJI} The leaderboard could not be refreshed."
-                await ctx.send(message, ephemeral=True)
+                await report(message)
         except PlayerDataReset as error:
-            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+            await report(f"{ERROR_EMOJI} {error}")
 
     @ipy.global_autocomplete(option_name="season")
     async def season_autocomplete(self, ctx: ipy.AutocompleteContext):

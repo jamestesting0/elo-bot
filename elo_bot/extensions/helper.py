@@ -12,7 +12,7 @@ import interactions as ipy
 from elo_bot.config.emojis import CLAN_EMOJI, ERROR_EMOJI, RANK_EMOJIS, SUCCESS_EMOJI, TOWNHALL_EMOJIS
 from elo_bot.config.presentation import FOOTER_TEXT, LB_ENTRIES_PER_PAGE
 from elo_bot.discord.embeds import embed_color, footer_image, profile_author
-from elo_bot.discord.interactions import reply_privately
+from elo_bot.discord.interactions import confirm_prompt, reply_privately
 from elo_bot.config.ids import GUILD_IDS, LVL1_ROLES, LVL2_ROLES, STAFF_ROLE
 from elo_bot.config.game import HOST_CLAN_CHOICES
 from elo_bot.core.finals import FinalError
@@ -367,7 +367,12 @@ class HelperCommands(ipy.Extension):
         required=True
     )
     async def helper_remove(self, ctx: ipy.SlashContext, user: ipy.User | ipy.Member):
-        await ctx.defer(ephemeral=True)
+        used = await confirm_prompt(
+            ctx, f"Are you sure that you would like to **remove** {user.mention} from the helpers? Their points "
+                 "and linked accounts are deleted.\n\n*Note: you cannot undo this action.*",
+        )
+        if used is None:
+            return
 
         helper_doc = await Helper.find_one(Helper.user_id == str(user.id))
         if helper_doc:
@@ -382,7 +387,7 @@ class HelperCommands(ipy.Extension):
             case unreachable:
                 assert_never(unreachable)
 
-        await ctx.send(f"{SUCCESS_EMOJI} {user.mention} is removed from the helpers.", ephemeral=True)
+        await used.edit_origin(content=f"{SUCCESS_EMOJI} {user.mention} is removed from the helpers.", components=[])
 
     @base.subcommand(sub_cmd_name="clan", sub_cmd_description="Get the link of a helper clan")
     @ipy.check(ipy.has_any_role(*LVL2_ROLES))

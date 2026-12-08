@@ -93,6 +93,10 @@ class PrivateBaseCommands:
         if helper_base:
             await ctx.send(f"{ERROR_EMOJI} This base link is already registered as a helper base.", ephemeral=True)
             return
+        if await BaseLayout.find_one(BaseLayout.link == base_link, BaseLayout.quality == "Private",
+                                     BaseLayout.builder_id != str(ctx.author.id)):
+            await ctx.send(f"{ERROR_EMOJI} This base belongs to another player.", ephemeral=True)
+            return
 
         # handle image upload
         token = secrets.token_hex(8)
@@ -131,6 +135,9 @@ class PrivateBaseCommands:
             BaseLayout.link == base_link,
             BaseLayout.quality == "Private"
         )
+        if existing_base and existing_base.builder_id != str(ctx.author.id):
+            await ctx.send(f"{ERROR_EMOJI} This base belongs to another player.", ephemeral=True)
+            return
         if existing_base:
             if file_msg is None:
                 await ctx.send(f"{ERROR_EMOJI} Screenshot unavailable. Your previous base was kept.",
@@ -138,7 +145,7 @@ class PrivateBaseCommands:
                 return
             await replace_source(existing_base, file_msg.attachments[0].url, district,
                                  attachment=attachment_identity(file_msg), metadata={
-                                     "expiration_date": expiration_ts, "builder_id": str(ctx.author.id),
+                                     "expiration_date": expiration_ts,
                                  })
         else:
             new_base = BaseLayout(

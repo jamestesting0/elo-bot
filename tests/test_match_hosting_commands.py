@@ -91,7 +91,9 @@ class TestMatchCommands(MatchCommandsCase):
                 await self.cog.result_store_button.callback.func(self.cog, ctx)
                 self.assertIn("Helper is setting up this live match", ctx.send.await_args.args[0])
                 click("match_abort|TOKEN|0")
+                ctx.author.id = 999  # Only the host may abort; the setup in progress refuses even them.
                 await self.cog.abort_match_button.callback.func(self.cog, ctx)
+                ctx.author.id = 555
                 self.assertIn("Helper is setting up this live match", confirm.edit_origin.await_args.kwargs["content"])
                 collection.update_one.assert_not_awaited()
                 ctx.send_modal.assert_not_awaited()
@@ -131,7 +133,8 @@ class TestMatchCommands(MatchCommandsCase):
             click("match_abort|TOKEN|0")
             ctx.author.id = 999
             await self.cog.abort_match_button.callback.func(self.cog, ctx)
-            self.assertIn("not the host", confirm.edit_origin.await_args.kwargs["content"])
+            # Refused before the prompt opens, so a user who may not abort never confirms first.
+            self.assertIn("not the host", ctx.send.await_args.args[0])
             self.assertEqual(match.times, [100, None])
 
             ctx.author.id = 555

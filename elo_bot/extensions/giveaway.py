@@ -17,6 +17,7 @@ from elo_bot.config.ids import GUILD_IDS, LVL1_ROLES
 from elo_bot.db import Giveaway, Player, Season
 from elo_bot.features.seasons.selection import SeasonWindowRow
 from elo_bot.core.parsing import extract_integer
+from elo_bot.discord.interactions import confirm_prompt
 from elo_bot.discord.mentions import mention_user
 from elo_bot.features.leaderboards.stats import get_season_matches
 
@@ -389,13 +390,19 @@ class GiveawayCommands(ipy.Extension):
 
             return
 
+        used = await confirm_prompt(
+            ctx, "Are you sure that you would like to **end** the giveaway now? The winners are drawn immediately."
+                 "\n\n*Note: you cannot undo this action.*",
+        )
+        if used is None:
+            return
         if not await self.end_giveaway(msg_id):
             error_message = ("The giveaway has already ended. Use `/giveaway reroll` to draw again." if giveaway.ended else
                              "The giveaway changed before its ending could be confirmed.")
-            await ctx.send(f"{ERROR_EMOJI} {error_message}", ephemeral=True)
+            await used.edit_origin(content=f"{ERROR_EMOJI} {error_message}", components=[])
             return
 
-        await ctx.send(f"{SUCCESS_EMOJI} The giveaway has been ended.", ephemeral=True)
+        await used.edit_origin(content=f"{SUCCESS_EMOJI} The giveaway has been ended.", components=[])
 
     @ipy.Task.create(ipy.IntervalTrigger(hours=3))
     async def finished_giveaway_delete(self):

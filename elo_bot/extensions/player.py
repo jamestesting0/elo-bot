@@ -10,7 +10,7 @@ from elo_bot.config.ids import BOT_ID, LVL1_ROLES, MAIN_GUILD, PLAYER_ROLE
 from elo_bot.config.presentation import FOOTER_TEXT
 from elo_bot.discord.embeds import embed_color, footer_image, profile_author
 from elo_bot.config.emojis import (
-    DISTRICT_EMOJI, ERROR_EMOJI, LEAGUE_EMOJIS, LOSS_EMOJI, STAR_EMOJI, SUCCESS_EMOJI, TOKEN_EMOJI, WIN_EMOJI,
+    DISTRICT_EMOJI, ERROR_EMOJI, IMPORTANT_EMOJI, LEAGUE_EMOJIS, LOSS_EMOJI, STAR_EMOJI, SUCCESS_EMOJI, TOKEN_EMOJI, WIN_EMOJI,
 )
 from elo_bot.config.game import DISTRICT_ORDER, LEAGUES
 from elo_bot.discord.decorators import lock_files, create_async_task
@@ -20,6 +20,7 @@ from elo_bot.discord.members import fetch_member_otherwise_user, member_guild
 from elo_bot.discord.mentions import mention_user
 from elo_bot.discord.pagination import clamp_page
 from elo_bot.discord.files import memory_file
+from elo_bot.discord.interactions import confirm_prompt
 from elo_bot.features.leaderboards.stats import (
     get_season_matches, get_winrate, get_avg_stars, get_avg_destruction, get_opponent_avg_stars,
     get_opponent_avg_destruction, get_wins,
@@ -301,13 +302,20 @@ class PlayerCommands(ipy.Extension):
 
             return
 
+        used = await confirm_prompt(
+            ctx, f"Are you sure that you would like to **deregister** {player.mention}? Their player data is "
+                 "deleted.\n\n*Note: you cannot undo this action.*",
+        )
+        if used is None:
+            return
         try:
             await deregister_player(str(player.id))
         except FinalError as error:
-            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+            await used.edit_origin(content=f"{ERROR_EMOJI} {error}", components=[])
             return
 
-        await ctx.send(f"{SUCCESS_EMOJI} {player.mention} is deregistered from the system.", ephemeral=True)
+        await used.edit_origin(content=f"{SUCCESS_EMOJI} {player.mention} is deregistered from the system.",
+                               components=[])
 
     @base.subcommand(sub_cmd_name="register", sub_cmd_description="Register for the elo system")
     @ipy.slash_option(
@@ -361,7 +369,7 @@ class PlayerCommands(ipy.Extension):
         try:
             await ensure_wallet(str(ctx.user.id))
         except FinalError as error:
-            await ctx.send(f"Registration saved. Tokens are unavailable: {error}", ephemeral=True)
+            await ctx.send(f"{IMPORTANT_EMOJI} Registration saved. Tokens are unavailable: {error}", ephemeral=True)
 
         if isinstance(ctx.author, ipy.Member):
             await ctx.author.add_role(PLAYER_ROLE)

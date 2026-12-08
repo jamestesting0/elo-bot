@@ -33,13 +33,13 @@ class TestAutowinResetBoundary(AutowinResetStateMixin, unittest.IsolatedAsyncioT
                 while PLAYER_DATA_BOUNDARY.generation == generation:
                     await anyio.lowlevel.checkpoint()
                 self.assertEqual(self.fixture.elos(), [1005, 1000])
-                self.reset_ctx.send.assert_not_awaited()
+                self.reset_used.edit_origin.assert_not_awaited()
                 resume.set()
         self.assertEqual(self.fixture.elos(), [1000, 1000])
         self.assertEqual(self.fixture.rows[Match], [])
         self.assertEqual([row["wins"] for row in self.fixture.rows[Player]], [0, 0])
         self.assertTrue(self.ctx.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
-        self.assertTrue(self.reset_ctx.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
+        self.assertTrue(self.reset_used.edit_origin.await_args.kwargs["content"].startswith(str(SUCCESS_EMOJI)))
         self.assertLess(self.events.index("autowin:success"), self.events.index("reset:delete-match"))
 
     async def test_autowin_deferred_across_reset_rejects_the_stale_request(self) -> None:

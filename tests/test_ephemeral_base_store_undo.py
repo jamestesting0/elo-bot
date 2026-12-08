@@ -12,6 +12,7 @@ from elo_bot.features.base_store.presentation import build_helper_store_componen
 from elo_bot.features.hosting.war import helper_base_store
 from elo_bot.features.hosting.war import helper_base_store_availability
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
+from elo_bot.config.ids import LVL2_ROLES
 from tests import _match_publication_fixture as recovery_tests
 from tests._stored_start_fixture import terminal_job
 import elo_bot.extensions.match as match_module
@@ -71,8 +72,16 @@ class TestEphemeralBaseStoreUndo(unittest.IsolatedAsyncioTestCase):
         ctx = ipy.ComponentContext(self.bot)
         ctx.channel_id, ctx.guild_id, ctx.message_id = 42, 50, 90
         ctx.token, ctx.id = "offline-undo", 701
-        ctx.author_id = 100
-        self.bot.cache.place_user_data({"id": "100", "username": "Player", "discriminator": "0", "avatar": None})
+        if manual:
+            # Manual store controls belong to staff who are not players.
+            ctx.author_id = 300
+            self.bot.cache.place_member_data(50, {
+                "user": {"id": "300", "username": "Staff", "discriminator": "0", "avatar": None},
+                "roles": [str(LVL2_ROLES[0])], "joined_at": "2024-01-01T00:00:00+00:00",
+            })
+        else:
+            ctx.author_id = 100
+            self.bot.cache.place_user_data({"id": "100", "username": "Player", "discriminator": "0", "avatar": None})
         ctx.custom_id = "undo_base_storage|TOKEN|0|HELD" if manual else "helper_stored_undo|TOKEN|0|HELD"
         return ctx
 

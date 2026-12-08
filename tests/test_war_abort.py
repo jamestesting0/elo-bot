@@ -5,6 +5,8 @@ import interactions as ipy
 from beanie import PydanticObjectId
 
 from elo_bot.extensions.match import MatchCommands
+from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
+from elo_bot.config.ids import LVL2_ROLES
 from elo_bot.db import Match, Participant
 from tests._contexts import PROMPT_CANCEL, PROMPT_CONFIRM, prompt_context
 from tests._patch_sites import patch_sites
@@ -284,7 +286,7 @@ class TestWarAbort(unittest.IsolatedAsyncioTestCase):
     @patch("elo_bot.extensions.match.hosting.Match")
     async def test_abort_button_aborts_nothing_unless_the_prompt_is_confirmed(self, mock_match, abort) -> None:
         # Regression: one stray click on Abort used to abort a running match with no way back.
-        mock_match.find_one = AsyncMock()
+        mock_match.find_one = AsyncMock(return_value=MagicMock(is_war=True, hosts=["999", None]))
         cancel = MagicMock(custom_id=PROMPT_CANCEL, edit_origin=AsyncMock())
         for label, answer, closed in (
                 ("cancel", AsyncMock(return_value=MagicMock(ctx=cancel)), lambda ctx: cancel.edit_origin),
@@ -294,13 +296,54 @@ class TestWarAbort(unittest.IsolatedAsyncioTestCase):
                 bot = MagicMock(wait_for_component=answer)
                 ctx = MagicMock(spec=ipy.ComponentContext, custom_id="match_abort|TOKEN|0", send=AsyncMock(),
                                 edit=AsyncMock())
+                ctx.author.id = 999
                 prompt_context(ctx, bot)
 
                 await MatchCommands(bot).abort_match_button.callback(ctx)
 
                 self.assertIn("Nothing changed", closed(ctx).await_args.kwargs["content"])
-        mock_match.find_one.assert_not_awaited()
         abort.assert_not_awaited()
+
+    @patch("elo_bot.features.hosting.war.war_start.abort_war_start", new_callable=AsyncMock)
+    @patch("elo_bot.extensions.match.hosting.Match")
+    async def test_abort_button_refuses_before_asking_who_may_not_abort(self, mock_match, abort) -> None:
+        # A scheduled war side has no host: only LVL2 staff may abort it, and a refused user is never prompted.
+        staff, player, other = MagicMock(id=555), MagicMock(id=100), MagicMock(id=300)
+        staff.has_role.side_effect = lambda role: role in LVL2_ROLES
+        player.has_role.return_value = other.has_role.return_value = False
+        for label, author, hosts, refused in (
+                ("player 1 on a scheduled side", player, [None, None], True),
+                ("player 2 on a scheduled side", MagicMock(id=200, has_role=MagicMock(return_value=False)),
+                 [None, None], True),
+                ("non-staff on a scheduled side", other, [None, None], True),
+                ("staff on another host's side", staff, ["999", None], True),
+                ("staff on a scheduled side", staff, [None, None], False),
+        ):
+            with self.subTest(label):
+                abort.reset_mock()
+                abort.return_value = True
+                mock_match.find_one = AsyncMock(return_value=MagicMock(
+                    is_war=True, is_autowin=False, hosts=hosts,
+                    participants=[MagicMock(user_id="100", result=[None] * 3),
+                                  MagicMock(user_id="200", result=[None] * 3)],
+                ))
+                confirm = MagicMock(custom_id=PROMPT_CONFIRM, defer=AsyncMock(), edit_origin=AsyncMock())
+                bot = MagicMock(wait_for_component=AsyncMock(return_value=MagicMock(ctx=confirm)))
+                ctx = MagicMock(spec=ipy.ComponentContext, custom_id="match_abort|TOKEN|0", send=AsyncMock())
+                ctx.author = author
+                ctx.message.embeds = [MagicMock(title="**Match Scheduled**")]
+                ctx.channel.id = 12345
+                prompt_context(ctx, bot)
+                with patch("elo_bot.extensions.match.hosting.open_run_refusal", new=AsyncMock(return_value=None)):
+                    await MatchCommands(bot).abort_match_button.callback(ctx)
+                if refused:
+                    bot.wait_for_component.assert_not_awaited()
+                    abort.assert_not_awaited()
+                    self.assertEqual(ctx.send.await_args.args[0], f"{ERROR_EMOJI} You are not the host of this match.")
+                else:
+                    abort.assert_awaited_once()
+                    self.assertEqual(confirm.edit_origin.await_args.kwargs["content"],
+                                     f"{SUCCESS_EMOJI} The match has been aborted.")
 
 if __name__ == "__main__":
     unittest.main()

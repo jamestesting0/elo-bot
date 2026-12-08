@@ -24,6 +24,7 @@ import json
 from elo_bot.core.match_results import is_valid_match_result_entry
 from elo_bot.core.parsing import past_timestamp
 from elo_bot.discord.files import memory_file
+from elo_bot.discord.interactions import confirm_prompt
 from elo_bot.discord.members import fetch_member_otherwise_user
 from elo_bot.features.results.edit_ui import (
     DELETE_PROMPT,
@@ -686,39 +687,52 @@ class DataCommands(ipy.Extension):
         min_value=0
     )
     async def data_reset_elo(self, ctx: ipy.SlashContext, elo: int = 1000):
-        await ctx.defer(ephemeral=True)
+        used = await confirm_prompt(
+            ctx, f"Are you sure that you would like to set **every** player's Elo to `{elo}`?"
+                 "\n\n*Note: you cannot undo this action.*",
+        )
+        if used is None:
+            return
 
         try:
             async with PLAYER_DATA_BOUNDARY.reset():
                 await Player.find_all().update(Set({Player.elo: elo}))
 
-                await ctx.send(f"{SUCCESS_EMOJI} All players' elo is now set to `{elo}`.", ephemeral=True)
+                await used.edit_origin(content=f"{SUCCESS_EMOJI} All players' elo is now set to `{elo}`.",
+                                       components=[])
         except PlayerDataReset as error:
-            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+            await used.edit_origin(content=f"{ERROR_EMOJI} {error}", components=[])
 
     @reset_group.subcommand(sub_cmd_name="all", sub_cmd_description="Reset all data of the players")
     @ipy.check(ipy.has_any_role(*LVL1_ROLES))
     async def data_reset_all(self, ctx: ipy.SlashContext):
-        await ctx.defer(ephemeral=True)
+        used = await confirm_prompt(
+            ctx, "Are you sure that you would like to **reset** every player's data and delete every match?"
+                 "\n\n*Note: you cannot undo this action.*",
+        )
+        if used is None:
+            return
+
+        async def report(outcome: str) -> None:
+            await used.edit_origin(content=outcome, components=[])
+
         try:
             async with PLAYER_DATA_BOUNDARY.reset():
                 await guard_full_reset()
                 matches = await Match.find_all().to_list()
                 for match in matches:
                     if has_reserved_match_slots(match):
-                        await ctx.send(
+                        await report(
                             f"{ERROR_EMOJI} Match `{match.token}` still has reserved stored bases. "
                             "Use **Undo** on its stored-base message before retrying `/data reset all`. "
                             "Player data was not reset.",
-                            ephemeral=True,
                         )
                         return
                 for match in matches:
                     if not await delete_unreserved_match(match, allow_pending_operations=True):
-                        await ctx.send(
+                        await report(
                             f"{ERROR_EMOJI} Match <#{match.thread}> changed during reset. "
                             "Player data was not reset. Use **Undo** on any stored bases before trying again.",
-                            ephemeral=True,
                         )
                         return
                     await free_match_clans(match)
@@ -741,10 +755,10 @@ class DataCommands(ipy.Extension):
                 await RecordedMatch.delete_all()
                 await clear_match_id_choices(self.bot)
 
-                await ctx.send(f"{SUCCESS_EMOJI} All data of the players are now reset.", ephemeral=True)
+                await report(f"{SUCCESS_EMOJI} All data of the players are now reset.")
                 request_leaderboard_player_reload(self.bot)
         except (PlayerDataReset, FinalError) as error:
-            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+            await report(f"{ERROR_EMOJI} {error}")
 
     @ipy.listen(ipy.events.Startup)
     async def on_start(self):

@@ -16,6 +16,7 @@ from elo_bot.config.ids import (
 )
 from elo_bot.db import BaseExtractionRun, BaseFingerprintTask, BaseLayout
 from elo_bot.discord.checks import has_any, has_any_id
+from elo_bot.discord.interactions import confirm_prompt
 from elo_bot.features.bases.fingerprints.removal import (
     FingerprintRemovalProgress,
     remove_all_fingerprints,
@@ -127,8 +128,14 @@ class BaseExtractionCommands:
     @base.subcommand(sub_cmd_name="unextract_all", sub_cmd_description="Remove all saved base fingerprints")
     @ipy.check(has_any(ipy.has_any_role(*LVL1_ROLES), has_any_id(*WHITELISTED_STAFFS)))
     async def base_unextract_all(self, ctx: ipy.SlashContext) -> None:
-        await ctx.defer(ephemeral=True)
-        message = await ctx.send(f"{LOADING_EMOJI} **Removing base fingerprints...**", ephemeral=True)
+        used = await confirm_prompt(
+            ctx, "Are you sure that you would like to **remove every** base fingerprint? `/base find` returns "
+                 "nothing until the bases are extracted again.\n\n*Note: you cannot undo this action.*",
+        )
+        if used is None:
+            return
+        # The prompt becomes the status line; after this first edit, later edits go to the original response.
+        await used.edit_origin(content=f"{LOADING_EMOJI} **Removing base fingerprints...**", components=[])
         last_update = -math.inf
         progress_available = True
 
@@ -141,7 +148,7 @@ class BaseExtractionCommands:
                 return
             last_update = now
             try:
-                await ctx.edit(message, content=f"{LOADING_EMOJI} **Removing base fingerprints...**\n"
+                await used.edit("@original", content=f"{LOADING_EMOJI} **Removing base fingerprints...**\n"
                                f"**{progress.processed:,} / {progress.total:,}** bases processed · "
                                f"**{progress.result.removed:,}** fingerprints removed")
             except ipy.errors.HTTPException as error:
@@ -157,7 +164,7 @@ class BaseExtractionCommands:
                       + changed)
         except FingerprintError as error:
             status = f"{ERROR_EMOJI} Fingerprint removal incomplete: {error}."
-        await ctx.edit(message, content=status)
+        await used.edit("@original", content=status)
 
     @base_unextract.autocomplete(option_name="base_link")
     @base_extract.autocomplete(option_name="base_link")

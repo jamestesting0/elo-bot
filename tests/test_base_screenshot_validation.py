@@ -203,7 +203,7 @@ class TestBaseScreenshotValidation(unittest.IsolatedAsyncioTestCase):
 
     async def test_failed_private_replacement_preserves_previous_screenshot_and_request(self):
         self.serve(b"not an image")
-        self.bases.find_one.side_effect = [None, self.base]
+        self.bases.find_one.side_effect = [None, None, self.base]
         await self.invoke("private")
         self.bot.owner.send.assert_not_awaited()
         self.base.get_pymongo_collection.return_value.update_one.assert_not_awaited()

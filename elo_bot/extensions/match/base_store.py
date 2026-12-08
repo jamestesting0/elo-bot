@@ -39,6 +39,7 @@ from elo_bot.features.base_store.models import (
     bind_legacy_store_message,
     stored_base_matches,
 )
+from elo_bot.features.base_store.controls import stored_base_control_refusal
 from elo_bot.features.base_store.raid_task import store_before_raid_weekend
 from elo_bot.features.base_store.schedule_clan import show_stored_host_clan
 from elo_bot.features.base_store.start import StoredStartState
@@ -140,6 +141,7 @@ class MatchBaseStoreCommands:
         )
 
     @base_group.subcommand(sub_cmd_name="store", sub_cmd_description="Store bases in a clan for raid weekend")
+    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
     @ipy.slash_option(
         name="player",
         description="The player to store bases for",
@@ -276,6 +278,7 @@ class MatchBaseStoreCommands:
             await show_stored_host_clan(ctx, self.coc_client, match, (p_idx,), stored_clan)
 
     @base_group.subcommand(sub_cmd_name="autostore", sub_cmd_description="Store bases with Helper for raid weekend")
+    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
     @ipy.max_concurrency(CHANNEL_USER_CONCURRENCY_BUCKET, 1)
     @ipy.slash_option(
         name="player",
@@ -345,6 +348,11 @@ class MatchBaseStoreCommands:
         if idx >= len(match.participants):
             await reply_privately(ctx, f"{ERROR_EMOJI} Invalid player index.")
             return
+        if refusal := stored_base_control_refusal(
+                match, idx, ctx.author, self.bot.owner.id, side_player_may_act=False,
+        ):
+            await reply_privately(ctx, refusal)
+            return
 
         request = StoredBaseActionRequest(
             token, idx, reservation[0] if reservation else None, int(ctx.message.id),
@@ -385,6 +393,12 @@ class MatchBaseStoreCommands:
     async def helper_stored_start_button(self, ctx: ipy.ComponentContext) -> None:
         await ctx.defer(ephemeral=True)
         _, token, player_text, *reservation = ctx.custom_id.split("|")
+        match = await Match.find_one({"token": token})
+        if match and (refusal := stored_base_control_refusal(
+                match, int(player_text), ctx.author, self.bot.owner.id, side_player_may_act=True,
+        )):
+            await ctx.send(refusal, ephemeral=True)
+            return
         await base_store_storage.start_stored_bases(
             self,
             ctx,
@@ -395,6 +409,12 @@ class MatchBaseStoreCommands:
     async def helper_stored_undo_button(self, ctx: ipy.ComponentContext) -> None:
         await ctx.defer(ephemeral=True)
         _, token, player_text, *reservation = ctx.custom_id.split("|")
+        match = await Match.find_one({"token": token})
+        if match and (refusal := stored_base_control_refusal(
+                match, int(player_text), ctx.author, self.bot.owner.id, side_player_may_act=True,
+        )):
+            await ctx.send(refusal, ephemeral=True)
+            return
         await base_store_storage.undo_stored_bases(
             self,
             ctx,

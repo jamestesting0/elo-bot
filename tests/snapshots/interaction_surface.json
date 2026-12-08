@@ -945,14 +945,32 @@
     {
      "closure": [
       [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727,
-       1214058812831694858
+       {
+        "closure": [
+         [
+          1033926947312517252,
+          1033933093633007707,
+          1079148582579470397,
+          1339318723957489727
+         ]
+        ],
+        "factory": "has_any_role.<locals>.check",
+        "name": "check"
+       },
+       {
+        "closure": [
+         [
+          1279092301825704038,
+          1131862892841533460,
+          418247253807857664
+         ]
+        ],
+        "factory": "has_any_id.<locals>.check",
+        "name": "check"
+       }
       ]
      ],
-     "factory": "has_any_role.<locals>.check",
+     "factory": "has_any.<locals>.check",
      "name": "check"
     }
    ],
@@ -1251,14 +1269,32 @@
     {
      "closure": [
       [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727,
-       1214058812831694858
+       {
+        "closure": [
+         [
+          1033926947312517252,
+          1033933093633007707,
+          1079148582579470397,
+          1339318723957489727
+         ]
+        ],
+        "factory": "has_any_role.<locals>.check",
+        "name": "check"
+       },
+       {
+        "closure": [
+         [
+          1279092301825704038,
+          1131862892841533460,
+          418247253807857664
+         ]
+        ],
+        "factory": "has_any_id.<locals>.check",
+        "name": "check"
+       }
       ]
      ],
-     "factory": "has_any_role.<locals>.check",
+     "factory": "has_any.<locals>.check",
      "name": "check"
     }
    ],
@@ -7475,14 +7511,32 @@
     {
      "closure": [
       [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727,
-       1214058812831694858
+       {
+        "closure": [
+         [
+          1033926947312517252,
+          1033933093633007707,
+          1079148582579470397,
+          1339318723957489727
+         ]
+        ],
+        "factory": "has_any_role.<locals>.check",
+        "name": "check"
+       },
+       {
+        "closure": [
+         [
+          1279092301825704038,
+          1131862892841533460,
+          418247253807857664
+         ]
+        ],
+        "factory": "has_any_id.<locals>.check",
+        "name": "check"
+       }
       ]
      ],
-     "factory": "has_any_role.<locals>.check",
+     "factory": "has_any.<locals>.check",
      "name": "check"
     }
    ],
@@ -7781,14 +7835,32 @@
     {
      "closure": [
       [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727,
-       1214058812831694858
+       {
+        "closure": [
+         [
+          1033926947312517252,
+          1033933093633007707,
+          1079148582579470397,
+          1339318723957489727
+         ]
+        ],
+        "factory": "has_any_role.<locals>.check",
+        "name": "check"
+       },
+       {
+        "closure": [
+         [
+          1279092301825704038,
+          1131862892841533460,
+          418247253807857664
+         ]
+        ],
+        "factory": "has_any_id.<locals>.check",
+        "name": "check"
+       }
       ]
      ],
-     "factory": "has_any_role.<locals>.check",
+     "factory": "has_any.<locals>.check",
      "name": "check"
     }
    ],
@@ -13350,7 +13422,21 @@
    "callback": {
     "name": "match_base_autostore"
    },
-   "checks": [],
+   "checks": [
+    {
+     "closure": [
+      [
+       1033926947312517252,
+       1033933093633007707,
+       1079148582579470397,
+       1339318723957489727,
+       1214058812831694858
+      ]
+     ],
+     "factory": "has_any_role.<locals>.check",
+     "name": "check"
+    }
+   ],
    "cmd_id": {},
    "contexts": [
     "ContextType.GUILD",
@@ -13607,7 +13693,21 @@
    "callback": {
     "name": "match_base_store"
    },
-   "checks": [],
+   "checks": [
+    {
+     "closure": [
+      [
+       1033926947312517252,
+       1033933093633007707,
+       1079148582579470397,
+       1339318723957489727,
+       1214058812831694858
+      ]
+     ],
+     "factory": "has_any_role.<locals>.check",
+     "name": "check"
+    }
+   ],
    "cmd_id": {},
    "contexts": [
     "ContextType.GUILD",
@@ -19649,7 +19749,21 @@
      ],
      "name": "host_match_button"
     },
-    "checks": [],
+    "checks": [
+     {
+      "closure": [
+       [
+        1033926947312517252,
+        1033933093633007707,
+        1079148582579470397,
+        1339318723957489727,
+        1214058812831694858
+       ]
+      ],
+      "factory": "has_any_role.<locals>.check",
+      "name": "check"
+     }
+    ],
     "cmd_id": {},
     "contexts": [
      "ContextType.GUILD",
@@ -19847,7 +19961,21 @@
     "callback": {
      "name": "result_submit_button"
     },
-    "checks": [],
+    "checks": [
+     {
+      "closure": [
+       [
+        1033926947312517252,
+        1033933093633007707,
+        1079148582579470397,
+        1339318723957489727,
+        1214058812831694858
+       ]
+      ],
+      "factory": "has_any_role.<locals>.check",
+      "name": "check"
+     }
+    ],
     "cmd_id": {},
     "contexts": [
      "ContextType.GUILD",
@@ -21655,7 +21783,39 @@
     "callback": {
      "name": "base_renew_modal"
     },
-    "checks": [],
+    "checks": [
+     {
+      "closure": [
+       [
+        {
+         "closure": [
+          [
+           1033926947312517252,
+           1033933093633007707,
+           1079148582579470397,
+           1339318723957489727
+          ]
+         ],
+         "factory": "has_any_role.<locals>.check",
+         "name": "check"
+        },
+        {
+         "closure": [
+          [
+           1279092301825704038,
+           1131862892841533460,
+           418247253807857664
+          ]
+         ],
+         "factory": "has_any_id.<locals>.check",
+         "name": "check"
+        }
+       ]
+      ],
+      "factory": "has_any.<locals>.check",
+      "name": "check"
+     }
+    ],
     "cmd_id": {},
     "contexts": [
      "ContextType.GUILD",
@@ -22566,7 +22726,21 @@
     "callback": {
      "name": "result_submit_modal"
     },
-    "checks": [],
+    "checks": [
+     {
+      "closure": [
+       [
+        1033926947312517252,
+        1033933093633007707,
+        1079148582579470397,
+        1339318723957489727,
+        1214058812831694858
+       ]
+      ],
+      "factory": "has_any_role.<locals>.check",
+      "name": "check"
+     }
+    ],
     "cmd_id": {},
     "contexts": [
      "ContextType.GUILD",

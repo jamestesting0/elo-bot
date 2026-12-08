@@ -189,8 +189,8 @@ class TestResetAllConsistency(reset_fixture.DataResetFixture):
         ctx = context()
         await self.invoke(ctx)
         # Then: reset cannot make itself an additional release reason.
-        self.assertIn("Undo", ctx.send.await_args.args[0])
-        self.assertIn("not reset", ctx.send.await_args.args[0])
+        self.assertIn("Undo", self.reset_used.edit_origin.await_args.kwargs["content"])
+        self.assertIn("not reset", self.reset_used.edit_origin.await_args.kwargs["content"])
         self.assertEqual(self.message, stored_message)
         self.assertEqual(self.match.participants[0].base_store, stored_reservation)
         self.assertTrue(self.match.participants[0].opponent_bases_stored)
@@ -215,7 +215,7 @@ class TestResetAllConsistency(reset_fixture.DataResetFixture):
         ctx = context()
         await self.invoke(ctx)
         # Then: even the earlier unreserved Match remains intact on refusal.
-        self.assertIn("Undo", ctx.send.await_args.args[0])
+        self.assertIn("Undo", self.reset_used.edit_origin.await_args.kwargs["content"])
         self.delete_matches.assert_not_awaited()
         self.reset_players.assert_not_awaited()
         self.delete_recorded.assert_not_awaited()
@@ -231,7 +231,7 @@ class TestResetAllConsistency(reset_fixture.DataResetFixture):
         # Then: the marker is retained and no opportunistic cleanup is attempted.
         clear_stores.assert_not_awaited()
         self.assertTrue(self.match.participants[0].opponent_bases_stored)
-        self.assertIn("Undo", ctx.send.await_args.args[0])
+        self.assertIn("Undo", self.reset_used.edit_origin.await_args.kwargs["content"])
         self.delete_matches.assert_not_awaited()
         self.reset_players.assert_not_awaited()
         self.delete_recorded.assert_not_awaited()
@@ -249,7 +249,7 @@ class TestResetAllConsistency(reset_fixture.DataResetFixture):
         ctx = context()
         await self.invoke(ctx)
         # Then: only unreserved Match and player data are reset.
-        self.assertTrue(ctx.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
+        self.assertTrue(self.reset_used.edit_origin.await_args.kwargs["content"].startswith(str(SUCCESS_EMOJI)))
         self.assertLess(self.events.index("delete-matches"), self.events.index("free-clan"))
         self.assertLess(self.events.index("free-clan"), self.events.index("reset-players"))
         self.assertNotIn("clear-reservation", self.events)
@@ -272,5 +272,5 @@ class TestResetAllConsistency(reset_fixture.DataResetFixture):
         self.delete_recorded.assert_not_awaited()
         self.bulk_delete_matches.assert_not_awaited()
         self.assertNotIn("free-clan", self.events)
-        self.assertIn("Undo", ctx.send.await_args.args[0])
-        self.assertFalse(ctx.send.await_args.args[0].startswith(str(SUCCESS_EMOJI)))
+        self.assertIn("Undo", self.reset_used.edit_origin.await_args.kwargs["content"])
+        self.assertFalse(self.reset_used.edit_origin.await_args.kwargs["content"].startswith(str(SUCCESS_EMOJI)))

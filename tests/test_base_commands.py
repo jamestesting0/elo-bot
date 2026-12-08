@@ -10,6 +10,7 @@ from elo_bot.features.bases.layouts.queries import BaseAutocompleteRow
 from elo_bot.extensions.base import BaseCommands
 from elo_bot.config.emojis import SUCCESS_EMOJI
 from tests._patch_sites import patch_sites
+from tests._contexts import answer_prompt
 
 BASE_SET_LINK_CALLBACK = BaseCommands.base_set_link.callback
 
@@ -103,8 +104,7 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         mock_validate_url.return_value = True
 
         ctx = MagicMock(spec=ipy.SlashContext)
-        ctx.defer = AsyncMock()
-        ctx.send = AsyncMock()
+        click = answer_prompt(ctx, "confirm")
 
         base_link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"
 
@@ -119,7 +119,8 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         # Verify
         mock_base_layout.find_one.assert_called_once()
         mock_base.delete.assert_called_once()
-        ctx.send.assert_called_with(f"{SUCCESS_EMOJI} You have successfully removed a base for `Barbarian Camp`.")
+        self.assertEqual(click.edit_origin.await_args.kwargs["content"],
+                         f"{SUCCESS_EMOJI} You have successfully removed a base for `Barbarian Camp`.")
 
     @patch_sites(('elo_bot.extensions.base.submissions.validators.url', 'elo_bot.extensions.base.manage.validators.url', 'elo_bot.extensions.base.private.validators.url'))
     @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
@@ -554,12 +555,14 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         # Stored rows predate the strict parser; the bank, not the format check, decides whether one exists.
         legacy = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1"
         stored = MagicMock(district="Barbarian Camp", delete=AsyncMock())
-        ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
+        ctx = MagicMock(spec=ipy.SlashContext)
+        click = answer_prompt(ctx, "confirm")
         with patch("elo_bot.extensions.base.manage.BaseLayout") as layouts:
             layouts.find_one = AsyncMock(return_value=stored)
             await self.cog.base_remove.callback(ctx, legacy)
         stored.delete.assert_awaited_once()
-        ctx.send.assert_awaited_once_with(f"{SUCCESS_EMOJI} You have successfully removed a base for `Barbarian Camp`.")
+        self.assertEqual(click.edit_origin.await_args.kwargs["content"],
+                         f"{SUCCESS_EMOJI} You have successfully removed a base for `Barbarian Camp`.")
 
 
 if __name__ == "__main__":

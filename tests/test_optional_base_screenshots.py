@@ -149,6 +149,8 @@ class TestOptionalBaseScreenshots(unittest.IsolatedAsyncioTestCase):
         self.lookups += 1
         if self.action in ("private", "preset") and self.lookups == 1:
             return None
+        if self.action == "private" and self.lookups == 2:
+            return None  # No other player's private base has this link.
         return self.existing
 
     def construct_review(self, **fields):

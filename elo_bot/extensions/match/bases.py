@@ -209,7 +209,7 @@ class MatchBaseCommands:
             return
 
         if is_final_match(match):
-            await ctx.send(f"Use `/match base submit match:{match.final_node_id} base_link:<link>` for each base.",
+            await ctx.send(f"{ERROR_EMOJI} Use `/match base submit match:{match.final_node_id} base_link:<link>` for each base.",
                            ephemeral=True)
             return
 

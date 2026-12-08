@@ -99,6 +99,10 @@ class MatchResultStoreCommands:
         if is_player and str(ctx.author.id) != str(current_host):
             await ctx.send(f"{ERROR_EMOJI} You cannot use submit results as one of the players.", ephemeral=True)
             return
+        if not is_player and not any(ctx.author.has_role(role) for role in LVL2_ROLES):
+            await ctx.send(f"{ERROR_EMOJI} You do not have permission to interact with this component!",
+                           ephemeral=True)
+            return
 
         participant = match.participants[index]
         player = await self.bot.fetch_user(participant.user_id)
@@ -190,9 +194,13 @@ class MatchResultStoreCommands:
             response = {f"result{position + 1}": entry for position, entry in enumerate(entries)}
 
         # resolve players from the participant list
-        if (str(ctx.author.id) in {participant.user_id for participant in match.participants}
-                and str(ctx.author.id) != str(match.hosts[index])):
+        is_player = str(ctx.author.id) in {participant.user_id for participant in match.participants}
+        if is_player and str(ctx.author.id) != str(match.hosts[index]):
             await ctx.send(f"{ERROR_EMOJI} You cannot use submit results as one of the players.", ephemeral=True)
+            return
+        if not is_player and not any(ctx.author.has_role(role) for role in LVL2_ROLES):
+            await ctx.send(f"{ERROR_EMOJI} You do not have permission to interact with this component!",
+                           ephemeral=True)
             return
         player_id = match.participants[index].user_id
         player = await self.bot.fetch_user(int(player_id))

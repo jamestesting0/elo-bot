@@ -25,9 +25,6 @@ from elo_bot.config.ids import (
     LVL2_ROLES,
     MAIN_GUILD,
     MATCH_CHANNEL,
-    MODERATOR_ROLE,
-    SEN_ROLE,
-    STAFF_ROLE,
 )
 from elo_bot.config.presentation import (
     FOOTER_TEXT,
@@ -93,6 +90,7 @@ def _result_is_final(match: Match) -> bool:
 
 class MatchResultCommands:
     @ipy.component_callback(re.compile(r"^submit_button\|\w+$"))
+    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
     async def result_submit_button(self, ctx: ipy.ComponentContext):
         _, token = ctx.custom_id.split("|")
 
@@ -107,11 +105,6 @@ class MatchResultCommands:
                 await show_source_result_form(ctx, match)
             except FinalError as error:
                 await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
-            return
-
-        if (not ctx.author.has_role(STAFF_ROLE) and not ctx.author.has_role(SEN_ROLE) and
-                not ctx.author.has_role(MODERATOR_ROLE)):
-            await ctx.send(f"{ERROR_EMOJI} Only staffs are allowed to submit results.", ephemeral=True)
             return
 
         # prevent staff who are also players (unless they're the bot owner)
@@ -167,6 +160,7 @@ class MatchResultCommands:
         await ctx.send_modal(modal)
 
     @ipy.modal_callback(re.compile(r"^result_modal\|\w+$"))
+    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
     async def result_submit_modal(self, ctx: ipy.ModalContext, **response):
         data_generation = PLAYER_DATA_BOUNDARY.generation
         await ctx.defer(ephemeral=True)

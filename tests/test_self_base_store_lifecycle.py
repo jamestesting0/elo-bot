@@ -358,6 +358,8 @@ class TestSelfBaseStoreLifecycle(StoredStartFixture):
                     new=availability,
                 ),
                 patch.object(self.cog, "_base_store_try_reserve_side", new=reserve_side),
+                patch.object(match_adapters_module.Match, "find_one",
+                             new=AsyncMock(return_value=self.make_match(stored=True))),
         ):
             # When
             await self.cog.helper_stored_start_button.callback.func(self.cog, ctx)
@@ -544,6 +546,8 @@ class TestSelfBaseStoreLifecycle(StoredStartFixture):
                     new=availability,
                 ),
                 patch.object(self.cog, "_base_store_try_reserve_side", new=reserve_side),
+                patch.object(match_adapters_module.Match, "find_one",
+                             new=AsyncMock(return_value=self.make_match(stored=True))),
         ):
             # When
             await self.cog.helper_stored_undo_button.callback.func(self.cog, ctx)

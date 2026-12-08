@@ -12,11 +12,12 @@ from PIL import Image, ImageChops
 sys.path.append(os.getcwd())
 
 from elo_bot.extensions.player import PlayerCommands
-from elo_bot.config.emojis import ERROR_EMOJI, TOKEN_EMOJI
+from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI, TOKEN_EMOJI
 from elo_bot.config.ids import PLAYER_ROLE
 from elo_bot.features.finals.head_to_head import render_head_to_head
 from elo_bot.features.seasons.selection import SeasonWindowRow
 from tests._patch_sites import patch_sites
+from tests._contexts import answer_prompt
 
 class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -108,7 +109,7 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         # Setup
         ctx = MagicMock(spec=ipy.SlashContext)
         ctx.author.has_any_role.return_value = True
-        ctx.send = AsyncMock()
+        click = answer_prompt(ctx, "confirm")
 
         target_user = MagicMock(spec=ipy.User)
         target_user.id = 123
@@ -124,8 +125,8 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
 
         # Verify
         self.deregister_write.assert_awaited_once_with("123")
-        ctx.send.assert_called()
-        self.assertIn("deregistered", ctx.send.call_args[0][0])
+        self.assertEqual(click.edit_origin.await_args.kwargs["content"],
+                         f"{SUCCESS_EMOJI} @User is deregistered from the system.")
 
     @patch_sites(('elo_bot.extensions.player.Player', 'elo_bot.features.players.match_choices.Player'))
     @patch("elo_bot.extensions.player.Season")

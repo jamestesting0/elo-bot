@@ -8,6 +8,7 @@ import interactions as ipy
 import elo_bot.extensions.giveaway as giveaway_module
 from elo_bot.db import Giveaway
 from elo_bot.extensions.giveaway import GiveawayCommands
+from tests._contexts import answer_prompt
 
 
 NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -266,7 +267,7 @@ class TestGiveawayRuntime(unittest.IsolatedAsyncioTestCase):
         active = giveaway_document()
         ended = giveaway_document(ended=True)
         end_ctx = MagicMock(spec=ipy.SlashContext)
-        end_ctx.send = AsyncMock()
+        answer_prompt(end_ctx, "confirm")
         reroll_ctx = MagicMock(spec=ipy.SlashContext)
         reroll_ctx.send = AsyncMock()
 

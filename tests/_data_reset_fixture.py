@@ -9,6 +9,7 @@ from beanie.odm.settings.document import DocumentSettings
 from pymongo.results import DeleteResult, UpdateResult
 
 from elo_bot.extensions import data as data_commands
+from tests._contexts import confirm_prompts
 from elo_bot.config.game import BASE_STORE_SLOTS
 from elo_bot.db import BaseStore, Clan, Match, Participant, Player, RecordedMatch
 
@@ -98,6 +99,7 @@ class DataResetFixture(unittest.IsolatedAsyncioTestCase):
         self.bot.http.get_message = AsyncMock(side_effect=lambda *_args: deepcopy(self.message))
         self.bot.http.edit_message = AsyncMock(side_effect=edit_message)
         self.cog = data_commands.DataCommands(self.bot)
+        self.reset_used = confirm_prompts(self, data_commands)
         matches = MagicMock(to_list=AsyncMock(side_effect=lambda: [self.match.model_copy(deep=True)]))
         self.enterContext(patch.object(Match, "find", return_value=matches))
         self.enterContext(patch.object(Match, "find_all", return_value=matches))

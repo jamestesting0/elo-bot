@@ -32,14 +32,10 @@ from elo_bot.config.game import (
     HOST_CLAN_CHOICES,
 )
 from elo_bot.config.ids import (
-    ADMIN_ROLE,
     BOT_ID,
     GUILD_IDS,
     LVL2_ROLES,
     MATCH_CHANNEL,
-    MODERATOR_ROLE,
-    SEN_ROLE,
-    STAFF_ROLE,
 )
 from elo_bot.discord.embeds import embed_color
 from elo_bot.core.parsing import future_schedule_timestamp
@@ -52,6 +48,7 @@ from elo_bot.features.base_store.match_adapters import (
     construct_occupied_slots_error, construct_start_slot_instruction, get_start_base_store_slot_availability,
 )
 from elo_bot.extensions.match.groups import base, war_group
+from elo_bot.features.base_store.controls import stored_base_control_refusal
 from elo_bot.features.base_store.live import live_stores, ready_live_reservation_id
 from elo_bot.features.base_store.models import (
     StoredBaseActionRequest,
@@ -119,6 +116,17 @@ async def publish_saved_change(ctx: ipy.ComponentContext, saved: str, *args, **k
     return True
 
 
+
+def abort_permission_refusal(match: Match, index: int, author: ipy.Member) -> str | None:
+    """The Abort button's rule: a side with a host is aborted by its host, a side without one by LVL2 staff."""
+    hosts = {match.hosts[index]} if match.is_war else set(match.hosts)
+    hosts.discard(None)
+    if hosts:
+        allowed = str(author.id) in hosts
+    else:
+        allowed = any(author.has_role(role) for role in LVL2_ROLES)
+    return None if allowed else f"{ERROR_EMOJI} You are not the host of this match."
+
 class MatchHostingCommands:
     @ipy.Task.create(ipy.IntervalTrigger(minutes=20))
     async def host_notify(self):
@@ -167,6 +175,13 @@ class MatchHostingCommands:
             return
 
         if not await check_current_match(ctx, match):
+            return
+        if isinstance(ctx, ipy.ComponentContext) and ctx.custom_id.startswith("start_match|") and (
+                refusal := stored_base_control_refusal(
+                    match, player, ctx.author, self.bot.owner.id, side_player_may_act=False,
+                )
+        ):
+            await ctx.send(refusal, ephemeral=True)
             return
         if is_match_finished(match, player=player):
             player_id = match.participants[player].user_id
@@ -720,6 +735,10 @@ class MatchHostingCommands:
     @acknowledge_privately
     async def abort_match_button(self, ctx: ipy.ComponentContext):
         _, token, index = ctx.custom_id.split("|")
+        match = await Match.find_one(Match.token == token)
+        if match is not None and (refusal := abort_permission_refusal(match, int(index), ctx.author)):
+            await ctx.send(refusal, ephemeral=True)
+            return
         # Asked before the match message lock: a waiting prompt must not hold up the thread's other controls.
         used = await confirm_prompt(
             ctx, "Are you sure that you would like to **abort** the match?\n\n*Note: you cannot undo this action.*",
@@ -758,9 +777,8 @@ class MatchHostingCommands:
             await report(f"{ERROR_EMOJI} {refusal}")
             return
 
-        # authorization check against a host list
-        if match.hosts and match.hosts[index] and str(ctx.author.id) != match.hosts[index]:
-            await report(f"{ERROR_EMOJI} You are not the host of this match.")
+        if refusal := abort_permission_refusal(match, index, ctx.author):
+            await report(refusal)
             return
 
         abort = war_start.WarAbort(match=match, player=index, message=ctx.message, pause_scouting=True)
@@ -772,6 +790,7 @@ class MatchHostingCommands:
         await report(f"{SUCCESS_EMOJI} The match has been aborted.")
 
     @ipy.component_callback(re.compile(r"^match_host\|\w+\|\w+$"))
+    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
     @ignore_repeated_clicks
     @acknowledge_silently
     @coordinated_match_message
@@ -787,12 +806,6 @@ class MatchHostingCommands:
             return
 
         if not await check_match_control(ctx, match, index):
-            return
-
-        # role/permission check (unchanged)
-        user_roles = {int(role.id) for role in ctx.author.roles}
-        if not user_roles.intersection({STAFF_ROLE, SEN_ROLE, MODERATOR_ROLE, ADMIN_ROLE}):
-            await reply_privately(ctx, f"{ERROR_EMOJI} You do not have permission to host this match.")
             return
 
         # disallow hosting own match

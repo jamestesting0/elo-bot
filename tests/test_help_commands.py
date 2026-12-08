@@ -5,8 +5,18 @@ from unittest.mock import AsyncMock, MagicMock
 import interactions as ipy
 
 import elo_bot.extensions.help as help_module
+from elo_bot.config.ids import LVL1_ROLES, LVL2_ROLES
+from elo_bot.config.presentation import FOOTER_TEXT
+from elo_bot.discord.checks import depends_on_context, has_any, has_any_id
 from elo_bot.extensions.help import HelpCommands
 from elo_bot.extensions.raid import RaidCommands
+
+STAFF_ID = 77
+
+
+@depends_on_context
+async def in_match_thread(_ctx) -> bool:
+    raise AssertionError("/help must not judge a check that depends on the channel or match")
 
 
 def slash_command(
@@ -25,6 +35,11 @@ def slash_command(
     )
 
 
+def checked(command: ipy.SlashCommand, check) -> ipy.SlashCommand:
+    command.checks.append(check)
+    return command
+
+
 def command_roster() -> list[ipy.SlashCommand | ipy.ContextMenu]:
     return [
         slash_command("leaderboard", "Show rankings"),
@@ -37,15 +52,33 @@ def command_roster() -> list[ipy.SlashCommand | ipy.ContextMenu]:
     ]
 
 
-def help_context() -> MagicMock:
-    context = MagicMock(spec=ipy.SlashContext)
-    context.author.id = 41
-    context.send = AsyncMock()
+def gated_roster() -> list[ipy.SlashCommand]:
+    """Commands behind each kind of check the bot uses."""
+    return [
+        slash_command("match", "Join the queue", subcommand_name="queue"),
+        checked(slash_command("match", "Force a result", subcommand_name="autowin"), ipy.has_any_role(*LVL2_ROLES)),
+        checked(slash_command("data", "Reset Elo", "reset", "elo"), ipy.has_any_role(*LVL1_ROLES)),
+        checked(slash_command("self", "Host a live match", "host", "live"),
+                has_any(ipy.has_any_role(*LVL2_ROLES), in_match_thread)),
+        checked(slash_command("base", "Add a base", subcommand_name="add"),
+                has_any(ipy.has_any_role(*LVL1_ROLES), has_any_id(STAFF_ID))),
+    ]
+
+
+def with_roles(context: MagicMock, roles=()) -> MagicMock:
+    context.author.has_role = MagicMock(side_effect=lambda role: role in roles)
     return context
 
 
-def component_context(user_id: int, category: str) -> MagicMock:
-    context = MagicMock(spec=ipy.ComponentContext)
+def help_context(user_id: int = 41, roles=()) -> MagicMock:
+    context = MagicMock(spec=ipy.SlashContext)
+    context.author.id = user_id
+    context.send = AsyncMock()
+    return with_roles(context, roles)
+
+
+def component_context(user_id: int, category: str, roles=()) -> MagicMock:
+    context = with_roles(MagicMock(spec=ipy.ComponentContext), roles)
     context.author.id = user_id
     context.values = [category]
     context.message = SimpleNamespace(interaction=SimpleNamespace(user=SimpleNamespace(id=41)))
@@ -72,8 +105,10 @@ class TestHelpCommands(unittest.IsolatedAsyncioTestCase):
         await self.cog.help.callback(context)
         self.assertTrue(context.send.await_args.kwargs["ephemeral"])
         embed = context.send.await_args.kwargs["embed"]
-        self.assertEqual(embed.title, "Match")
+        self.assertEqual(embed.title, "**Match**")
         self.assertEqual(embed.color, help_module.embed_color())
+        self.assertEqual(embed.footer.text, FOOTER_TEXT)
+        self.assertEqual(menu_from(context).placeholder, "📖 Select a command category")
         self.assertEqual(
             [option.value for option in menu_from(context).options if option.default], ["Match"],
         )
@@ -83,7 +118,7 @@ class TestHelpCommands(unittest.IsolatedAsyncioTestCase):
             selection = component_context(41, category)
             await self.cog.help_category_select.callback(selection)
             embed = selection.edit_origin.await_args.kwargs["embed"]
-            self.assertEqual(embed.title, category)
+            self.assertEqual(embed.title, f"**{category}**")
             pages.append(embed)
 
         # Then: Match is first and every source command path appears on exactly one category page
@@ -108,7 +143,7 @@ class TestHelpCommands(unittest.IsolatedAsyncioTestCase):
 
         # Then: the original response is edited with the selected page and one default option
         context.edit_origin.assert_awaited_once()
-        self.assertEqual(context.edit_origin.await_args.kwargs["embed"].title, "Leaderboard")
+        self.assertEqual(context.edit_origin.await_args.kwargs["embed"].title, "**Leaderboard**")
         options = context.edit_origin.await_args.kwargs["components"].options
         self.assertEqual([option.value for option in options if option.default], ["Leaderboard"])
         context.send.assert_not_awaited()
@@ -124,6 +159,46 @@ class TestHelpCommands(unittest.IsolatedAsyncioTestCase):
         context.send.assert_awaited_once()
         self.assertTrue(context.send.await_args.kwargs["ephemeral"])
         context.edit_origin.assert_not_awaited()
+
+
+    async def manual(self, context: MagicMock) -> dict[str, list[str]]:
+        """Every page the caller can open: category -> command paths."""
+        await self.cog.help.callback.func(self.cog, context)
+        pages = {}
+        for option in menu_from(context).options:
+            selection = component_context(int(context.author.id), option.value)
+            selection.author.has_role = context.author.has_role
+            selection.message.interaction.user.id = context.author.id
+            await self.cog.help_category_select.callback.func(self.cog, selection)
+            pages[option.value] = [line.split("`")[1] for line in
+                                   selection.edit_origin.await_args.kwargs["embed"].description.splitlines()]
+        return pages
+
+    async def test_manual_lists_only_commands_the_callers_roles_allow(self) -> None:
+        self.cog.bot.application_commands = gated_roster()
+        cases = {
+            "player": (help_context(), {"Match": ["/match queue"], "Self": ["/self host live"]}),
+            "whitelisted staff": (help_context(STAFF_ID), {
+                "Match": ["/match queue"], "Base": ["/base add"], "Self": ["/self host live"]}),
+            "level 2": (help_context(roles=LVL2_ROLES[-1:]), {
+                "Match": ["/match queue", "/match autowin"], "Self": ["/self host live"]}),
+            "level 1": (help_context(roles=LVL1_ROLES[:1]), {
+                "Match": ["/match queue", "/match autowin"], "Base": ["/base add"], "Data": ["/data reset elo"],
+                "Self": ["/self host live"]}),
+        }
+        for caller, (context, expected) in cases.items():
+            with self.subTest(caller=caller):
+                self.assertEqual(list((await self.manual(context)).items()), list(expected.items()))
+
+    async def test_selector_refuses_a_category_the_caller_cannot_open(self) -> None:
+        self.cog.bot.application_commands = gated_roster()
+        context = component_context(41, "Data")
+
+        await self.cog.help_category_select.callback.func(self.cog, context)
+
+        context.edit_origin.assert_not_awaited()
+        context.send.assert_awaited_once_with(f"{help_module.ERROR_EMOJI} That help category is unavailable.",
+                                              ephemeral=True)
 
 
 if __name__ == "__main__":

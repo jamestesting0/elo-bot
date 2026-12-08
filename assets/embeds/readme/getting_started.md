@@ -27,4 +27,4 @@ After you've completed two matches, the bot adds you to the automatic match thre
 - `/player districts`: save preferred districts
 - `/leaderboard`: Elo, hitrate, winrate, tokens and other rankings
 - `/player profile`: Elo, rank, tokens and player stats
-- `/help`: all commands
+- `/help`: the commands you can use

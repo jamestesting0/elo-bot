@@ -4,7 +4,9 @@ from typing import Final, assert_never
 import interactions as ipy
 
 from elo_bot.config.emojis import ERROR_EMOJI
-from elo_bot.discord.embeds import embed_color
+from elo_bot.config.presentation import FOOTER_TEXT
+from elo_bot.discord.checks import may_pass
+from elo_bot.discord.embeds import embed_color, footer_image
 
 
 FALLBACK_DESCRIPTION: Final = "No description available."
@@ -15,9 +17,12 @@ class HelpCommands(ipy.Extension):
     def __init__(self, bot: ipy.Client) -> None:
         self.bot = bot
 
-    def _categories(self) -> dict[str, dict[str, str]]:
+    async def _categories(self, ctx: ipy.BaseContext) -> dict[str, dict[str, str]]:
+        """The commands the caller can run, by category; a category with none is left out."""
         categories: dict[str, dict[str, str]] = {}
         for command in self.bot.application_commands:
+            if not await self._may_run(command, ctx):
+                continue
             match command:
                 case ipy.SlashCommand():
                     root = str(command.name)
@@ -44,22 +49,31 @@ class HelpCommands(ipy.Extension):
         return {category: categories[category] for category in ordered}
 
     @staticmethod
+    async def _may_run(command: ipy.InteractionCommand, ctx: ipy.BaseContext) -> bool:
+        for check in command.checks:
+            if not await may_pass(check, ctx):
+                return False
+        return True
+
+    @staticmethod
     def _page(category: str, commands: dict[str, str]) -> ipy.Embed:
         description = "\n".join(f"`{path}` — {command_description}" for path, command_description in commands.items())
-        return ipy.Embed(title=category, description=description, color=embed_color())
+        embed = ipy.Embed(title=f"**{category}**", description=description, color=embed_color())
+        embed.set_footer(text=FOOTER_TEXT, icon_url=footer_image())
+        return embed
 
     @staticmethod
     def _menu(categories: dict[str, dict[str, str]], selected: str) -> ipy.StringSelectMenu:
         return ipy.StringSelectMenu(
             *(ipy.StringSelectOption(label=category, value=category, default=category == selected)
               for category in categories),
-            placeholder="Select a command category",
+            placeholder="📖 Select a command category",
             custom_id="help_category_select",
         )
 
     @ipy.slash_command(name="help", description="Show the command manual")
     async def help(self, ctx: ipy.SlashContext) -> None:
-        categories = self._categories()
+        categories = await self._categories(ctx)
         selected = "Match" if "Match" in categories else next(iter(categories))
         await ctx.send(
             embed=self._page(selected, categories[selected]),
@@ -73,7 +87,7 @@ class HelpCommands(ipy.Extension):
             await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
             return
 
-        categories = self._categories()
+        categories = await self._categories(ctx)
         selected = ctx.values[0]
         if selected not in categories:
             await ctx.send(f"{ERROR_EMOJI} That help category is unavailable.", ephemeral=True)

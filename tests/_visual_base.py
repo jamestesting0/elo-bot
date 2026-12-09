@@ -1,4 +1,4 @@
-"""Visual review screens for the shorter base leaderboard titles and `/base edit`."""
+"""Visual review screens for base lists, leaderboards and `/base edit`."""
 import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -7,8 +7,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import elo_bot.extensions.base.leaderboard as leaderboard_module
 import elo_bot.extensions.base.manage as manage_module
 import elo_bot.extensions.season as season_module
-from elo_bot.db import DistrictSeasonData
+from elo_bot.config.presentation import ASSETS_URL
+from elo_bot.db import BaseLayout, DistrictSeasonData
 from elo_bot.extensions.base import BaseCommands
+from elo_bot.features.bases.layouts import list_view
 from elo_bot.features.bases.layouts.queries import BaseLeaderboardRow
 from tests._visual import screen
 
@@ -68,6 +70,20 @@ def base_edit() -> dict:
     return screen("Base edit, three fields changed", "/base edit", call=ctx.send.await_args, names=USERS)
 
 
+def base_defense_log() -> dict:
+    builder, attacker = "400000000000000004", "400000000000000003"
+    base = BaseLayout.model_construct(
+        id="000000000000000000000001", district="Barbarian Camp", link=LINK, quality="Good",
+        image_url=f"{ASSETS_URL}/unavailable.png", expiration_date=NOW + 12 * 86400, builder_id=builder,
+        records=[[attacker, 2, 97, NOW - days * 86400] for days in range(90, 99)],
+    )
+    names = {builder: "**Ember**", attacker: "**Rook**"}
+    with patch.object(list_view, "_base_names", new=AsyncMock(return_value=names)):
+        card = asyncio.run(list_view.base_defense_card(MagicMock(), base, 0))
+    return screen("Barbarian Camp Base, defense log", "/base list embed_type:Defense Log",
+                  components=[card], ephemeral=True, names=USERS)
+
+
 def fingerprint_extract_refusal() -> dict:
     """`batch_size` belongs to the every-base run, so it is refused with one base."""
     cog = BaseCommands(MagicMock())
@@ -81,5 +97,6 @@ SCREENS = {
     "base_leaderboard": base_leaderboard,
     "season_base_leaderboard": season_base_leaderboard,
     "base_edit": base_edit,
+    "base_defense_log": base_defense_log,
     "fingerprint_extract_refusal": fingerprint_extract_refusal,
 }

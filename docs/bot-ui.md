@@ -55,6 +55,9 @@ text outside uses `STAR_EMOJI`. Neutral views and confirmation prompts carry no 
 - **Title:** bold, `title="**Tokens**"`. Name the view and add scope after ` · ` when needed.
   Examples include `**Player Profile**`, `**Bracket**` and `**{district} Base**`.
   For season-level Final views, put the season above the title as described in [Final screens](#final-screens).
+- **Components V2 card title:** start the first Text Display with a level-two Markdown heading, for example
+  `## Player Settings` or `## Barbarian Camp Base`. Use bold body text for section labels such as
+  **District Presets** and **Defense Log**. A status message without a title can use body text alone.
 - **Author:** player and helper views show the selected person's Discord display name and avatar in the author row.
   The display name links to their Discord profile.
 - **Color:** `embed_color()` selects the default accent for the running bot, including scheduled and rescheduled matches. `GREEN_COLOR` marks a hosted or live match announcement and an accepted

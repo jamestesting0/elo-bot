@@ -32,7 +32,8 @@ class BaseListPayload(TypedDict, total=False):
 def base_list_card(
         embed: ipy.Embed, image_url: str, *log_components: ipy.TextDisplayComponent | ipy.ActionRow,
 ) -> ipy.ContainerComponent:
-    header = ipy.TextDisplayComponent(f"{embed.title}\n{embed.description}")
+    title = embed.title.removeprefix("**").removesuffix("**")
+    header = ipy.TextDisplayComponent(f"## {title}\n{embed.description}")
     details = [ipy.TextDisplayComponent(f"{field.name}\n{field.value}") for field in embed.fields]
     image = ipy.MediaGalleryComponent([ipy.MediaGalleryItem(ipy.UnfurledMediaItem(url=image_url))])
     footer = ipy.TextDisplayComponent(v2_footer_text())

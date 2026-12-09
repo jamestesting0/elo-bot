@@ -491,7 +491,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
             district="Any", embed_type="Defense Log", quality="Excellent",
             builder_id="111", page=1, total=3, field="**Defense Log**",
         )
-        self.assertEqual(self._card().components[0].content.splitlines()[0], "**Barbarian Camp Base**")
+        self.assertEqual(self._card().components[0].content.splitlines()[0], "## Barbarian Camp Base")
 
         page_id = self._row(3).components[1].custom_id
         modal_ctx = self._modal_ctx(page_id.replace("base_page|", "base_page_modal|", 1))
@@ -500,7 +500,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
             district="Any", embed_type="Defense Log", quality="Excellent",
             builder_id="111", page=3, total=3, field="**Defense Log**",
         )
-        self.assertEqual(self._card().components[0].content.splitlines()[0], "**Wizard Valley Base**")
+        self.assertEqual(self._card().components[0].content.splitlines()[0], "## Wizard Valley Base")
 
         before_reject = _snapshot_message(self.message)
         stranger_ctx = self._component_ctx(

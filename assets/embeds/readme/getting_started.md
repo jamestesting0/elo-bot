@@ -23,8 +23,7 @@ After you've completed two matches, the bot adds you to the automatic match thre
 - Buy items with `/tokens shop` and use them with `/tokens inventory`.
 
 **Useful Commands**
-- `/player settings`: autoqueue, challenges and Capital Peak
-- `/player districts`: save preferred districts
+- `/player settings`: district presets, autoqueue, challenges and Capital Peak
 - `/leaderboard`: Elo, hitrate, winrate, tokens and other rankings
 - `/player profile`: Elo, rank, tokens and player stats
 - `/help`: the commands you can use

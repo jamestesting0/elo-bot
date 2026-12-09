@@ -1,4 +1,4 @@
-"""Visual review screens for `/player settings` and `/player districts`."""
+"""Visual review screens for `/player settings`."""
 import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -57,13 +57,13 @@ def _command(callback, player: Player):
 
 
 def settings_new() -> dict:
-    """A new player sees every default and the hint to set districts."""
+    """A new player sees every default and can set all three districts."""
     call = _command(player_module.PlayerCommands.player_settings, _player())
     return screen("Player settings, defaults", "/player settings", call=call, names=USERS)
 
 
 def settings_configured() -> dict:
-    """Timed autoqueue, challenges and Capital Peak off, two blocked players and presets."""
+    """Timed autoqueue, challenges and Capital Peak off, two blocked players and both preset fallbacks."""
     call = _command(player_module.PlayerCommands.player_settings, _player(
         auto_queue=str(NOW + 5 * 86400), challenge=False, capital_peak_enabled=False,
         blocked_users=["400000000000000002", "400000000000000003"],
@@ -92,19 +92,19 @@ def settings_blocked_pages() -> dict:
                   call=ctx.edit_origin.await_args, ephemeral=True, names=USERS)
 
 
-def districts_partial() -> dict:
+def settings_partial_presets() -> dict:
     """Two of three presets set; the third offers No Preset."""
-    call = _command(player_module.PlayerCommands.player_districts,
+    call = _command(player_module.PlayerCommands.player_settings,
                     _player(district_presets=["Skeleton Park", "Golem Quarry", None]))
-    return screen("Player districts, two presets", "/player districts", call=call, names=USERS)
+    return screen("Player settings, two presets", "/player settings", call=call, names=USERS)
 
 
-def districts_fallbacks() -> dict:
-    """Wizard Valley and Capital Peak each add a fallback select under their slot."""
-    call = _command(player_module.PlayerCommands.player_districts, _player(
+def settings_unset_fallback() -> dict:
+    """Wizard Valley has a fallback, and Capital Peak still offers a choice."""
+    call = _command(player_module.PlayerCommands.player_settings, _player(
         district_presets=["Wizard Valley", "Balloon Lagoon", "Capital Peak"],
         secondary_district_presets=["Barbarian Camp", None, None]))
-    return screen("Player districts, with fallback selects", "/player districts", call=call, names=USERS)
+    return screen("Player settings, unset fallback", "/player settings", call=call, names=USERS)
 
 
 SCREENS = {
@@ -112,6 +112,6 @@ SCREENS = {
     "player_settings_configured": settings_configured,
     "player_settings_after_click": settings_after_click,
     "player_settings_blocked_pages": settings_blocked_pages,
-    "player_districts_partial": districts_partial,
-    "player_districts_fallbacks": districts_fallbacks,
+    "player_settings_partial_presets": settings_partial_presets,
+    "player_settings_unset_fallback": settings_unset_fallback,
 }

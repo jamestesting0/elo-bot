@@ -1,4 +1,4 @@
-"""`/player settings` and `/player districts`: each control's durable write and the redraw that shows it."""
+"""`/player settings`: each control's durable write and the redraw that shows it."""
 import unittest
 from contextlib import contextmanager
 from copy import deepcopy
@@ -41,14 +41,6 @@ def _apply(row: dict, operation: dict) -> None:
         row[field] = [user for user in row[field] if user not in value["$in"]]
 
 
-def _rows(components):
-    return [row.components[0] for row in components]
-
-
-def _lines(embed) -> dict[str, str]:
-    return dict(line.removeprefix("**").split(":** ", 1) for line in embed.description.splitlines())
-
-
 class Card:
     """The `/player settings` container, read the way a player sees it."""
 
@@ -56,15 +48,16 @@ class Card:
         container, *controls = payload["components"]
         self.parts = container.components
         texts = [part.content for part in self.parts if isinstance(part, ipy.TextDisplayComponent)]
-        header, blocked, self.footer = texts
+        header, *_, blocked, self.footer = texts
         title, *labels = header.splitlines()
-        assert title == "**Player Settings**"
+        assert title == "## Player Settings"
         self.lines = dict(line.removeprefix("**").split(":** ", 1) for line in labels)
         heading, *self.blocked = blocked.splitlines()
         assert heading == "**Blocked Challengers**"
         rows = [part for part in self.parts if isinstance(part, ipy.ActionRow)]
-        self.pager = rows.pop() if rows else None
-        assert not rows
+        self.district_selects = [row.components[0] for row in rows
+                                 if isinstance(row.components[0], ipy.StringSelectMenu)]
+        self.pager = next((row for row in rows if isinstance(row.components[0], ipy.Button)), None)
         autoqueue, blocked_select, self.toggles = controls
         self.autoqueue, self.blocked_select = autoqueue.components[0], blocked_select.components[0]
 
@@ -75,6 +68,11 @@ class Card:
     @property
     def page_label(self) -> str | None:
         return self.pager.components[1].label if self.pager else None
+
+    @property
+    def district_defaults(self) -> list[str | None]:
+        return [next((option.value for option in select.options if option.default), None)
+                for select in self.district_selects]
 
 
 class PanelCase(unittest.IsolatedAsyncioTestCase):
@@ -168,10 +166,6 @@ class PanelCase(unittest.IsolatedAsyncioTestCase):
         ctx.author.id = int(OWNER)
         return ctx
 
-    def redrawn(self, ctx):
-        kwargs = ctx.edit_origin.await_args.kwargs
-        return kwargs["embed"], kwargs["components"]
-
 
 class TestPlayerSettings(PanelCase):
     async def open(self) -> Card:
@@ -188,8 +182,8 @@ class TestPlayerSettings(PanelCase):
 
         self.assertEqual(card.lines, {
             "Autoqueue": f"On, ends <t:{NOW + 86400}:R>", "Challenges": "Off", "Capital Peak": "Off",
-            "District Presets": "Wizard Valley · Goblin Mines",
         })
+        self.assertEqual(card.district_defaults, ["Wizard Valley", None, "none", "Goblin Mines"])
         self.assertEqual(card.blocked, ["**Rook**", "**Kite**"])
         self.assertIsNone(card.pager)
         # A timed autoqueue matches none of the options; the card shows its end instead.
@@ -203,11 +197,75 @@ class TestPlayerSettings(PanelCase):
     async def test_new_player_panel_shows_defaults(self) -> None:
         card = await self.open()
 
-        self.assertEqual(card.lines, {"Autoqueue": "Off", "Challenges": "On", "Capital Peak": "On",
-                                      "District Presets": "Not set. Use `/player districts`."})
+        self.assertEqual(card.lines, {"Autoqueue": "Off", "Challenges": "On", "Capital Peak": "On"})
+        self.assertEqual(len(card.district_selects), 3)
+        self.assertTrue(all(select.options[0].value == "none" and select.options[0].default
+                            for select in card.district_selects))
         self.assertEqual(card.blocked, ["None"])
         self.assertEqual([option.value for option in card.autoqueue.options if option.default], ["Off"])
         self.assertEqual(card.preselected, [])
+
+    async def test_district_and_fallback_save_in_place_on_the_current_settings_page(self) -> None:
+        self.row.update(district_presets=["Wizard Valley", None, None],
+                        secondary_district_presets=["Skeleton Park", None, None], capital_peak_enabled=False,
+                        blocked_users=[str(200 + index) for index in range(11)])
+        page = self.click(f"settings|blockedpage|{OWNER}|1")
+        await self.cog.settings_blocked_page.callback.func(self.cog, page)
+        settings = Card(page.edit_origin.await_args.kwargs)
+
+        third_district = settings.district_selects[-1]
+        choose_peak = self.click(third_district.custom_id, ["Capital Peak"])
+        await self.cog.districts_select.callback.func(self.cog, choose_peak)
+
+        settings = Card(choose_peak.edit_origin.await_args.kwargs)
+        self.assertEqual(self.row["district_presets"], ["Wizard Valley", None, "Capital Peak"])
+        self.assertEqual(settings.page_label, "2/2")
+        self.assertEqual(settings.lines["Capital Peak"], "Off")
+        _, wizard_fallback, _, peak, peak_fallback = settings.district_selects
+        self.assertEqual(wizard_fallback.placeholder, "↪️ Select a fallback for Wizard Valley")
+        self.assertEqual(peak.custom_id, third_district.custom_id)
+        self.assertEqual(peak_fallback.placeholder, "↪️ Select a fallback for Capital Peak")
+        self.assertEqual([option.value for option in peak_fallback.options], ["Dragon Cliffs", "Goblin Mines"])
+
+        choose_fallback = self.click(peak_fallback.custom_id, ["Goblin Mines"])
+        await self.cog.districts_select.callback.func(self.cog, choose_fallback)
+
+        settings = Card(choose_fallback.edit_origin.await_args.kwargs)
+        self.assertEqual(self.row["secondary_district_presets"], ["Skeleton Park", None, "Goblin Mines"])
+        self.assertEqual([option.value for option in settings.district_selects[-1].options if option.default],
+                         ["Goblin Mines"])
+        self.assertEqual(settings.page_label, "2/2")
+
+        clear_peak = self.click(third_district.custom_id, ["none"])
+        await self.cog.districts_select.callback.func(self.cog, clear_peak)
+
+        settings = Card(clear_peak.edit_origin.await_args.kwargs)
+        self.assertEqual(self.row["district_presets"], ["Wizard Valley", None, None])
+        self.assertEqual(self.row["secondary_district_presets"], ["Skeleton Park", None, None])
+        self.assertEqual(len(settings.district_selects), 4)
+        self.assertEqual(settings.district_selects[-1].custom_id, third_district.custom_id)
+
+    async def test_district_write_failure_leaves_the_settings_panel_as_it_was(self) -> None:
+        select = (await self.open()).district_selects[0]
+        ctx = self.click(select.custom_id, ["Wizard Valley"])
+        self.failure = OperationFailure("write failed")
+
+        with self.assertRaises(OperationFailure):
+            await self.cog.districts_select.callback.func(self.cog, ctx)
+
+        self.assertEqual(self.row["district_presets"], [None, None, None])
+        ctx.edit_origin.assert_not_awaited()
+
+    async def test_saved_settings_preset_with_failed_redraw_points_to_player_settings(self) -> None:
+        select = (await self.open()).district_selects[0]
+        ctx = self.click(select.custom_id, ["Wizard Valley"])
+        ctx.edit_origin.side_effect = ipy.errors.HTTPException(MagicMock(status=503, reason="Unavailable"))
+
+        await self.cog.districts_select.callback.func(self.cog, ctx)
+
+        self.assertEqual(self.row["district_presets"], ["Wizard Valley", None, None])
+        self.assertEqual(private_reply(ctx), f"{IMPORTANT_EMOJI} Your change was saved, but this panel could not "
+                                             "refresh. Run `/player settings` to see it.")
 
     async def test_unregistered_user_gets_the_register_reply(self) -> None:
         self.registered = False
@@ -333,33 +391,39 @@ class TestBlockedChallengers(PanelCase):
         self.names = {user: f"Player {user}" for user in users}
         return users
 
-    def assert_controls_below_a_text_only_card(self, components: list) -> None:
+    def assert_controls_grouped_with_their_sections(self, components: list) -> None:
         container, *controls = components
         self.assertIsInstance(container, ipy.ContainerComponent)
-        self.assertEqual([type(part) for part in container.components], [
-            ipy.TextDisplayComponent, ipy.TextDisplayComponent, ipy.ActionRow, ipy.TextDisplayComponent])
+        parts = container.components
+        district_heading = next(index for index, part in enumerate(parts)
+                                if isinstance(part, ipy.TextDisplayComponent)
+                                and part.content.startswith("**District Presets**"))
+        blocked_heading = next(index for index, part in enumerate(parts)
+                                if isinstance(part, ipy.TextDisplayComponent)
+                                and part.content.startswith("**Blocked Challengers**"))
+        self.assertEqual([row.components[0].custom_id.split("|")[1]
+                          for row in parts[district_heading + 1:blocked_heading] if isinstance(row, ipy.ActionRow)],
+                         ["0", "1", "2"])
         self.assertTrue(all(button.custom_id.startswith("settings") and "blocked" in button.custom_id
-                            for button in container.components[2].components))
-        self.assertEqual(container.components[-1].content, v2_footer_text())
+                            for button in parts[blocked_heading + 1].components))
+        self.assertEqual(parts[-1].content, v2_footer_text())
         self.assertTrue(all(isinstance(row, ipy.ActionRow) for row in controls))
         self.assertEqual([[component.custom_id.split("|")[1] for component in row.components] for row in controls],
                          [["autoqueue"], ["blocked"], ["challenges", "capital_peak"]])
 
     async def test_the_controls_sit_below_the_card_on_open_and_on_every_redraw(self) -> None:
-        # The card holds only its text, the Blocked Challengers pager and the footer; the selects and toggles are
-        # top-level message components below it, and each redraw sends them again.
         self.block(11)
         ctx = self.command()
         await self.cog.player_settings.callback.func(self.cog, ctx)
-        self.assert_controls_below_a_text_only_card(ctx.send.await_args.kwargs["components"])
+        self.assert_controls_grouped_with_their_sections(ctx.send.await_args.kwargs["components"])
 
         page = self.click(f"settings|blockedpage|{OWNER}|1")
         await self.cog.settings_blocked_page.callback.func(self.cog, page)
-        self.assert_controls_below_a_text_only_card(page.edit_origin.await_args.kwargs["components"])
+        self.assert_controls_grouped_with_their_sections(page.edit_origin.await_args.kwargs["components"])
 
         toggle = self.click(f"settings|capital_peak|{OWNER}|off|0")
         await self.cog.settings_capital_peak.callback.func(self.cog, toggle)
-        self.assert_controls_below_a_text_only_card(toggle.edit_origin.await_args.kwargs["components"])
+        self.assert_controls_grouped_with_their_sections(toggle.edit_origin.await_args.kwargs["components"])
 
     async def test_select_writes_only_the_added_and_removed_users(self) -> None:
         self.row["blocked_users"] = ["222", "333"]
@@ -394,7 +458,8 @@ class TestBlockedChallengers(PanelCase):
         self.assertEqual([button.disabled for button in first.pager.components], [True, True, False])
         self.assertEqual([button.disabled for button in last.pager.components], [False, True, True])
         # The pager sits directly under the list it pages.
-        self.assertIs(second.parts[2], second.pager)
+        self.assertTrue(second.parts[second.parts.index(second.pager) - 1].content.startswith(
+            "**Blocked Challengers**"))
 
     async def test_deselecting_on_a_later_page_unblocks_only_that_user(self) -> None:
         users = self.block(25)
@@ -475,47 +540,32 @@ class TestBlockedChallengers(PanelCase):
 
 
 class TestDistrictPresets(PanelCase):
-    async def pick(self, target: str, value: str):
-        ctx = self.click(f"districts|{target}|{OWNER}", [value])
+    async def pick(self, target: str, value: str) -> Card:
+        ctx = self.click(f"districts|{target}|{OWNER}|0", [value])
         await self.cog.districts_select.callback.func(self.cog, ctx)
-        return self.redrawn(ctx)
-
-    async def test_panel_lists_each_slot_and_offers_no_preset(self) -> None:
-        ctx = self.command()
-        await self.cog.player_districts.callback.func(self.cog, ctx)
-
-        embed = ctx.send.await_args.kwargs["embed"]
-        self.assertEqual(embed.title, "**District Presets**")
-        self.assertEqual(embed.description, "1. Not set\n2. Not set\n3. Not set\n\n"
-                                            "*Presets are picked for you in new matches.*")
-        selects = _rows(ctx.send.await_args.kwargs["components"])
-        self.assertEqual([select.placeholder for select in selects],
-                         ["🗺️ Select your 1st district", "🗺️ Select your 2nd district", "🗺️ Select your 3rd district"])
-        self.assertTrue(all(select.options[0].value == "none" and select.options[0].default for select in selects))
+        return Card(ctx.edit_origin.await_args.kwargs)
 
     async def test_a_partial_preset_is_saved(self) -> None:
-        embed, _ = await self.pick("1", "Golem Quarry")
+        card = await self.pick("1", "Golem Quarry")
 
         self.assertEqual(self.row["district_presets"], [None, "Golem Quarry", None])
-        self.assertTrue(embed.description.startswith("1. Not set\n2. "))
-        self.assertIn("Golem Quarry\n3. Not set", embed.description)
+        self.assertEqual(card.district_defaults, ["none", "Golem Quarry", "none"])
 
     async def test_fallback_select_appears_and_clears_with_its_district(self) -> None:
-        _, components = await self.pick("0", "Wizard Valley")
-        self.assertEqual([select.placeholder for select in _rows(components)][1], "↪️ Select a fallback for Wizard Valley")
-        self.assertEqual([option.value for option in _rows(components)[1].options],
+        card = await self.pick("0", "Wizard Valley")
+        fallback = card.district_selects[1]
+        self.assertEqual(fallback.placeholder, "↪️ Select a fallback for Wizard Valley")
+        self.assertEqual([option.value for option in fallback.options],
                          ["Barbarian Camp", "Skeleton Park"])
 
-        embed, _ = await self.pick("fallback0", "Skeleton Park")
+        card = await self.pick("fallback0", "Skeleton Park")
         self.assertEqual(self.row["secondary_district_presets"], ["Skeleton Park", None, None])
-        self.assertIn("Wizard Valley ↪️ Skeleton Park", embed.description)
-        self.assertIn("*↪️ is used when the district before it is unavailable.*", embed.description)
+        self.assertEqual(card.district_defaults, ["Wizard Valley", "Skeleton Park", "none", "none"])
 
-        embed, components = await self.pick("0", "Barbarian Camp")
+        card = await self.pick("0", "Barbarian Camp")
         self.assertEqual(self.row["district_presets"][0], "Barbarian Camp")
         self.assertEqual(self.row["secondary_district_presets"], [None, None, None])
-        self.assertEqual(len(components), 3)
-        self.assertNotIn("↪️", embed.description)
+        self.assertEqual(card.district_defaults, ["Barbarian Camp", "none", "none"])
 
     async def test_choosing_no_preset_clears_the_slot(self) -> None:
         self.row["district_presets"] = ["Wizard Valley", "Golem Quarry", "Capital Peak"]
@@ -531,9 +581,9 @@ class TestDistrictPresets(PanelCase):
         self.row["district_presets"] = ["Barbarian Camp", None, None]
         for target, value in (("fallback0", "Skeleton Park"), ("1", "Capital Peak")):
             with self.subTest(target=target):
-                embed, _ = await self.pick(target, value)
+                card = await self.pick(target, value)
                 self.assertEqual(self.updates, [])
-                self.assertIn("1. ", embed.description)
+                self.assertEqual(card.district_defaults, ["Barbarian Camp", "none", "none"])
 
     async def test_whole_lists_are_written(self) -> None:
         await self.pick("0", "Wizard Valley")
@@ -546,17 +596,16 @@ class TestDistrictPresets(PanelCase):
             self.row["district_presets"] = [None, None, "Capital Peak"]
 
         self.before_write = concurrent_change
-        ctx = self.click(f"districts|0|{OWNER}", ["Skeleton Park"])
+        ctx = self.click(f"districts|0|{OWNER}|0", ["Skeleton Park"])
         await self.cog.districts_select.callback.func(self.cog, ctx)
 
         self.assertEqual(self.row["district_presets"], [None, None, "Capital Peak"])
-        first, second, third = self.redrawn(ctx)[0].description.splitlines()[:3]
-        self.assertEqual((first, second), ("1. Not set", "2. Not set"))
-        self.assertTrue(third.endswith(" Capital Peak"))
+        self.assertEqual(Card(ctx.edit_origin.await_args.kwargs).district_defaults,
+                         ["none", "none", "Capital Peak", None])
         ctx.send.assert_not_awaited()
 
     async def test_another_users_click_changes_nothing(self) -> None:
-        ctx = self.click(f"districts|0|{OWNER}", ["Skeleton Park"], author="999")
+        ctx = self.click(f"districts|0|{OWNER}|0", ["Skeleton Park"], author="999")
         await self.cog.districts_select.callback.func(self.cog, ctx)
 
         self.assertEqual(self.updates, [])

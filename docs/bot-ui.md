@@ -134,7 +134,7 @@ embed.set_footer(text=FOOTER_TEXT, icon_url=footer_image())
   timeouts, base-submission reminders and the Final's district/replay note. Keep main instructions,
   section introductions and numbered rules in regular text. Escape literal asterisk markers (`\*`)
   so they do not accidentally italicize rule text.
-  Messages are embeds, so markdown headings (`##`) and small text (`-#`) are not used.
+  Classic embeds do not use markdown headings or small text. Components V2 text displays support those styles.
 
 ## Ranked rows
 
@@ -309,10 +309,12 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
   (`f"**Stars:** {avg:.2f}{STAR_EMOJI} - {opp_avg:.2f}{STAR_EMOJI}"`). Final profiles use Avg. Stars and Avg. Destruction. Recent Matches lists
   `vs. {opponent} ({elo change}) {relative time}` then both scores, and Final player history shows the
   current official result once per match.
-- `/player settings` is a private Components V2 card: label lines, then **Blocked Challengers** ten per page with
-  its pager directly under the list, then the footer. The controls sit below the card as message components, like
-  an embed's: the autoqueue select, the blocked-users select (preselecting the page's users) and the toggles. The select changes only the shown page; a panel drawn before another change is
-  redrawn instead of applied.
+- `/player settings` is a private Components V2 card. It uses a Markdown heading for the title, then
+  setting summaries, **District Presets** with one menu per slot, **Blocked Challengers** with its pager, and the footer.
+  Wizard Valley and Capital Peak show their fallback menus directly below the corresponding slot. The autoqueue
+  select, blocked-users select and toggles sit below the card.
+  The blocked-users select changes only the shown page. A panel drawn before another change is redrawn instead
+  of applied.
 - Prediction leaderboards rank by accuracy, then by correct picks. Rows use rank or medal, name,
   `correct/eligible` and an arrow to the percentage,
   for example `` 🥇 **@Dominik** `0/1` → `0.00%` ``. Do not repeat Correct Predictions and Accuracy on every row.

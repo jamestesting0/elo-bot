@@ -43,7 +43,6 @@ from elo_bot.features.players.preferences import (
     blocked_version,
     PRESET_FIELDS,
     district_changes,
-    districts_view,
     fallback_changes,
     settings_view,
 )
@@ -132,7 +131,7 @@ class PlayerCommands(ipy.Extension):
     base = ipy.SlashCommand(name="player", description="", dm_permission=True)
 
     @base.subcommand(sub_cmd_name="settings",
-                     sub_cmd_description="Autoqueue, challenges, blocked challengers and Capital Peak")
+                     sub_cmd_description="Autoqueue, challenges, blocked challengers, Capital Peak and district presets")
     async def player_settings(self, ctx: ipy.SlashContext):
         await ctx.defer(ephemeral=True)
         player = await Player.find_one(Player.user_id == str(ctx.author.id))
@@ -141,16 +140,6 @@ class PlayerCommands(ipy.Extension):
             return
         await ctx.send(components=await self._settings_panel(ctx, player, 0), ephemeral=True,
                        allowed_mentions=ipy.AllowedMentions.none())
-
-    @base.subcommand(sub_cmd_name="districts", sub_cmd_description="Choose the districts picked for you in new matches")
-    async def player_districts(self, ctx: ipy.SlashContext):
-        await ctx.defer(ephemeral=True)
-        player = await Player.find_one(Player.user_id == str(ctx.author.id))
-        if not player:
-            await ctx.send(NOT_REGISTERED, ephemeral=True)
-            return
-        embed, components = districts_view(player, ctx.author)
-        await ctx.send(embed=embed, components=components, ephemeral=True)
 
     async def _blocked_users(self, ctx: ipy.BaseContext, player: Player,
                              page: int) -> tuple[dict[str, str], set[str]]:
@@ -286,11 +275,11 @@ class PlayerCommands(ipy.Extension):
                 return
         await self._redraw_settings(ctx, player, page)
 
-    @ipy.component_callback(re.compile(r"^districts\|(fallback)?[0-2]\|\d+$"))
+    @ipy.component_callback(re.compile(r"^districts\|(fallback)?[0-2]\|\d+\|\d+$"))
     async def districts_select(self, ctx: ipy.ComponentContext):
         if not (player := await self._panel_player(ctx)):
             return
-        target = ctx.custom_id.split("|")[1]
+        _, target, _, page = ctx.custom_id.split("|")
         # The change is computed from the stored fields as they are, which may be missing or null on old documents.
         collection = Player.get_pymongo_collection()
         stored = await collection.find_one({"_id": player.id}, dict.fromkeys(PRESET_FIELDS, 1)) or {}
@@ -307,16 +296,8 @@ class PlayerCommands(ipy.Extension):
                 {"_id": player.id, **{field: stored.get(field) for field in PRESET_FIELDS}}, {"$set": changes},
             )
             saved = result.matched_count == 1
-            player = await Player.find_one({"_id": player.id}) or player
-        embed, components = districts_view(player, ctx.author)
-        try:
-            await ctx.edit_origin(embed=embed, components=components)
-        except ipy.errors.HTTPException as error:
-            if not saved:
-                raise
-            logging.warning("District presets redraw after a saved change failed: %s", type(error).__name__)
-            await reply_privately(ctx, f"{IMPORTANT_EMOJI} Your change was saved, but this panel could not refresh. "
-                                       "Run `/player districts` to see it.")
+        player = await Player.find_one({"_id": player.id}) or player
+        await self._redraw_settings(ctx, player, int(page), saved=saved)
 
     @base.subcommand(sub_cmd_name="h2h", sub_cmd_description="See head to head result of 2 players")
     @ipy.slash_option(

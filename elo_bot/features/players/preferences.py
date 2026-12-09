@@ -1,13 +1,12 @@
-"""The `/player settings` and `/player districts` panels: one view per player, redrawn after each change."""
+"""The `/player settings` panel, redrawn after each change."""
+from collections.abc import Iterator
 from hashlib import sha256
 
 import interactions as ipy
 from interactions.models.discord.components import SelectDefaultValues
 
-from elo_bot.config.emojis import DISTRICT_EMOJI
-from elo_bot.config.presentation import FOOTER_TEXT
 from elo_bot.db import Player
-from elo_bot.discord.embeds import embed_color, footer_image, profile_author, v2_footer_text
+from elo_bot.discord.embeds import embed_color, v2_footer_text
 from elo_bot.features.queue.policy import AUTOQUEUE_FOREVER_EXPIRY
 from elo_bot.features.queue.state import is_autoqueue_active
 
@@ -24,11 +23,6 @@ _ORDINALS = ("1st", "2nd", "3rd")
 BLOCKED_PER_PAGE = 10
 # A user select takes at most 25 users: this page's, plus any new ones picked with them.
 BLOCKED_SELECT_MAX = 25
-
-
-def _panel_embed(title: str, author: ipy.User | ipy.Member, description: str) -> ipy.Embed:
-    return ipy.Embed(title=title, author=profile_author(author), description=description, color=embed_color(),
-                     footer=ipy.EmbedFooter(text=FOOTER_TEXT, icon_url=footer_image()))
 
 
 def _autoqueue_choice(player: Player) -> str | None:
@@ -81,20 +75,23 @@ def settings_view(player: Player, page: int, names: dict[str, str],
     shown = [user for user in users if user in resolved]
     autoqueue = _autoqueue_choice(player)
     autoqueue_value = {"Off": "Off", "Forever": "On"}.get(autoqueue, f"On, ends <t:{player.auto_queue}:R>")
-    presets = [district for district in player.district_presets if district]
     header = "\n".join((
-        "**Player Settings**",
+        "## Player Settings",
         f"**Autoqueue:** {autoqueue_value}",
         f"**Challenges:** {_on_off(player.challenge)}",
         f"**Capital Peak:** {_on_off(player.capital_peak_enabled)}",
-        f"**District Presets:** {' · '.join(presets) if presets else 'Not set. Use `/player districts`.'}",
     ))
     blocked = "\n".join(names.get(user, f"<@{user}>") for user in users) or "None"
     owner = player.user_id
-    contents: list[ipy.TextDisplayComponent | ipy.ActionRow] = [
+    contents: list[ipy.TextDisplayComponent | ipy.ActionRow | ipy.SeparatorComponent] = [
         ipy.TextDisplayComponent(header),
-        ipy.TextDisplayComponent(f"**Blocked Challengers**\n{blocked}"),
+        ipy.SeparatorComponent(divider=True),
+        ipy.TextDisplayComponent("**District Presets**\n*Presets are picked for you in new matches.*"),
     ]
+    for label, row in _district_rows(player, page):
+        contents.extend((ipy.TextDisplayComponent(label), row))
+    contents.extend((ipy.SeparatorComponent(divider=True),
+                     ipy.TextDisplayComponent(f"**Blocked Challengers**\n{blocked}")))
     if pages > 1:
         contents.append(_blocked_pager(owner, page, pages))
     autoqueue_select = ipy.StringSelectMenu(
@@ -125,35 +122,25 @@ def _preset(player: Player, slot: int, field: str = "district_presets") -> str |
     return values[slot] if slot < len(values) else None
 
 
-def districts_view(player: Player, author: ipy.User | ipy.Member) -> tuple[ipy.Embed, list[ipy.ActionRow]]:
-    lines = []
-    rows = []
-    has_fallback = False
+def _district_rows(player: Player, page: int) -> Iterator[tuple[str, ipy.ActionRow]]:
+    owner_and_page = f"{player.user_id}|{page}"
     for slot, options in enumerate(DISTRICT_SLOTS):
         district = _preset(player, slot)
-        fallback = _preset(player, slot, "secondary_district_presets")
-        line = f"{slot + 1}. {DISTRICT_EMOJI} {district}" if district else f"{slot + 1}. Not set"
-        if district and fallback and slot in FALLBACKS and district == FALLBACKS[slot][0]:
-            line += f" ↪️ {fallback}"
-            has_fallback = True
-        lines.append(line)
-        rows.append(ipy.ActionRow(ipy.StringSelectMenu(
+        ordinal = _ORDINALS[slot]
+        yield f"{ordinal} District", ipy.ActionRow(ipy.StringSelectMenu(
             ipy.StringSelectOption(label="No Preset", value=NO_PRESET, default=district is None),
             *(ipy.StringSelectOption(label=name, value=name, default=name == district) for name in options),
-            placeholder=f"🗺️ Select your {_ORDINALS[slot]} district", custom_id=f"districts|{slot}|{player.user_id}",
-        )))
+            placeholder=f"🗺️ Select your {ordinal} district", custom_id=f"districts|{slot}|{owner_and_page}",
+        ))
         if slot in FALLBACKS and district == FALLBACKS[slot][0]:
             source, fallback_options = FALLBACKS[slot]
-            rows.append(ipy.ActionRow(ipy.StringSelectMenu(
+            fallback = _preset(player, slot, "secondary_district_presets")
+            yield f"Fallback for {source}", ipy.ActionRow(ipy.StringSelectMenu(
                 *(ipy.StringSelectOption(label=name, value=name, default=name == fallback)
                   for name in fallback_options),
                 placeholder=f"↪️ Select a fallback for {source}",
-                custom_id=f"districts|fallback{slot}|{player.user_id}",
-            )))
-    notes = "*Presets are picked for you in new matches.*"
-    if has_fallback:
-        notes += "\n*↪️ is used when the district before it is unavailable.*"
-    return _panel_embed("**District Presets**", author, "\n".join(lines) + "\n\n" + notes), rows
+                custom_id=f"districts|fallback{slot}|{owner_and_page}",
+            ))
 
 
 # The stored fields a district change reads and replaces.

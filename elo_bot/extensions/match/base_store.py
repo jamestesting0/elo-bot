@@ -44,7 +44,7 @@ from elo_bot.features.base_store.raid_task import store_before_raid_weekend
 from elo_bot.features.base_store.schedule_clan import show_stored_host_clan
 from elo_bot.features.base_store.start import StoredStartState
 from elo_bot.features.hosting.war.confirmation import PendingBaseConfirmation, confirm_pending_opponent_bases
-from elo_bot.features.matches.attack_bases import choose_bases
+from elo_bot.features.matches.attack_bases import choose_bases, choose_live_bases
 from elo_bot.features.matches.controls import check_current_match
 from elo_bot.features.matches.timing import hosting_started
 from elo_bot.features.matches.resources import (
@@ -75,7 +75,10 @@ class MatchBaseStoreCommands:
     async def _base_store_sync_slots(self, clan_tag: str | None = None) -> dict[str, list[str]]:
         return await sync_base_store_slots(clan_tag, bot=self.bot)
 
-    async def _base_store_choose_bases(self, match: Match, player: int) -> None:
+    async def _base_store_choose_bases(self, match: Match, player: int | None) -> None:
+        if player is None:
+            await choose_live_bases(match)
+            return
         opponent = 1 - player
         player_obj = await self.bot.fetch_user(match.participants[player].user_id)
         opponent_obj = await self.bot.fetch_user(match.participants[opponent].user_id)

@@ -792,10 +792,34 @@
       "title": "Image Url",
       "type": "string"
      },
+     "last_normal_helper_assignment": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Last Normal Helper Assignment"
+     },
      "link": {
       "title": "Link",
       "type": "string",
       "unique": true
+     },
+     "normal_helper_handoffs": {
+      "additionalProperties": {
+       "type": "number"
+      },
+      "title": "Normal Helper Handoffs",
+      "type": "object"
+     },
+     "normal_helper_onboarding": {
+      "default": false,
+      "title": "Normal Helper Onboarding",
+      "type": "boolean"
      },
      "operation_receipts": {
       "items": {
@@ -804,12 +828,18 @@
       "title": "Operation Receipts",
       "type": "array"
      },
+     "previous_links": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Previous Links",
+      "type": "array"
+     },
      "quality": {
       "title": "Quality",
       "type": "string"
      },
      "records": {
-      "default": [],
       "items": {},
       "title": "Records",
       "type": "array"
@@ -829,6 +859,7 @@
     "indexes": [
      "district",
      "IndexModel({'link': 1}, unique=True, name='link_1')",
+     "previous_links",
      "quality",
      "builder_id",
      [
@@ -3770,6 +3801,30 @@
     "use_state_management": true
    }
   },
+  "HelperBasePool": {
+   "schema": {
+    "properties": {
+     "_id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "picks": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Picks",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "_id"
+    ],
+    "title": "HelperBasePool",
+    "type": "object"
+   },
+   "settings": {
+    "name": "helper_base_pools"
+   }
+  },
   "HelperSequentialRun": {
    "schema": {
     "$defs": {
@@ -4594,6 +4649,40 @@
        "claimed_at"
       ],
       "title": "FinalScoutReminder",
+      "type": "object"
+     },
+     "HelperBaseAssignment": {
+      "properties": {
+       "assigned_at": {
+        "title": "Assigned At",
+        "type": "number"
+       },
+       "first_handoff_attempt_at": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "First Handoff Attempt At"
+       },
+       "layout_id": {
+        "$ref": "#/$defs/PydanticObjectId"
+       },
+       "link": {
+        "title": "Link",
+        "type": "string"
+       }
+      },
+      "required": [
+       "layout_id",
+       "link",
+       "assigned_at"
+      ],
+      "title": "HelperBaseAssignment",
       "type": "object"
      },
      "JsonValue": {},
@@ -5568,6 +5657,13 @@
       ],
       "default": null,
       "title": "Msg"
+     },
+     "normal_helper_assignments": {
+      "additionalProperties": {
+       "$ref": "#/$defs/HelperBaseAssignment"
+      },
+      "title": "Normal Helper Assignments",
+      "type": "object"
      },
      "old_msgs": {
       "items": {

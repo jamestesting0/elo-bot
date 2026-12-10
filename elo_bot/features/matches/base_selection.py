@@ -27,18 +27,19 @@ async def ensure_secondary_base_index(match: Match, side: int, primary: str, sec
 
     candidates = list(range(len(match.final_districts)))
     # Older partial selections have no saved assignment. Preserve their generated base qualities.
-    links = [base.link for base in participant.bases if base and base.expiration_date is None]
+    links = [base.link for base in participant.bases if base and base.expiration_date is None and not base.base_quality]
     layouts = await BaseLayout.find({"link": {"$in": links}}).to_list() if links else []
     qualities = {layout.link: layout.quality for layout in layouts}
     for index, base in enumerate(participant.bases):
-        if base is None or base.expiration_date is not None or base.link not in qualities:
+        if base is None or base.expiration_date is not None:
             continue
+        assigned_quality = base.base_quality or qualities.get(base.link)
         district = match.final_districts[index]
         primary_quality = district_base_quality(district, primary)
         secondary_quality = district_base_quality(district, secondary)
-        if qualities[base.link] not in (primary_quality, secondary_quality):
+        if assigned_quality not in (primary_quality, secondary_quality):
             continue
-        candidates = [seed for seed in candidates if qualities[base.link] == (
+        candidates = [seed for seed in candidates if assigned_quality == (
             secondary_quality if seed == index else primary_quality
         )]
     if not candidates:

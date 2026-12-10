@@ -35,6 +35,7 @@ from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.ids import LVL2_ROLES
 from elo_bot.core.finals import is_final_match
 from elo_bot.features.matches.messages import MatchMessageState
+from elo_bot.features.matches.base_history import HelperBaseHandoff
 from elo_bot.core.match_results import is_match_finished
 from elo_bot.features.base_store.presentation import unremoved_bases_notice
 from elo_bot.features.base_store.slots import get_participant_base_store
@@ -180,6 +181,7 @@ async def start_stored_bases(
             except FinalError as error:
                 await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
                 return
+            await HelperBaseHandoff(state.match, (request.player,)).record_attempt()
             outcome = await helper_base_store.host_war_match_on_stored_interactively(
                 runtime,
                 ctx,

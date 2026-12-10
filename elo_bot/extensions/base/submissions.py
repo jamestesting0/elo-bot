@@ -344,6 +344,7 @@ class BaseSubmissionCommands:
                                 await BaseLayout(
                                     id=resolution.base_id, district=submission.district, link=submission.link,
                                     image_url=submission.image_url, records=[], quality=resolution.quality,
+                                    normal_helper_onboarding=True,
                                     expiration_date=resolution.expiration_date,
                                     builder_id=resolution.accepted_builder_id,
                                     image_attachment=submission.image_attachment,

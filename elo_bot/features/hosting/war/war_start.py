@@ -21,6 +21,7 @@ from elo_bot.features.finals.hosting import accept_final_start
 from elo_bot.features.tokens.stake_publication import sync_stake_notes
 from elo_bot.core.finals import FinalError, is_final_match
 from elo_bot.features.matches import attack_bases
+from elo_bot.features.matches.base_history import HelperBaseHandoff
 from elo_bot.features.matches import resources
 
 
@@ -245,6 +246,7 @@ async def complete_war_start(
                     )
                 case unreachable:
                     assert_never(unreachable)
+            await HelperBaseHandoff(refreshed_match, (player,)).record_attempt()
             await ctx.send(response, suppress_embeds=True, ephemeral=True)
         case unreachable:
             assert_never(unreachable)

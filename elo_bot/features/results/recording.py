@@ -14,6 +14,7 @@ from elo_bot.discord.message_edits import edit_channel_message
 from elo_bot.features.players.match_choices import fetch_user_match_id_choices
 from elo_bot.core.finals import is_final_match
 from elo_bot.features.hosting.self_hosted.invitations import invite_eligible_players
+from elo_bot.features.matches.base_history import helper_assignment
 from elo_bot.features.results.manual import complete_manual_result, persist_manual_result
 from elo_bot.features.results.operations import (
     ResultOperationConflict,
@@ -311,10 +312,12 @@ async def record_base_stats(player_results: dict, match: Match):
             # record attack result
             now = operation.created_at if operation else datetime.now().timestamp()
             new_record = [opponent.user_id, stars, destruction, now]
+            assignment = helper_assignment(match, side, j)
+            identity = {"_id": assignment.layout_id} if assignment else {"link": base.link}
             if operation:
                 receipt = f"{operation.key}:base:{side}:{j}"
                 await BaseLayout.get_pymongo_collection().update_one(
-                    {"link": base.link, "operation_receipts": {"$ne": receipt}},
+                    {**identity, "operation_receipts": {"$ne": receipt}},
                     {
                         "$push": {"records": new_record},
                         "$max": {"expiration_date": now + 15 * 86400},
@@ -322,9 +325,7 @@ async def record_base_stats(player_results: dict, match: Match):
                     },
                 )
                 continue
-            await BaseLayout.find_one(
-                BaseLayout.link == base.link
-            ).update(
+            await BaseLayout.find_one(identity).update(
                 {
                     "$push": {"records": new_record},
                     "$max": {"expiration_date": now + 15 * 86400}

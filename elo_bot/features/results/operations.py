@@ -11,6 +11,7 @@ from elo_bot.features.results.records import remove_base_record
 from elo_bot.config.emojis import LOSS_EMOJI, WIN_EMOJI
 from elo_bot.core.parsing import get_destruction, get_stars
 from elo_bot.features.finals.persistence import transaction
+from elo_bot.features.matches.base_history import helper_assignment
 from elo_bot.features.tokens.ranked import apply_ranked_awards, protect_result, release_protections, reverse_ranked_awards
 from elo_bot.features.tokens.stakes import reconcile_stake
 from elo_bot.features.tokens.items import finish_use
@@ -134,7 +135,9 @@ async def begin_result_operation(
             for index, base in enumerate(participant.bases):
                 if not base or not opponent.result[index]:
                     continue
-                base_doc = await BaseLayout.find_one(BaseLayout.link == base.link)
+                assignment = helper_assignment(match, side, index)
+                base_doc = (await BaseLayout.get(assignment.layout_id) if assignment
+                            else await BaseLayout.find_one(BaseLayout.link == base.link))
                 if not base_doc:
                     continue
                 expected = [opponent.user_id, get_stars(opponent.result[index]), get_destruction(opponent.result[index])]

@@ -72,6 +72,7 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         self.bot.owner.send.assert_called_once()
         mock_delete_file.assert_called_once()
         mock_instance.insert.assert_called_once()
+        self.assertTrue(mock_base_layout.call_args.kwargs['normal_helper_onboarding'])
 
         # Check success message
         expected_msg = (f"{SUCCESS_EMOJI} You have successfully added a base for `Barbarian Camp`. "
@@ -153,7 +154,8 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
 
         query, update = stored.get_pymongo_collection.return_value.update_one.await_args.args
         self.assertEqual(query, {"_id": stored.id, "link": old_link, "expiration_date": 1_000})
-        self.assertEqual(update, {"$set": {"expiration_date": 2_000_000_000 + 15 * 86400, "link": new_link}})
+        self.assertEqual(update, {"$set": {"expiration_date": 2_000_000_000 + 15 * 86400, "link": new_link},
+                                  "$addToSet": {"previous_links": old_link}})
         self.assertEqual(stored.link, new_link)
         self.cog.send_base_renewal_log.assert_awaited_once_with(stored)
         ctx.send.assert_awaited_once_with(

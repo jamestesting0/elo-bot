@@ -84,6 +84,21 @@ One transaction updates live ratings and archives the original ratings; a standa
 any ratings change. If the bot says it could not verify a reset, check the latest season archive before issuing
 a fresh command. A fresh command is a new reset request, even if it uses the same dates.
 
+## Normal Helper base rotation
+
+Each district and effective tier has a counter in `helper_base_pools`. A replica-set transaction commits the
+match slots, layout assignment times, and counter increments together. The counter starts at zero on first use.
+Layouts with no rotation history use their latest dated defense, or their catalog creation time if none is known.
+Newly admitted public layouts get Fresh priority until they have 10 recorded defenses. Layouts already in the public
+catalog when this starts are eligible through Oldest. The attacker's encounter history takes precedence over the
+rotation turn. When they have already faced every eligible layout, the picker favors their least recent encounters.
+
+Saved assignments refer to the layout ID and preserve the original link. Renewal retains prior links on the layout.
+Existing defense records and completed Final results supply historical exposure. Normal Helper handoffs save the
+first attempt time on the assignment and update the attacker's layout history in one transaction before external
+delivery. Retries keep that timestamp, including after an uncertain delivery. An assignment removed before its
+handoff frees that attacker's active reservation. Historical exposures without recoverable records remain unknown.
+
 ## Token item activations
 
 Token item activations persist one record per copy. `activation_order` follows the wallet's version counter.

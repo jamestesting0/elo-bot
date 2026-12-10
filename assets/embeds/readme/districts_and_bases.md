@@ -21,4 +21,6 @@ The bot picks community bases based on Elo:
 - **Great:** 1100-1199 Elo
 - **Excellent:** 1200+ Elo
 
+Each district and tier gives three turns to newly added bases until they earn 10 recorded defenses, then one to the longest-waiting base. The bot prefers bases you've never faced, then bases you faced longest ago.
+
 *To contribute bases, use **Base Building** on the Elo information post.*

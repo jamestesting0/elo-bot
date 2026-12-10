@@ -1,6 +1,6 @@
 import asyncio
 from datetime import datetime, timezone
-from unittest.mock import MagicMock, AsyncMock, patch, PropertyMock, ANY, call
+from unittest.mock import MagicMock, AsyncMock, patch, PropertyMock, call
 from aiohttp import web
 import anyio
 import interactions as ipy
@@ -797,7 +797,7 @@ class TestMatchCommands(MatchCommandsCase):
                     "elo_bot.features.hosting.live.helper_live.live_eligibility.clan_has_all_base_store_slots",
                     new=AsyncMock(return_value=True),
                 ) as live_slots,
-                patch_sites(('elo_bot.extensions.match.base_store.choose_bases', 'elo_bot.features.matches.attack_bases.choose_bases'),
+                patch("elo_bot.features.matches.attack_bases.choose_live_bases",
                       new=AsyncMock(side_effect=choose_side)),
                 patch("elo_bot.features.hosting.live.helper_live.confirm_helper_availability",
                       new=AsyncMock(side_effect=confirm_eta)),
@@ -828,7 +828,7 @@ class TestMatchCommands(MatchCommandsCase):
         side0.release.assert_called_once_with()
         side1.release.assert_called_once_with()
         self.assertEqual(events, [
-            "reserve-0", "reserve-1", "reserve-clan", "choose", "choose",
+            "reserve-0", "reserve-1", "reserve-clan", "choose",
             "eta", "local-start", "runner",
         ])
         runner.assert_awaited_once()
@@ -902,7 +902,7 @@ class TestMatchCommands(MatchCommandsCase):
                     "elo_bot.features.hosting.live.helper_live.live_eligibility.clan_has_all_base_store_slots",
                     new=AsyncMock(return_value=True),
                 ),
-                patch_sites(('elo_bot.extensions.match.base_store.choose_bases', 'elo_bot.features.matches.attack_bases.choose_bases'),
+                patch("elo_bot.features.matches.attack_bases.choose_live_bases",
                       new=AsyncMock(side_effect=choose_side)) as choose,
                 patch_sites(('elo_bot.extensions.match.hosting.available_resource_clans_text', 'elo_bot.features.matches.resources.available_resource_clans_text'),
                       new=AsyncMock(return_value="available clans")),
@@ -920,13 +920,13 @@ class TestMatchCommands(MatchCommandsCase):
                     release_choose.set()
 
         self.assertEqual(loser_choose_count, 1)
-        self.assertEqual(choose.await_count, 2)
+        choose.assert_awaited_once_with(match)
         eta.assert_awaited_once()
         start.assert_awaited_once()
         self.assertIsInstance(start.await_args.args[2].reservations, live_reservations.LiveStartReservations)
         runner.assert_awaited_once()
         abort.assert_not_awaited()
-        self.assertEqual(bot.fetch_user.await_count, 2)
+        bot.fetch_user.assert_not_awaited()
         loser_ctx.send.assert_awaited_once()
         self.assertFalse(resources_module.RESOURCE_MATCH_SIDE_LOCKS[("TOKEN", 0)].locked())
         self.assertFalse(resources_module.RESOURCE_MATCH_SIDE_LOCKS[("TOKEN", 1)].locked())
@@ -1057,8 +1057,8 @@ class TestMatchCommands(MatchCommandsCase):
             player1_elo=1200, player2_elo=1100, requested_by="999",
         )
 
-        async def choose_side(_token, _player, opponent, **_kwargs):
-            events.append("choose-p2" if opponent is player2_user else "choose-p1")
+        async def choose_pair(_match):
+            events.append("choose-pair")
             return match
 
         async def start_side(*_args, **_kwargs):
@@ -1075,8 +1075,8 @@ class TestMatchCommands(MatchCommandsCase):
                         "elo_bot.features.hosting.live.helper_live.live_eligibility.clan_has_all_base_store_slots",
                         new=AsyncMock(return_value=True),
                     ),
-                    patch_sites(('elo_bot.extensions.match.base_store.choose_bases', 'elo_bot.features.matches.attack_bases.choose_bases'),
-                          new=AsyncMock(side_effect=choose_side)),
+                    patch("elo_bot.features.matches.attack_bases.choose_live_bases",
+                          new=AsyncMock(side_effect=choose_pair)),
                     patch("elo_bot.features.hosting.live.helper_live.Match.find_one", new=AsyncMock(return_value=match)),
                     patch("elo_bot.features.hosting.live.helper_live.live_start.start_live_match",
                           new=AsyncMock(side_effect=start_side)),
@@ -1087,7 +1087,7 @@ class TestMatchCommands(MatchCommandsCase):
             await runner.cleanup()
 
         self.assertEqual(events, [
-            "choose-p2", "choose-p1", "eta", "live-start", "post", "poll-running", "poll-succeeded",
+            "choose-pair", "eta", "live-start", "post", "poll-running", "poll-succeeded",
         ])
         self.assertEqual(request_api_key, "test-key")
         self.assertEqual(request_payload, {
@@ -1350,7 +1350,7 @@ class TestMatchCommands(MatchCommandsCase):
     @patch('elo_bot.features.matches.resources.occupy_clan', new_callable=AsyncMock)
     @patch_sites(('elo_bot.extensions.match.result_store.free_clan', 'elo_bot.extensions.match.dashboards.free_clan', 'elo_bot.features.matches.resources.free_clan'), new_callable=AsyncMock)
     @patch_sites(('elo_bot.features.matches.thread_cleanup.clear_match_base_stores', 'elo_bot.extensions.match.results.clear_match_base_stores'), new_callable=AsyncMock)
-    @patch_sites(('elo_bot.extensions.match.bases.assign_bases', 'elo_bot.features.matches.attack_bases.assign_bases'), new_callable=AsyncMock)
+    @patch('elo_bot.features.matches.attack_bases.choose_live_bases', new_callable=AsyncMock)
     @patch_sites(('elo_bot.extensions.match.results.choose_tip', 'elo_bot.extensions.match.hosting.choose_tip', 'elo_bot.extensions.match.settings.choose_tip', 'elo_bot.features.matches.tips.choose_tip'), new_callable=AsyncMock)
     @patch_sites(('elo_bot.extensions.match.base_store.is_clan_available', 'elo_bot.extensions.match.hosting.is_clan_available'), new_callable=AsyncMock)
     @patch('elo_bot.extensions.match.hosting.is_raid_weekend', return_value=False)
@@ -1358,7 +1358,7 @@ class TestMatchCommands(MatchCommandsCase):
     @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))
     async def test_match_start_updates_occupancy_before_discord_side_effects(
             self, mock_match, mock_player, _mock_is_raid_weekend, mock_is_clan_available, mock_choose_tip,
-            mock_assign_bases, mock_clear_base_stores, mock_free_clan, mock_occupy_clan,
+            mock_choose_live_bases, mock_clear_base_stores, mock_free_clan, mock_occupy_clan,
             _mock_remove_helper_task, mock_clan_find):
         # Given a valid unstarted match and an available replacement clan.
         ctx = MagicMock(spec=ipy.SlashContext)
@@ -1513,8 +1513,7 @@ class TestMatchCommands(MatchCommandsCase):
         mock_free_clan.assert_awaited_once_with("#OLD", expected_thread=str(match.thread))
         mock_occupy_clan.assert_awaited_once_with(match, 0, 1)
         self.assertEqual(collection.update_one.await_args.args[0]["old_msgs.0"], 777)
-        self.assertEqual(mock_assign_bases.await_args_list[0].args[:4], (ANY, "TOKEN", 1, 0))
-        self.assertEqual(mock_assign_bases.await_args_list[1].args[:4], (ANY, "TOKEN", 0, 1))
+        mock_choose_live_bases.assert_awaited_once_with(match)
         self.assertEqual(match.persistent_host_clans[0], "#CLAN")
         mock_clear_base_stores.assert_not_awaited()
         self.assertEqual(public_channel.send.await_args.args[0], "tip")

@@ -24,6 +24,13 @@ class BaseLink(BaseModel):
     scout_view: bool = False
 
 
+class HelperBaseAssignment(BaseModel):
+    layout_id: PydanticObjectId
+    link: str
+    assigned_at: float
+    first_handoff_attempt_at: float | None = None
+
+
 class BaseStore(BaseModel):
     clan_tag: str
     slot: str
@@ -143,6 +150,7 @@ class Match(Document):
     stream_url: str | None = None
     primary_base_quality: Optional[str] = None
     secondary_base_quality: Optional[str] = None
+    normal_helper_assignments: dict[str, HelperBaseAssignment] = Field(default_factory=dict)
     base_submission: Optional[bool] = True
     submitters: conlist(Optional[str], min_length=2, max_length=2) = Field(
         default_factory=lambda: [None, None]

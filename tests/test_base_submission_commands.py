@@ -230,6 +230,7 @@ class TestBaseSubmissionCommands(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(base_layout.call_args.kwargs["quality"], "Great")
         self.assertEqual(base_layout.call_args.kwargs["image_url"], "https://cdn.example/review.webp")
         self.assertEqual(base_layout.call_args.kwargs["records"], [])
+        self.assertTrue(base_layout.call_args.kwargs["normal_helper_onboarding"])
         self.assertEqual(base_layout.call_args.kwargs["builder_id"], "456")
         created.insert.assert_awaited_once()
         notification = submitter.send.await_args.kwargs["embed"]

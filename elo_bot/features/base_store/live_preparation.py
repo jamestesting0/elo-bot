@@ -11,7 +11,7 @@ from elo_bot.features.results.operations import result_input_error
 from elo_bot.core.match_results import is_match_finished
 from elo_bot.features.matches.timing import hosting_started
 from elo_bot.db import BaseStore, Match
-from elo_bot.core.finals import FinalError
+from elo_bot.core.finals import FinalError, is_final_match
 from elo_bot.features.matches.controls import update_match
 
 
@@ -39,8 +39,11 @@ async def prepare_live_storage(
         if [p.user_id for p in match.participants] != [p.user_id for p in source.participants]:
             return BaseStorePreparationFailure(f"{ERROR_EMOJI} The match participants changed. Storage was not started.")
         try:
-            for index in (0, 1):
-                await runtime._base_store_choose_bases(match, index)
+            if is_final_match(match):
+                for index in (0, 1):
+                    await runtime._base_store_choose_bases(match, index)
+            else:
+                await runtime._base_store_choose_bases(match, None)
         except FinalError as error:
             return BaseStorePreparationFailure(f"{ERROR_EMOJI} {error}")
         match = await Match.find_one({"token": source.token, "thread": source.thread})

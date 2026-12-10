@@ -46,6 +46,7 @@ from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.db.match_models import ExpectedLiveStartState
 from elo_bot.features.matches.timing import hosting_started
 from elo_bot.features.matches import attack_bases
+from elo_bot.features.matches.base_history import HelperBaseHandoff
 from elo_bot.features.matches import resources
 from elo_bot.features.matches import tips
 
@@ -302,8 +303,11 @@ async def complete_live_start(
             components=spectate_controls, public_channel=channel,
         )
 
-    await attack_bases.assign_bases(bot, match_doc.token, 1, 0)
-    await attack_bases.assign_bases(bot, match_doc.token, 0, 1)
+    if is_final_match(match_doc):
+        await attack_bases.assign_bases(bot, match_doc.token, 1, 0)
+        await attack_bases.assign_bases(bot, match_doc.token, 0, 1)
+    else:
+        await attack_bases.choose_live_bases(match_doc)
     for player in range(len(match_doc.participants)):
         if not await mark_store_reserved(bot, match_doc, player):
             raise BaseStoreMessageConflict("The match started, but its held base-slot message could not be updated.")
@@ -314,6 +318,7 @@ async def complete_live_start(
         case AutomaticLiveStartReply():
             pass
         case ManualLiveStartReply(slot_instruction=slot_instruction, stored=True):
+            await HelperBaseHandoff(match_doc, (0, 1)).record_attempt()
             await ctx.send(
                 f"{SUCCESS_EMOJI} Successfully started the match! Use the stored bases."
                 f"{slot_instruction}", ephemeral=True,
@@ -326,6 +331,7 @@ async def complete_live_start(
                     player1_bases.append(f"[{district}]({match_doc.participants[0].bases[index].link})")
                 if match_doc.participants[1].bases[index]:
                     player2_bases.append(f"[{district}]({match_doc.participants[1].bases[index].link})")
+            await HelperBaseHandoff(match_doc, (0, 1)).record_attempt()
             await ctx.send(
                 f"{SUCCESS_EMOJI} Successfully started the match! Please set the players' bases "
                 f"in the correct clan and slot.\n\n"

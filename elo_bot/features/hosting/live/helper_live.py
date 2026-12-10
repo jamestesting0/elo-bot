@@ -7,6 +7,7 @@ import coc
 import interactions as ipy
 
 from elo_bot.core.match_results import is_match_finished
+from elo_bot.core.finals import is_final_match
 import elo_bot.features.hosting.live.eligibility as live_eligibility
 import elo_bot.features.hosting.live.live_reservations as live_reservations
 import elo_bot.features.hosting.live.live_start as live_start
@@ -24,6 +25,7 @@ from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.db import Match
 from elo_bot.features.matches import attack_bases
 from elo_bot.features.matches import resources
+from elo_bot.features.matches.base_history import HelperBaseHandoff
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,20 +145,15 @@ async def host_live_automatically(
                     ephemeral=True,
                 )
                 return
-            player1_user = await runtime.bot.fetch_user(request.match.participants[0].user_id)
-            player2_user = await runtime.bot.fetch_user(request.match.participants[1].user_id)
-            await attack_bases.choose_bases(
-                str(request.match.token),
-                player1_user,
-                player2_user,
-                return_match_data=True,
-            )
-            await attack_bases.choose_bases(
-                str(request.match.token),
-                player2_user,
-                player1_user,
-                return_match_data=True,
-            )
+            if is_final_match(request.match):
+                player1_user = await runtime.bot.fetch_user(request.match.participants[0].user_id)
+                player2_user = await runtime.bot.fetch_user(request.match.participants[1].user_id)
+                await attack_bases.choose_bases(str(request.match.token), player1_user, player2_user,
+                                                return_match_data=True)
+                await attack_bases.choose_bases(str(request.match.token), player2_user, player1_user,
+                                                return_match_data=True)
+            else:
+                await attack_bases.choose_live_bases(request.match)
         match_doc = await Match.find_one({"token": str(request.match.token)})
         if match_doc is None:
             await ctx.send(f"{ERROR_EMOJI} Unable to fetch a valid match.", ephemeral=True)
@@ -261,6 +258,7 @@ async def host_live_automatically(
                 started_message=started_message,
                 abort_started=abort_started,
                 public_progress=request.public_progress,
+                handoff=HelperBaseHandoff(match_doc, (0, 1)),
             ),
         )
     finally:
@@ -335,5 +333,6 @@ async def host_live_district_automatically(
                 else frozenset()
             ),
             public_progress=request.public_progress,
+            handoff=HelperBaseHandoff(match_doc, (0, 1), request.district),
         ),
     )

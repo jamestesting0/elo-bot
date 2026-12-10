@@ -12,8 +12,12 @@ class BaseLayout(Document):
     district: str
     link: str = Field(unique=True)
     image_url: str
-    records: list = []
+    records: list = Field(default_factory=list)
     operation_receipts: list[str] = Field(default_factory=list)
+    previous_links: list[str] = Field(default_factory=list)
+    normal_helper_onboarding: bool = False
+    last_normal_helper_assignment: float | None = None
+    normal_helper_handoffs: dict[str, float] = Field(default_factory=dict)
     expiration_date: float
     builder_id: Optional[str] = None
     quality: str
@@ -27,6 +31,7 @@ class BaseLayout(Document):
         indexes = [
             "district",
             IndexModel([("link", 1)], unique=True),
+            "previous_links",
             "quality",
             "builder_id",
             [("district", 1), ("quality", 1)],
@@ -34,6 +39,14 @@ class BaseLayout(Document):
             *BASE_FINGERPRINT_INDEXES,
         ]
         use_state_management = True
+
+
+class HelperBasePool(Document):
+    id: str
+    picks: int = Field(default=0, ge=0)
+
+    class Settings:
+        name = "helper_base_pools"
 
 
 class MatchDistrictStats(BaseModel):

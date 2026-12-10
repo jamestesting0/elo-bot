@@ -269,8 +269,8 @@ class TestSelfCommands(unittest.IsolatedAsyncioTestCase):
         async def get_player(tag):
             return accounts[tag]
 
-        async def choose(_token, attacker, _defender, **_kwargs):
-            self.events.append("choose-p2" if str(attacker.id) == REQUESTER_ID else "choose-p1")
+        async def choose(_match):
+            self.events.append("choose-pair")
             return match
 
         async def start(*_args):
@@ -303,7 +303,7 @@ class TestSelfCommands(unittest.IsolatedAsyncioTestCase):
                     "elo_bot.features.hosting.live.helper_live.live_eligibility.clan_has_all_base_store_slots",
                     new=AsyncMock(return_value=True),
                 ), \
-                patch_sites(('elo_bot.extensions.match.base_store.choose_bases', 'elo_bot.features.matches.attack_bases.choose_bases'), new=choose), \
+                patch("elo_bot.features.matches.attack_bases.choose_live_bases", new=choose), \
                 patch("elo_bot.features.hosting.live.helper_live.live_start.start_live_match", new=start), \
                 patch("elo_bot.features.hosting.live.helper_live.live_start.abort_live_start", new=abort), \
                 patch(
@@ -494,7 +494,7 @@ class TestSelfCommands(unittest.IsolatedAsyncioTestCase):
     async def test_self_host_live_accept_uses_original_requester_and_exact_http_payload(self) -> None:
         ctx, _match, _request_message, progress_message, abort, eta = await self.invoke_live_accept()
         self.assertEqual(self.events, [
-            "choose-p2", "choose-p1", "live-start", "post", "poll-running", "poll-succeeded",
+            "choose-pair", "live-start", "post", "poll-running", "poll-succeeded",
         ])
         self.assertEqual(self.request_api_key, "test-key")
         self.assertFalse(self.post_match_is_war)
@@ -770,7 +770,7 @@ class TestSelfCommands(unittest.IsolatedAsyncioTestCase):
         abort.assert_awaited_once()
         self.assertEqual(abort.await_args.args[1].message.id, 999)
         self.assertIn("Match aborted", progress_message.edit.await_args.kwargs["content"])
-        self.assertEqual(self.events, ["choose-p2", "choose-p1", "live-start", "post", "poll-failed"])
+        self.assertEqual(self.events, ["choose-pair", "live-start", "post", "poll-failed"])
         ctx.edit.assert_not_awaited()
 
     async def invoke(

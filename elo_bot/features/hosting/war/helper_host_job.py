@@ -10,6 +10,7 @@ from typing import Final, Protocol, assert_never
 import aiohttp
 import anyio
 import interactions as ipy
+from pymongo.errors import PyMongoError
 
 from elo_bot.features.hosting.helper_progress import HelperProgressEdits
 
@@ -17,6 +18,7 @@ from elo_bot.discord.message_edits import edit_channel_message
 from elo_bot.discord.interactions import refuse_other_user
 from elo_bot.features.base_store.publication import BaseStoreMessageConflict
 from elo_bot.features.hosting.war.confirmation import confirm_helper_queue
+from elo_bot.features.matches.base_history import HelperBaseHandoff
 from elo_bot.integrations.helper_api import (
     HelperEta,
     HelperEtaFailure,
@@ -70,6 +72,7 @@ class HelperHostJobRequest:
     abort_started: AbortStartedHost | None = None
     on_success: HostSuccessHook | None = None
     public_progress: bool = False
+    handoff: HelperBaseHandoff | None = None
 
     def __post_init__(self) -> None:
         if (self.started_message is None) != (self.abort_started is None):
@@ -135,6 +138,14 @@ async def run_helper_host_job(
         ctx: HelperHostContext,
         request: HelperHostJobRequest,
 ) -> None:
+    if request.handoff:
+        try:
+            await request.handoff.record_attempt()
+        except PyMongoError:
+            logging.exception("Unable to record the Helper base handoff")
+            notice = await _failure_cleanup_notice(request)
+            await ctx.send(f"{ERROR_EMOJI} Unable to prepare the bases for Helper.{notice}", ephemeral=True)
+            return
     timeout = aiohttp.ClientTimeout(total=30)
     async with aiohttp.ClientSession(timeout=timeout) as session:
         poller = HelperJobPoller(runtime.helper_api_base_url, runtime.helper_api_key)

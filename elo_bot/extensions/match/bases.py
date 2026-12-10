@@ -8,7 +8,6 @@ import interactions as ipy
 from pymongo import ReturnDocument
 import validators
 from beanie import PydanticObjectId
-from beanie.odm.operators.find.comparison import In
 from interactions import utils
 
 from elo_bot.discord.message_edits import edit_channel_message
@@ -44,6 +43,7 @@ from elo_bot.features.finals.scout_images import store_scout_image
 from elo_bot.features.finals.scout_ui import scout_forward_text, scout_opening_text, scout_panel
 from elo_bot.features.finals.scouting import FINAL_BASES_LOCKED, scheduled_scout_opens_at, scout_opens_at
 from elo_bot.features.matches.attack_bases import assign_bases
+from elo_bot.features.matches.base_history import HelperBaseHandoff
 from elo_bot.features.matches.messages import (
     match_message_embeds,
 )
@@ -948,13 +948,13 @@ class MatchBaseCommands:
         # for mentions
         player_user = await self.bot.fetch_user(participant.user_id)
 
-        # helper bases data (unchanged JSON file)
         current_base_links = [b.link for b in participant.bases if b]
         helper_docs = await BaseLayout.find(
-            In(BaseLayout.link, current_base_links),
+            {"$or": [{"link": {"$in": current_base_links}}, {"previous_links": {"$in": current_base_links}}]},
             BaseLayout.quality != "Private"
         ).to_list()
-        helper_links = {doc.link for doc in helper_docs}
+        helper_links = {link for doc in helper_docs for link in (doc.link, *doc.previous_links)}
+        hide_helper_bases = viewer_is_player and not viewer_is_host and str(ctx.author.id) != str(self.bot.owner.id)
 
         embeds = []
         index = -1
@@ -971,10 +971,7 @@ class MatchBaseCommands:
                 embed.set_image(UNAVAILABLE_IMAGE)
                 embed.description = f"{IMPORTANT_EMOJI} Base missing.\n"
             else:
-                if (base.link in helper_links
-                        and viewer_is_player
-                        and not viewer_is_host
-                        and str(ctx.author.id) != str(self.bot.owner.id)):
+                if hide_helper_bases and (base.base_quality or base.link in helper_links):
                     embed.set_image(UNAVAILABLE_IMAGE)
                     embed.description = "This is a helpers' base"
                 else:
@@ -983,4 +980,6 @@ class MatchBaseCommands:
 
             embeds.append(embed)
 
+        if not hide_helper_bases:
+            await HelperBaseHandoff(match, (1 - p_idx,)).record_attempt()
         await ctx.send(f"Here are {player_user.mention}'s Bases", embeds=embeds, ephemeral=True)

@@ -7,9 +7,11 @@ import random
 import unittest
 from unittest.mock import MagicMock, AsyncMock, patch
 import interactions as ipy
+from beanie import PydanticObjectId
 
 from elo_bot.extensions.match import MatchCommands
 from elo_bot.features.matches.attack_bases import choose_bases
+from elo_bot.features.matches import attack_bases, helper_base_rotation
 from elo_bot.db import Player, Queue
 from elo_bot.config.ids import BOT_ID
 from tests._patch_sites import patch_sites
@@ -107,10 +109,16 @@ class MatchCommandsCase(unittest.IsolatedAsyncioTestCase):
     @staticmethod
     def make_layout(link: str, records=None):
         layout = MagicMock()
+        layout.id = PydanticObjectId()
         layout.link = link
         layout.image_url = f"https://example.test/{link}.png"
         layout.quality = "Good"
         layout.records = list(records or [])
+        layout.previous_links = []
+        layout.normal_helper_onboarding = True
+        layout.last_normal_helper_assignment = None
+        layout.normal_helper_handoffs = {}
+        layout.builder_id = None
         return layout
 
     async def run_choose_bases_with_layouts(
@@ -127,30 +135,42 @@ class MatchCommandsCase(unittest.IsolatedAsyncioTestCase):
             participants=[player_participant, opponent_participant],
             final_districts=[district],
             token="TOKEN",
+            id=PydanticObjectId(), normal_helper_assignments={}, result_operation=None,
+            recorded_match_id=None, is_autowin=False,
         )
-        match.save_changes = AsyncMock()
 
         layouts_query = MagicMock()
         layouts_query.project.return_value.to_list = AsyncMock(return_value=layouts)
         matches_query = MagicMock()
         matches_query.to_list = AsyncMock(return_value=[])
 
-        with patch_sites(('elo_bot.features.hosting.war.war_start.Player', 'elo_bot.extensions.match.queue.Player', 'elo_bot.extensions.match.lifecycle.Player', 'elo_bot.extensions.match.results.Player', 'elo_bot.extensions.match.hosting.Player', 'elo_bot.features.queue.state.Player', 'elo_bot.features.queue.matching.Player', 'elo_bot.features.matches.lifecycle.Player', 'elo_bot.features.matches.attack_bases.Player', 'elo_bot.features.results.recording.Player')) as mock_player, \
-                patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match')) as mock_match, \
-                patch_sites(('elo_bot.extensions.match.bases.BaseLayout', 'elo_bot.features.matches.attack_bases.BaseLayout', 'elo_bot.features.results.recording.BaseLayout')) as mock_base_layout, \
-                patch('elo_bot.features.matches.attack_bases.NotIn', side_effect=lambda *args: args), \
-                patch_sites(('elo_bot.features.matches.lifecycle.get_base_quality', 'elo_bot.features.matches.attack_bases.get_base_quality'), return_value=qualities), \
-                patch_sites(('elo_bot.features.matches.lifecycle.random.randint', 'elo_bot.features.matches.attack_bases.random.randint'), return_value=2), \
-                patch_sites(('elo_bot.features.matches.lifecycle.random.choices', 'elo_bot.features.matches.attack_bases.random.choices'), wraps=random.Random(1).choices) as mock_choices:
+        async def run_transaction(action):
+            return await action(None)
+
+        with (
+            patch.object(attack_bases, 'Player') as mock_player,
+            patch.object(attack_bases, 'Match') as mock_match,
+            patch.object(helper_base_rotation, 'Match', mock_match),
+            patch.object(helper_base_rotation, 'BaseLayout') as mock_base_layout,
+            patch.object(helper_base_rotation, 'HelperBasePool') as pool,
+            patch.object(helper_base_rotation, 'transaction', side_effect=run_transaction),
+            patch.object(helper_base_rotation, 'final_base_history', new=AsyncMock(return_value=({}, {}))),
+            patch.object(attack_bases, 'get_base_quality', return_value=qualities),
+            patch.object(helper_base_rotation.random, 'choices', wraps=random.Random(1).choices) as mock_choices,
+        ):
             mock_player.find_one = AsyncMock(side_effect=[MagicMock(), MagicMock()])
             mock_match.find_one = AsyncMock(return_value=match)
+            mock_match.get = AsyncMock(return_value=match)
             mock_match.find.return_value = matches_query
-            mock_base_layout.expiration_date.__gt__.return_value = "unexpired"
-            mock_base_layout.quality.__eq__.side_effect = lambda value: ("quality", value)
+            mock_match.get_pymongo_collection.return_value.update_one = AsyncMock(
+                return_value=MagicMock(matched_count=1),
+            )
             mock_base_layout.find.return_value = layouts_query
-
+            mock_base_layout.get_pymongo_collection.return_value.update_many = AsyncMock(
+                return_value=MagicMock(matched_count=1),
+            )
+            pool.get = AsyncMock(return_value=None)
+            pool.get_pymongo_collection.return_value.update_one = AsyncMock()
             result = await choose_bases("TOKEN", player, opponent)
-
-        match.save_changes.assert_awaited_once()
         self.mock_base_layout = mock_base_layout
         return result, opponent_participant, mock_choices

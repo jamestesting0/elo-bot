@@ -66,7 +66,7 @@ class TestBaseRenewalCommands(unittest.IsolatedAsyncioTestCase):
         mock_base_layout.find_one.assert_awaited_once_with({"link": old_link})
         self.assertEqual(base.get_pymongo_collection.return_value.update_one.await_args.args[1], {"$set": {
             "expiration_date": 2_000_000_000 + 15 * 86400, "link": new_link,
-        }})
+        }, "$addToSet": {"previous_links": old_link}})
         self.bot.fetch_channel.assert_awaited_once_with(BASE_RENEWAL_LOGS_CHANNEL)
         self.renewal_logs_channel.send.assert_awaited_once()
         renewal_embed = self.renewal_logs_channel.send.await_args.kwargs["embed"].to_dict()

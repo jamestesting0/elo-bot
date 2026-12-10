@@ -81,10 +81,12 @@ async def renew_base_link(base: BaseLayout, new_link: str | None) -> bool:
     Two staff renewing the same base cannot both apply; False means another renewal got there first.
     """
     changes = {"expiration_date": datetime.now().timestamp() + 15 * 86400}
+    update = {"$set": changes}
     if new_link:
         changes["link"] = new_link
+        update["$addToSet"] = {"previous_links": base.link}
     renewed = await base.get_pymongo_collection().update_one(
-        {"_id": base.id, "link": base.link, "expiration_date": base.expiration_date}, {"$set": changes},
+        {"_id": base.id, "link": base.link, "expiration_date": base.expiration_date}, update,
     )
     if renewed.matched_count == 0:
         return False
@@ -275,11 +277,14 @@ class BaseManagementCommands:
         expiration_ts = datetime.now().timestamp() + 15 * 86400
         existing_base = await BaseLayout.find_one(BaseLayout.link == base_link)
         if existing_base:
+            metadata = {
+                "expiration_date": expiration_ts, "builder_id": str(builder.id) if builder else None,
+                "quality": base_quality,
+            }
+            if existing_base.quality == "Private":
+                metadata["normal_helper_onboarding"] = True
             await replace_source(existing_base, file_msg.attachments[0].url, district,
-                                 attachment=attachment_identity(file_msg), metadata={
-                                     "expiration_date": expiration_ts, "builder_id": str(builder.id) if builder else None,
-                                     "quality": base_quality,
-                                 })
+                                 attachment=attachment_identity(file_msg), metadata=metadata)
         else:
             new_base = BaseLayout(
                 district=district,
@@ -289,6 +294,7 @@ class BaseManagementCommands:
                 expiration_date=expiration_ts,
                 builder_id=str(builder.id) if builder else None,
                 quality=base_quality,
+                normal_helper_onboarding=True,
                 image_attachment=attachment_identity(file_msg),
                 fingerprint_extraction=ExtractionState(source_revision=0, pipeline_id=PIPELINE_ID),
             )
@@ -437,6 +443,8 @@ class BaseManagementCommands:
         lines = []
         if quality is not None:
             changes["quality"] = quality
+            if base.quality == "Private":
+                changes["normal_helper_onboarding"] = True
             lines.append(f"**Quality:** {base.quality} → {quality}")
         if builder is not None:
             builder_id = None if builder.bot else str(builder.id)

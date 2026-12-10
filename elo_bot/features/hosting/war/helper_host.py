@@ -25,6 +25,7 @@ from elo_bot.features.base_store.start import StoredStartState
 from elo_bot.db import Match, Player
 from elo_bot.features.matches import attack_bases
 from elo_bot.features.matches import resources
+from elo_bot.features.matches.base_history import HelperBaseHandoff
 from elo_bot.core.finals import is_final_match
 
 
@@ -179,6 +180,7 @@ async def host_war_automatically(
             started_message=started_message,
             abort_started=abort_started,
             on_success=schedule_result_store,
+            handoff=HelperBaseHandoff(match_doc, (request.player,)),
         ),
     )
 
@@ -268,5 +270,6 @@ async def host_war_district_automatically(
             create_request=create_request,
             requester_id=request.requested_by,
             public_progress=request.public_progress,
+            handoff=HelperBaseHandoff(match_doc, (request.player,), request.district),
         ),
     )

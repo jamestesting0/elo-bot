@@ -1,7 +1,8 @@
 from unittest.mock import MagicMock, AsyncMock, patch
 import interactions as ipy
-from elo_bot.db import Match, OverrideCode
+from elo_bot.db import BaseLink, Match, OverrideCode
 from elo_bot.config.ids import BOT_ID
+from elo_bot.config.presentation import UNAVAILABLE_IMAGE
 from tests._patch_sites import patch_sites
 from tests._match_commands_case import MatchCommandsCase
 
@@ -138,7 +139,7 @@ class TestMatchCommands(MatchCommandsCase):
 
     @patch_sites(('elo_bot.extensions.match.bases.BaseLayout', 'elo_bot.features.matches.attack_bases.BaseLayout', 'elo_bot.features.results.recording.BaseLayout'))
     @patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))
-    async def test_match_base_view_success(self, mock_match, mock_base_layout):
+    async def test_match_base_view_shows_hidden_helper_base_images_only_in_finals(self, mock_match, mock_base_layout):
         # Setup
         ctx = MagicMock(spec=ipy.SlashContext)
         ctx.author.id = 123
@@ -147,25 +148,33 @@ class TestMatchCommands(MatchCommandsCase):
         ctx.channel.id = 999
 
         # Mock Match
-        mock_match_doc = MagicMock()
-        mock_match_doc.participants = [
-            MagicMock(user_id="123", bases=[MagicMock(link="http://link", image="http://image")]),
-            MagicMock(user_id="456")
+        image = "https://example.com/layout.png"
+        assigned = BaseLink(link="https://example.com/assigned", image=image, base_quality="Excellent")
+        previous = BaseLink(link="https://example.com/previous", image=image)
+        submitted = BaseLink(link="https://example.com/submitted", image=image)
+        match_doc = MagicMock(is_war=False, hosts=[None, None])
+        match_doc.participants = [
+            MagicMock(user_id="123", bases=[assigned, previous, submitted]),
+            MagicMock(user_id="456", bases=[BaseLink(link="https://example.com/opponent", image=image)]),
         ]
-        mock_match_doc.final_districts = ["Barbarian Camp"]
-        mock_match.find_one = AsyncMock(return_value=mock_match_doc)
+        match_doc.final_districts = ["Barbarian Camp", "Builder's Workshop", "Dragon Cliffs"]
+        mock_match.find_one = AsyncMock(return_value=match_doc)
 
-        # Mock BaseLayout
-        mock_base_layout.find.return_value.to_list = AsyncMock(return_value=[])
+        renewed = MagicMock(link="https://example.com/current", previous_links=[previous.link])
+        mock_base_layout.find.return_value.to_list = AsyncMock(return_value=[renewed])
 
-        # Execute
-        await self.cog.match_base_view.callback(ctx)
-
-        # Verify
-        mock_base_layout.find.assert_called()
-        ctx.send.assert_called()
-        self.assertIn("Here are", ctx.send.call_args[0][0])
-        self.assertIsInstance(ctx.send.call_args[1]['embeds'][0], ipy.Embed)
+        for match_format, helper_image in ((None, UNAVAILABLE_IMAGE), ("elo_final_seven", image)):
+            with self.subTest(match_format=match_format):
+                match_doc.format = match_format
+                await self.cog.match_base_view.callback.func(self.cog, ctx, player=1)
+                response = ctx.send.await_args.kwargs
+                self.assertTrue(response["ephemeral"])
+                assigned_embed, previous_embed, submitted_embed = response["embeds"]
+                for embed, base in ((assigned_embed, assigned), (previous_embed, previous)):
+                    self.assertEqual(embed.image.url, helper_image)
+                    self.assertNotIn(base.link, embed.description)
+                self.assertEqual(submitted_embed.image.url, image)
+                self.assertEqual(submitted_embed.description, f"[Base Link]({submitted.link})")
 
     @patch.object(OverrideCode, "is_valid", new_callable=AsyncMock)
     @patch_sites(('elo_bot.extensions.match.bases.BaseLayout', 'elo_bot.features.matches.attack_bases.BaseLayout', 'elo_bot.features.results.recording.BaseLayout'))

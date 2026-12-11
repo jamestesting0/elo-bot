@@ -972,7 +972,7 @@ class MatchBaseCommands:
                 embed.description = f"{IMPORTANT_EMOJI} Base missing.\n"
             else:
                 if hide_helper_bases and (base.base_quality or base.link in helper_links):
-                    embed.set_image(UNAVAILABLE_IMAGE)
+                    embed.set_image(base.image if is_final_match(match) and base.image else UNAVAILABLE_IMAGE)
                     embed.description = "This is a helpers' base"
                 else:
                     embed.set_image(base.image)

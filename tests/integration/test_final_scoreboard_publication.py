@@ -171,7 +171,7 @@ class TestFinalScoreboardPublication(FinalScenarioCase):
         self.thread.send.assert_awaited_once()
         payload = announcement.edit.await_args.kwargs
         self.assertEqual(payload["file"].file_name, "scoreboard.png")
-        self.assertEqual(payload["embeds"][0].image.url, "attachment://scoreboard.png")
+        self.assertIsNone(payload["embeds"][0].image)
         self.assertEqual(payload["embeds"][0].title, "**QF1 · Match Ended**")
         self.assertEqual(payload["components"], [])
         progress = (await final_for_view()).result_progress[result.id]

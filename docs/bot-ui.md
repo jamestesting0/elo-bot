@@ -413,8 +413,8 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   known) for districts it is still hosting; unplayed districts stay blank. It is checked after each Helper
   check and every 15 seconds, so manually stored results appear too, and edited only when the board changes or
   another edit removed it. When the result is saved, the post becomes
-  **QF1 · Match Ended** with the final scoreboard and no score text. When no final board is shown there (a
-  forfeit, or a failed render that falls back to a text result post), ending the match removes the live board.
+  **QF1 · Match Ended** with the final scoreboard as a standalone attachment and no score text. For forfeits
+  and failed renders that fall back to a text result post, ending the match removes the live board.
   The public Final match announcement leaves out tips and Elo facts.
   Only Seasons shows dates computed on click (Elo Final selection and season end, each as
   `<t:…:D> · <t:…:R>`). The Elo Final page mentions the Final channel. The ongoing season ends on the first Monday of Feb,

@@ -49,11 +49,14 @@ def shows_scoreboard(message: ipy.Message) -> bool:
 async def attach_scoreboard(message: ipy.Message, rendered: bytes, *, ended: bool) -> None:
     """Replace the announcement's image; an ended board also closes the announcement."""
     embeds = deepcopy(message.embeds) or [ipy.Embed()]
-    embeds[0].set_image(url=f"attachment://{SCOREBOARD_FILE}")
     if ended:
         code, _ = match_title_parts(embeds[0].title)
         embeds[0].title = match_title("**Match Ended**", code)
         embeds[0].color = RED_COLOR
+        # Discord can display an embedded attachment twice after a message edit.
+        embeds[0].image = None
+    else:
+        embeds[0].set_image(url=f"attachment://{SCOREBOARD_FILE}")
     await edit_channel_message(
         message, embeds=match_message_embeds(embeds), attachments=[],
         file=memory_file(rendered, SCOREBOARD_FILE), require_confirmation=True,

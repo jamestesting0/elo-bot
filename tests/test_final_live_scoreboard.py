@@ -1,3 +1,4 @@
+import json
 import unittest
 from copy import deepcopy
 from io import BytesIO
@@ -7,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import anyio
 import interactions as ipy
 from beanie import PydanticObjectId
+from interactions.api.http.http_client import HTTPClient
 from PIL import Image, ImageChops
 
 from elo_bot.config.presentation import RED_COLOR
@@ -180,16 +182,36 @@ class TestLiveScoreboardRefresh(unittest.IsolatedAsyncioTestCase):
         await self.refresh(verify=True)
         self.render.assert_not_called()
 
-    async def test_ended_board_closes_the_announcement(self):
-        await scoreboard.attach_scoreboard(self.message, b"png", ended=True)
-        payload = self.message.edit.await_args.kwargs
-        self.assertEqual(payload["embeds"][0].title, "**QF1 · Match Ended**")
-        self.assertEqual(payload["embeds"][0].color, RED_COLOR)
-        self.assertEqual(payload["components"], [])
-        self.assertEqual(payload["embeds"][0].image.url, "attachment://scoreboard.png")
-
 
 class TestAnnouncementEnd(unittest.IsolatedAsyncioTestCase):
+    async def test_final_scoreboard_replaces_the_live_image_as_a_single_attachment(self) -> None:
+        bot = ipy.Client()
+        watch = ipy.Button(style=ipy.ButtonStyle.LINK, label="Watch", url="https://example.com/vod")
+        spectate = ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="Spectate", custom_id="live_spectate|1")
+        live_image = "https://cdn.discordapp.com/attachments/999/7001/scoreboard.png"
+        message = bot.cache.place_message_data({
+            "id": "888", "channel_id": "999",
+            "embeds": [{"title": "**QF1 · Match Started**", "image": {"url": live_image}}],
+            "attachments": [{"id": "7001", "filename": "scoreboard.png", "size": 20,
+                             "url": live_image, "proxy_url": live_image}],
+            "components": [ipy.ActionRow(spectate, watch).to_dict()],
+        })
+        request = AsyncMock(return_value={"id": "888", "channel_id": "999"})
+        with patch.object(bot.http, "request", request):
+            await announcement_board.attach_scoreboard(message, b"final scoreboard", ended=True)
+
+        request.assert_awaited_once()
+        form = HTTPClient._process_payload(request.await_args.kwargs["payload"], request.await_args.kwargs["files"])
+        parts = {options["name"]: value for options, _, value in form._fields}
+        payload = json.loads(parts.pop("payload_json"))
+        self.assertEqual(parts, {"files[0]": b"final scoreboard"})
+        self.assertEqual([(item["id"], item["filename"]) for item in payload["attachments"]], [(0, "scoreboard.png")])
+        embed, = payload["embeds"]
+        self.assertEqual(embed["title"], "**QF1 · Match Ended**")
+        self.assertEqual(embed["color"], RED_COLOR)
+        self.assertNotIn("image", embed)
+        self.assertEqual([button["label"] for button in payload["components"][0]["components"]], ["Watch"])
+
     def message(self, title: str, *, board: bool) -> MagicMock:
         embed = ipy.Embed(title=title)
         if board:

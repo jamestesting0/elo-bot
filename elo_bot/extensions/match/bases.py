@@ -1,9 +1,12 @@
 import functools
 import re
 import secrets
+import tempfile
 import time
 from datetime import datetime
+from pathlib import Path
 
+import aiohttp
 import interactions as ipy
 from pymongo import ReturnDocument
 from pymongo.errors import PyMongoError
@@ -38,7 +41,7 @@ from elo_bot.db import BaseLayout, BaseLink, EloFinal, Match, OverrideCode, Part
 from elo_bot.discord.interactions import payload_roles
 from elo_bot.discord.mentions import mention_user
 from elo_bot.extensions.match.groups import base_group
-from elo_bot.core.finals import FinalError, is_final_match
+from elo_bot.core.finals import FINAL_DISTRICTS, FinalError, is_final_match
 from elo_bot.core.links import format_base_link
 from elo_bot.features.base_submission.parsing import parse_base_district
 from elo_bot.features.finals.scout_images import request_scout_views, store_scout_image
@@ -985,10 +988,32 @@ class MatchBaseCommands:
                            ephemeral=True)
             return
         try:
-            await ctx.author.send(text, allowed_mentions=ipy.AllowedMentions.none())
+            with tempfile.TemporaryDirectory() as directory:
+                files = []
+                for district, base in zip(FINAL_DISTRICTS, match.participants[1 - attacker].bases, strict=False):
+                    filename = re.sub(r"[^a-z0-9_]", "", district.replace(" ", "_").lower())
+                    path = Path(directory) / f"{filename}.webp"
+                    if not await download_file(base.image, str(path)):
+                        await ctx.send(f"{ERROR_EMOJI} Scout images could not be downloaded. Try again.",
+                                       ephemeral=True)
+                        return
+                    if path.stat().st_size > 20 * 1024 * 1024:
+                        await ctx.send(f"{ERROR_EMOJI} The {district} scout image is too large to send. Notify a host.",
+                                       ephemeral=True)
+                        return
+                    files.append(ipy.File(str(path)))
+                await ctx.author.send(text, files=files, allowed_mentions=ipy.AllowedMentions.none())
         except ipy.errors.Forbidden:
-            await ctx.send(f"{text}\n\n*This message is sent here, because you have disabled direct messages.*",
-                           ephemeral=True, allowed_mentions=ipy.AllowedMentions.none())
+            await ctx.send(f"{ERROR_EMOJI} Could not send the scout images. Send a DM to Elo Bot and try again.",
+                           ephemeral=True)
+            return
+        except ipy.errors.HTTPException as error:
+            message = ("Discord rejected the scout images as too large. Notify a host."
+                       if error.status == 413 else "Scout images could not be sent. Try again.")
+            await ctx.send(f"{ERROR_EMOJI} {message}", ephemeral=True)
+            return
+        except (aiohttp.ClientError, TimeoutError, OSError):
+            await ctx.send(f"{ERROR_EMOJI} Scout images could not be sent. Try again.", ephemeral=True)
             return
         await ctx.send(f"{SUCCESS_EMOJI} The scout images are sent to your DMs.", ephemeral=True)
 

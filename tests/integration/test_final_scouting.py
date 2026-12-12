@@ -1,5 +1,6 @@
 import asyncio
 import time
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
@@ -519,7 +520,19 @@ class TestFinalScouting(FinalUICase):
         ctx.channel.id = 777
         ctx.custom_id = button.custom_id
         ctx.author.send = AsyncMock(side_effect=dm_error)
-        await self.cog.final_scout_forward.callback.func(self.cog, ctx)
+        ctx.uploads = []
+
+        async def download(url, filename):
+            Path(filename).write_bytes(url.encode())
+            return True
+
+        async def send(*args, **kwargs):
+            ctx.uploads = [(file.file_name, Path(file.file).read_bytes()) for file in kwargs["files"]]
+
+        if dm_error is None:
+            ctx.author.send.side_effect = send
+        with patch("elo_bot.extensions.match.bases.download_file", side_effect=download):
+            await self.cog.final_scout_forward.callback.func(self.cog, ctx)
         return ctx
 
     async def test_forward_dms_every_scout_image_under_the_match_title(self):
@@ -540,17 +553,19 @@ class TestFinalScouting(FinalUICase):
         await self.source.set({"participants.1.bases.6.scout_view": True})
         sent = await self.forward(panel, user=int(self.players[0]))
         opponent = (await final_for_view()).player_nicknames[self.players[1]]
-        self.assertEqual(sent.author.send.await_args.args[0], "\n".join([
-            f"**Match against {opponent}** in <#777>",
-            *(f"[{district}]({url})" for district, url in zip(self.source.final_districts, images, strict=True)),
-        ]))
+        self.assertTrue(sent.author.send.await_args.args[0].startswith(f"**Match against {opponent}** in <#777>"))
+        self.assertNotIn("embeds", sent.author.send.await_args.kwargs)
+        self.assertEqual([data for _, data in sent.uploads], [url.encode() for url in images])
+        self.assertEqual([name for name, _ in sent.uploads],
+                         [district.replace("'", "").replace(" ", "_").lower() + ".webp"
+                          for district in self.source.final_districts])
         self.assertEqual(sent.send.await_args.args[0], f"{SUCCESS_EMOJI} The scout images are sent to your DMs.")
 
         closed = await self.forward(panel, user=int(self.players[0]),
                                     dm_error=ipy.errors.Forbidden(MagicMock(status=403, reason="Forbidden")))
         fallback = closed.send.await_args
-        self.assertTrue(fallback.args[0].startswith(f"**Match against {opponent}** in <#777>\n"))
-        self.assertTrue(fallback.args[0].endswith("*This message is sent here, because you have disabled direct messages.*"))
+        self.assertNotIn("https://cdn.example/", fallback.args[0])
+        self.assertIn("DM to Elo Bot", fallback.args[0])
         self.assertTrue(fallback.kwargs["ephemeral"])
 
         other_player = await self.forward(panel, user=int(self.players[1]))

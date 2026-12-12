@@ -61,9 +61,10 @@ def scout_panel(match: Match, owner: str, attacker: int, district: int, *, manag
 
 
 def scout_forward_text(match: Match, attacker: int, title: str) -> str | None:
-    """Every district's scout image under a bold title and the thread, or None until all are ready."""
+    """Return the DM title once every district's scout image is ready."""
     bases = match.participants[1 - attacker].bases
-    if not all(base and base.scout_view for base in bases[:len(FINAL_DISTRICTS)]):
+    if len(bases) < len(FINAL_DISTRICTS) or not all(
+        base and base.scout_view and base.image for base in bases[:len(FINAL_DISTRICTS)]
+    ):
         return None
-    links = [f"[{district}]({base.image})" for district, base in zip(FINAL_DISTRICTS, bases, strict=False)]
-    return "\n".join([f"**{title}** in <#{match.thread}>", *links])
+    return f"**{title}** in <#{match.thread}>"

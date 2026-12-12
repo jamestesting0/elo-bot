@@ -898,9 +898,9 @@ class MatchBaseCommands:
     def _scout_attackers(ctx: ipy.InteractionContext, match: Match) -> tuple[int, ...]:
         player = next((side for side, participant in enumerate(match.participants)
                        if participant.user_id == str(ctx.author.id)), None)
-        if any(ctx.author.has_role(role) for role in LVL1_ROLES):
-            return (1, 0) if player == 1 else (0, 1)
-        return () if player is None else (player,)
+        if player is not None:
+            return (player,)
+        return (0, 1) if any(ctx.author.has_role(role) for role in LVL1_ROLES) else ()
 
     @base_group.subcommand(sub_cmd_name="scout", sub_cmd_description="Scout your opponent's bases before a Final match")
     async def match_base_scout(self, ctx: ipy.SlashContext):
@@ -1087,7 +1087,7 @@ class MatchBaseCommands:
                 embed.description = f"{IMPORTANT_EMOJI} Base missing.\n"
             else:
                 if hide_helper_bases and (base.base_quality or base.link in helper_links):
-                    embed.set_image(base.image if is_final_match(match) and base.image else UNAVAILABLE_IMAGE)
+                    embed.set_image(UNAVAILABLE_IMAGE)
                     embed.description = "This is a helpers' base"
                 else:
                     embed.set_image(base.image)

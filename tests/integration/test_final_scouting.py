@@ -538,7 +538,8 @@ class TestFinalScouting(FinalUICase):
     async def test_forward_dms_every_scout_image_under_the_match_title(self):
         images = [f"https://cdn.example/{index}.webp" for index in range(7)]
         await self.source.set({f"participants.1.bases.{index}": BaseLink(
-            link=str(index), image=url, scout_view=index != 6).model_dump() for index, url in enumerate(images)})
+            link=str(index), image=url, scout_view=index != 6,
+            base_quality="Excellent" if index == 0 else None).model_dump() for index, url in enumerate(images)})
         await self.schedule(20)
         player = self.player(0)
         await self.cog.match_base_scout.callback.func(self.cog, player)
@@ -571,6 +572,40 @@ class TestFinalScouting(FinalUICase):
         other_player = await self.forward(panel, user=int(self.players[1]))
         self.assertIn("another user's components", other_player.send.await_args.args[0])
         other_player.author.send.assert_not_awaited()
+
+    async def test_playing_manager_can_only_scout_and_forward_the_opponents_bases(self):
+        await self.schedule(20)
+        await self.source.set({
+            f"participants.{side}.bases.{index}": BaseLink(
+                link=f"helper-{side}-{index}", image=f"https://cdn.example/{side}-{index}.webp",
+                scout_view=True, base_quality="Excellent").model_dump()
+            for side in (0, 1) for index in range(7)
+        })
+        user = int(self.players[1])
+        player = self.context(user, manager=True)
+        player.channel.id = 777
+        await self.cog.match_base_scout.callback.func(self.cog, player)
+        panel = player.send.await_args
+        self.assertEqual(panel.kwargs["embed"].image.url, "https://cdn.example/0-0.webp")
+        self.assertEqual(len(panel.kwargs["components"]), 2)
+        for control in ("view", "page|0|0", "forward|0"):
+            with self.subTest(control=control):
+                ctx = self.context(user, manager=True, component=True)
+                ctx.channel.id = 777
+                ctx.custom_id = f"finalscout|{user}|{self.source.id}|{control}"
+                if control == "forward|0":
+                    ctx.author.send = AsyncMock()
+                    with patch("elo_bot.extensions.match.bases.download_file") as download:
+                        await self.cog.final_scout_forward.callback.func(self.cog, ctx)
+                    download.assert_not_awaited()
+                    ctx.author.send.assert_not_awaited()
+                    self.assertIn("permission", ctx.send.await_args.args[0])
+                else:
+                    ctx.values = ["0|0"]
+                    callback = self.cog.final_scout_select if control == "view" else self.cog.final_scout_page
+                    await callback.callback.func(self.cog, ctx)
+                    self.assertEqual(ctx.edit_origin.await_args.kwargs["embeds"], [])
+                    self.assertEqual(ctx.edit_origin.await_args.kwargs["components"], [])
 
     async def test_manager_switches_attackers_on_the_same_district_with_independent_opening_times(self):
         first = BaseLink(link="first", image="https://cdn.example/first.webp", scout_view=True)

@@ -363,6 +363,8 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
   A stale submission cannot replace a newly assigned base. Final removal follows the same scouting
   and start locks as submission.
 - Players use `/match base submit` and `/match base view` in their match thread. Final submissions take a link.
+  In both normal and Final matches, players see their own submissions. For their own Helper assignments,
+  show the unavailable image and omit the link, even when a scout image is ready or the link was renewed.
   Helpers and managers (LVL2) can open the seven-score modal with `/final match result` in the Final match thread. The private
   preview has Cancel and Confirm. Confirm rechecks role,
   ownership and the current match before saving. A played preview also has an Edit a score select (one option
@@ -666,9 +668,10 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   private message. The page number is a label: the dropdown already jumps to any district. 📨 Forward DMs all
   seven scout images as plain attachments in one DM, with district-identifying filenames under `**Match against Name**
   in #thread` (a manager's view reads `**A vs. B**`), once every image is ready. If the DM cannot be delivered, the
-  player is asked to DM Elo Bot and retry; scout images and links are never posted in the match thread. LVL1 managers can also select
-  either player's attacking view. Each view follows that player's schedule and shows the other player's
-  bases. Automatic Helper selection ranks unexpired Excellent bases with at least six recorded defenses
+  player is asked to DM Elo Bot and retry; scout images and links are never posted in the match thread.
+  Participants, including managers, can only scout and forward the opponent's bases, including Helper
+  assignments. Non-playing LVL1 managers can select either player's attacking view. Each view follows
+  that player's schedule. Automatic Helper selection ranks unexpired Excellent bases with at least six recorded defenses
   for each district. It uses the best half, rounded up, by lowest average stars and then lowest average
   destruction, both to two decimals. Equal scores are ordered by link. Each automatically assigned link
   can appear only once across the Final. Used links still count toward the cutoff. When the best half has

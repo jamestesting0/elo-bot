@@ -7,7 +7,7 @@ from beanie import PydanticObjectId
 
 from elo_bot.db import BaseLayout, Match, Player, RecordedMatch
 from elo_bot.db.result_models import MatchResultOperation, ResultBaseRollback, ResultRecordSnapshot
-from elo_bot.features.results.records import remove_base_record
+from elo_bot.features.results.records import remove_base_record, sync_linked_defenses
 from elo_bot.config.emojis import LOSS_EMOJI, WIN_EMOJI
 from elo_bot.core.parsing import get_destruction, get_stars
 from elo_bot.features.finals.persistence import transaction
@@ -52,10 +52,12 @@ async def cancel_result_operation(match: Match, recorded: RecordedMatch) -> None
              "result_operation.record.id": recorded.id, "result_operation.record.operation_key": recorded.operation_key}
     change = {"$set": {"result_operation.cancelled": True}}
     collection = Match.get_pymongo_collection()
-    if match.token_rewards is True or match.match_stake_enabled is True or match.token_protections:
+    linked = any(score.defense_key for stats in recorded.players.values() for score in stats.districts.values())
+    if match.token_rewards is True or match.match_stake_enabled is True or match.token_protections or linked:
         async def cancel(session):
             result = await collection.update_one(query, change, session=session)
             if result.matched_count:
+                await sync_linked_defenses(recorded, None, session)
                 if match.token_rewards:
                     await reverse_ranked_awards(str(match.id), operation.key, session)
                 if match.match_stake_enabled:
@@ -79,6 +81,7 @@ async def delete_archived_result(record: RecordedMatch) -> bool:
             {"_id": record.id, "operation_key": record.operation_key}, session=session)
         if not deleted.deleted_count:
             raise ResultOperationConflict(source, "This match record was already deleted or replaced.")
+        await sync_linked_defenses(record, None, session)
         reference = record.to_ref()
         for player, stats in record.players.items():
             await Player.get_pymongo_collection().update_one(
@@ -128,24 +131,38 @@ async def begin_result_operation(
         return current
     if current and previous is None:
         raise ResultOperationConflict(match.token)
+    layout_ids = {}
     rollbacks: list[ResultBaseRollback] = []
-    if previous:
-        for side, participant in enumerate(match.participants[:2]):
-            opponent = match.participants[1 - side]
-            for index, base in enumerate(participant.bases):
-                if not base or not opponent.result[index]:
-                    continue
-                assignment = helper_assignment(match, side, index)
-                base_doc = (await BaseLayout.get(assignment.layout_id) if assignment
-                            else await BaseLayout.find_one(BaseLayout.link == base.link))
-                if not base_doc:
-                    continue
+    for side, participant in enumerate(match.participants[:2]):
+        opponent = match.participants[1 - side]
+        for index, base in enumerate(participant.bases):
+            district = match.final_districts[index]
+            old = previous.players[opponent.user_id].districts.get(district) if previous else None
+            assignment = helper_assignment(match, side, index)
+            layout_id = old.layout_id if old else None
+            if not layout_id and assignment:
+                layout_id = assignment.layout_id
+            if layout_id and not previous:
+                layout_ids[f"{side}:{index}"] = layout_id
+                continue
+            if not layout_id and not base:
+                continue
+            identity = {"_id": layout_id} if layout_id else {"link": base.link, "district": district}
+            layout = await BaseLayout.find_one(identity)
+            if not layout or layout.district != district:
+                continue
+            layout_ids[f"{side}:{index}"] = layout.id
+            if not previous or not opponent.result[index]:
+                continue
+            if old and old.defense_key:
+                row = next((r for r in layout.records if len(r) >= 5 and r[4] == old.defense_key), None)
+            else:
                 expected = [opponent.user_id, get_stars(opponent.result[index]), get_destruction(opponent.result[index])]
-                row = next((row for row in reversed(base_doc.records) if row[:3] == expected), None)
-                if row is not None:
-                    rollbacks.append(ResultBaseRollback(base_id=base_doc.id, record=row))
+                row = next((r for r in reversed(layout.records) if len(r) <= 4 and r[:3] == expected), None)
+            if row is not None:
+                rollbacks.append(ResultBaseRollback(base_id=layout.id, record=row))
     operation = MatchResultOperation(
-        key=secrets.token_hex(16), response=response, created_at=datetime.now().timestamp(),
+        key=secrets.token_hex(16), response=response, created_at=datetime.now().timestamp(), layout_ids=layout_ids,
         previous_record=ResultRecordSnapshot.model_validate(previous.model_dump()) if previous else None,
         base_rollbacks=rollbacks,
         summary_message_id=current.summary_message_id if current else None,

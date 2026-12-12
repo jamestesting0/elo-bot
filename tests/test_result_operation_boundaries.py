@@ -21,6 +21,9 @@ class TestResultOperationBoundaries(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         self.runtime = retry_fixture.ResultRetryState(self)
         self.runtime.setUp()
+        async def run_transaction(action):
+            return await action(None)
+        self.enterContext(patch("elo_bot.features.results.operations.transaction", side_effect=run_transaction))
         self.data = data_commands.DataCommands(self.runtime.state.bot)
         self.delete_from_card = EditCardDeletion(self, self.data)
         self.runtime.match["old_msgs"] = [99, None]
@@ -53,6 +56,7 @@ class TestResultOperationBoundaries(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(call.args[0].startswith(str(SUCCESS_EMOJI)) for call in ctx.send.await_args_list))
         self.assertIn("deleted and will not be recreated", ctx.send.await_args.args[0])
         self.assertTrue(self.runtime.match["result_operation"]["cancelled"])
+        self.assertEqual(self.runtime.base["records"], [])
 
     async def test_operator_deletion_waits_for_an_inflight_result_writer(self) -> None:
         # Given: finalization holds the token while its second player write is suspended.

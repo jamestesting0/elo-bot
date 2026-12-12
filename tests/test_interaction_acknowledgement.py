@@ -148,7 +148,7 @@ class TestInteractionAcknowledgement(unittest.IsolatedAsyncioTestCase):
                 ctx.values = ["Golem Quarry"]
                 with patch.object(listing, "_owns_base_list", return_value=True), \
                         patch.object(listing, "_parse_base_list_state", return_value=state), \
-                        patch.object(listing, "_public_list_query"), \
+                        patch.object(listing, "visible_bases"), \
                         patch.object(listing, "_one_listed_base", new=AsyncMock(return_value=(None, 0))):
                     await self.invoke(listing.BaseListCommands, name, ctx, bot=MagicMock())
                 self.assertEqual(self.responses(http), {

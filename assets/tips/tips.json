@@ -13,10 +13,10 @@
     "If there is a bug with the Elo bot or you got suggestions for it, feel free to DM [@James](<https://discordapp.com/users/653894110884921366?tab=wishlist>).",
     "A war style Elo match duration is about 15 minutes, and you can attack at any time!",
     "You can start your match at any time, simply ping @1v1 helpers in your match thread when ready!",
-    "Did you know that you can check leaderboards in the past Elo seasons? Check out `/season leaderboard` command!",
-    "For base builder wondering who build the best bases, check out `/base leaderboard` and `/season base leaderboard`",
+    "Choose a past season in `/leaderboard` to see the player rankings.",
+    "Use `/base leaderboard` to rank bases by Hitrate or Elo.",
     "Wondering who is the better of the two? Check out `/player h2h` command!",
     "Clicking on the \"Submit Bases\" button under the match confirmation embed to prevent your opponent from attacking without waiting for you to submit bases.",
-    "Use `/base private add` to store your own bases permanently, and `/base private list` to view them or use them as presets.",
+    "Save your bases with `/base private add` and manage presets with `/base private view`.",
     "Use `/player settings` to automatically queue after match end."
 ]

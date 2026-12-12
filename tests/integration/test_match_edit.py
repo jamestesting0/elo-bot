@@ -12,7 +12,7 @@ from tests.integration._mongo import disposable_mongo_uri
 from elo_bot.db.final_models import FinalMatchResult
 from elo_bot.extensions import data as data_commands
 from elo_bot.features.results import edits, records
-from elo_bot.db import EloFinal, Match, MatchDistrictStats, MatchPlayerStats, Player, RecordedMatch
+from elo_bot.db import BaseLayout, EloFinal, Match, MatchDistrictStats, MatchPlayerStats, Player, RecordedMatch
 from elo_bot.db.match_edit_models import MATCH_EDIT_DRAFT_INDEXES, MatchEditDraft
 from elo_bot.db.token_models import ParticipantStake, TokenAward
 from elo_bot.features.finals import persistence
@@ -55,7 +55,7 @@ class TestMatchEdit(unittest.IsolatedAsyncioTestCase):
         database = client[f"elo_match_edit_it_{uuid4().hex}"]
         self.addAsyncCleanup(client.drop_database, database.name)
         await init_beanie(database=database, document_models=[
-            EloFinal, FinalMatchResult, Match, Player, RecordedMatch, MatchEditDraft, TokenAward, ParticipantStake,
+            BaseLayout, EloFinal, FinalMatchResult, Match, Player, RecordedMatch, MatchEditDraft, TokenAward, ParticipantStake,
         ], skip_indexes=True)
         await MatchEditDraft.get_pymongo_collection().create_indexes(MATCH_EDIT_DRAFT_INDEXES)
         self.enterContext(patch.object(persistence, "_TRANSACTIONS_SUPPORTED", False))
@@ -101,6 +101,24 @@ class TestMatchEdit(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(draft.original, draft.edited)
         self.assertEqual(draft.elos, {"1": 1306, "2": 1319})
         self.assertEqual((await load_match_edit(str(draft.id), "9")).original, draft.edited)
+
+    async def test_edit_updates_only_the_linked_defense_and_preserves_its_snapshots(self):
+        key = "op:base:0:2"
+        other = ["2", 2, 79, 1600000000, "another:base:0:2"]
+        base = await BaseLayout(district="Dragon Cliffs", link="link", image_url="image", quality="Excellent",
+                                expiration_date=1900000000, records=[[*other[:4], key], other]).insert()
+        player = self.record.players["2"]
+        player.matched_elo = 1031
+        player.highest_elo_at_match = 1249
+        slot = player.districts["Dragon Cliffs"]
+        slot.tier_revision = 2
+        slot.layout_id, slot.defense_key, slot.defended_at = base.id, key, 1600000000
+        await self.record.replace()
+        await save_match_edit(await self.flipped_draft(), PLAYER_DATA_BOUNDARY.generation)
+        saved = (await RecordedMatch.get("7")).players["2"]
+        self.assertEqual((saved.matched_elo, saved.highest_elo_at_match), (1031, 1249))
+        self.assertEqual(saved.districts["Dragon Cliffs"].tier_revision, 2)
+        self.assertEqual((await BaseLayout.get(base.id)).records, [["2", 3, 100, 1600000000, key], other])
 
     async def test_save_refuses_a_match_changed_since_the_editor_opened(self):
         draft = await self.flipped_draft()

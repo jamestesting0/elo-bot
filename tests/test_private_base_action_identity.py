@@ -13,7 +13,7 @@ import elo_bot.features.bases.layouts.queries as layouts_queries
 from elo_bot.config.emojis import SUCCESS_EMOJI
 from elo_bot.db import BaseLayout, Player
 import elo_bot.extensions.base as base_module
-import elo_bot.extensions.base.manage as base_manage_module
+from elo_bot.features.bases.layouts.ui import construct_base_embed
 import elo_bot.extensions.base.private as base_private_module
 from tests._patch_sites import BASE_MODULE_FAMILY, patch_family
 
@@ -45,7 +45,7 @@ class TestPrivateBaseActionIdentity(unittest.IsolatedAsyncioTestCase):
         self.ctx.guild.fetch_member = AsyncMock(
             return_value=SimpleNamespace(id=111, display_name="Builder"),
         )
-        self.ctx.message.embeds = [base_manage_module.construct_base_embed(
+        self.ctx.message.embeds = [construct_base_embed(
             self.shown, names={"111": "**[Builder](<https://discordapp.com/users/111>)**"},
         )]
         self.ctx.message.components = [ipy.ActionRow(ipy.Button(
@@ -140,7 +140,7 @@ class TestPrivateBaseActionIdentity(unittest.IsolatedAsyncioTestCase):
         bases = self.private_list(3)
         slash = MagicMock(spec=ipy.SlashContext, author=self.ctx.author, guild=self.ctx.guild)
         slash.defer, slash.send = AsyncMock(), AsyncMock()
-        await self.cog.base_private_list.callback.func(self.cog, slash, embed_type="Defense Log")
+        await self.cog.base_private_view.callback.func(self.cog, slash, embed_type="Defense Log")
         # When: the owner presses the right arrow once.
         self.ctx.custom_id = self.control(slash.send.await_args.kwargs["components"], "▶️")
         await self.cog.p_base_pagination.callback.func(self.cog, self.ctx)

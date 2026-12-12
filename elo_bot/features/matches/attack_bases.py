@@ -11,9 +11,11 @@ from elo_bot.discord.embeds import embed_color, footer_image
 from elo_bot.db import BaseLayout, BaseLink, Match, Player
 from elo_bot.discord import runtime
 from elo_bot.core.finals import is_final_match, FinalError
-from elo_bot.features.bases.layouts.queries import MIN_RANKED_BASE_DEFENSES, base_performance
+from elo_bot.features.bases.layouts.queries import MIN_RANKED_BASE_DEFENSES
 from elo_bot.features.matches.base_history import attack_time, final_base_history
-from elo_bot.features.matches.base_selection import district_base_quality, ensure_secondary_base_index, get_base_quality
+from elo_bot.features.matches.base_selection import (
+    district_base_quality, eligible_final_bases, ensure_secondary_base_index, final_top_half, get_base_quality,
+)
 from elo_bot.features.matches.helper_base_rotation import rotate_helper_bases
 from elo_bot.features.finals.lifecycle import ongoing_final
 from elo_bot.features.finals.matches import require_current_match, require_ongoing_match
@@ -37,9 +39,9 @@ class _RankedBaseCandidate(_BaseCandidate):
     builder_id: str | None = None
 
 
-async def _ongoing_base_links(player_id: str) -> list[str]:
+async def _ongoing_base_links(player_id: str, session: AsyncClientSession | None) -> list[str]:
     links = []
-    for match in await Match.find({"participants.user_id": player_id}).to_list():
+    for match in await Match.find({"participants.user_id": player_id}, session=session).to_list():
         opponent = next(p for p in match.participants if p.user_id != player_id)
         links.extend(base.link for base in opponent.bases if base)
     return links
@@ -98,27 +100,10 @@ async def choose_bases(token: str, player: ipy.User, opponent: ipy.User,
     match = await ensure_secondary_base_index(match, opponent_index, primary_quality, secondary_quality)
     if final:
         async def draw(session):
-            edition = await ongoing_final(match.final_id, session=session)
             current = await Match.get(match.id, session=session)
-            if current is None:
+            if current is None or current.final_id != match.final_id:
                 raise FinalError("This Final match is unavailable.")
-            require_current_match(edition, current)
-            used = set(edition.used_helper_base_links or ())
-            if edition.used_helper_base_links is None:
-                previous = await Match.find({"final_id": match.final_id}, session=session).to_list()
-                used.update(base.link for prior in previous for side in prior.participants
-                            for base in side.bases if base and base.base_quality)
-            embeds, assigned = await _select_bases(current, player, opponent_index, primary_quality,
-                                                   secondary_quality, used, session=session)
-            if assigned:
-                result = await Match.get_pymongo_collection().update_one({
-                    "_id": current.id, "final_result_id": None, "final_result_operation": None,
-                    **dict.fromkeys(assigned),
-                }, {"$set": assigned, "$inc": {"final_base_page_revision": 1}}, session=session)
-                if not result.matched_count:
-                    raise FinalError("The match changed. Its bases were not changed.")
-            if assigned or edition.used_helper_base_links is None:
-                await edition.set({"used_helper_base_links": sorted(used)}, session=session)
+            embeds, assigned = await draw_final_bases(current, (opponent_index,), session)
             return current, embeds, bool(assigned)
 
         match, embeds, assigned = await transaction(draw)
@@ -134,6 +119,32 @@ async def choose_bases(token: str, player: ipy.User, opponent: ipy.User,
     return match if return_match_data else embeds
 
 
+async def draw_final_bases(match: Match, defenders: tuple[int, ...], session: AsyncClientSession):
+    edition = await ongoing_final(match.final_id, session=session)
+    require_current_match(edition, match)
+    used = set(edition.used_helper_base_links or ())
+    if edition.used_helper_base_links is None:
+        previous = await Match.find({"final_id": match.final_id}, session=session).to_list()
+        used.update(base.link for prior in previous for side in prior.participants
+                    for base in side.bases if base and base.base_quality)
+    embeds = []
+    assigned = {}
+    for defender in defenders:
+        images, changes = await _select_bases(match, defender, used, session=session)
+        embeds.extend(images)
+        assigned.update(changes)
+    if assigned:
+        result = await Match.get_pymongo_collection().update_one({
+            "_id": match.id, "final_result_id": None, "final_result_operation": None,
+            **dict.fromkeys(assigned),
+        }, {"$set": assigned, "$inc": {"final_base_page_revision": 1}}, session=session)
+        if not result.matched_count:
+            raise FinalError("The match changed. Its bases were not changed.")
+    if assigned or edition.used_helper_base_links is None:
+        await edition.set({"used_helper_base_links": sorted(used)}, session=session)
+    return embeds, assigned
+
+
 def _base_image_embed(district: str, image_url: str | None = None) -> ipy.Embed:
     embed = ipy.Embed(
         title=f"**{district}**",
@@ -144,16 +155,14 @@ def _base_image_embed(district: str, image_url: str | None = None) -> ipy.Embed:
     return embed
 
 
-async def _select_bases(match: Match, player: ipy.User, opponent_index: int, primary_quality: str,
-                        secondary_quality: str, used_helper_links: set[str], *,
+async def _select_bases(match: Match, opponent_index: int, used_helper_links: set[str], *,
                         session: AsyncClientSession | None = None):
-    seed = match.participants[opponent_index].secondary_base_index
     embeds = []
     index = -1
     now = datetime.now().timestamp()
-    player_id = str(player.id)
     opponent_participant = match.participants[opponent_index]
-    player_participant = next(p for p in match.participants if p.user_id == player_id)
+    player_participant = match.participants[1 - opponent_index]
+    player_id = player_participant.user_id
     assigned = {}
     on_going_bases: list[str] | None = None
     final_history: tuple[dict[str, float], dict[str, int]] | None = None
@@ -161,20 +170,14 @@ async def _select_bases(match: Match, player: ipy.User, opponent_index: int, pri
         index += 1
         embed = _base_image_embed(match.final_districts[index])
 
-        # determine the base quality in case the players have different base quality
-        if index == seed:
-            base_quality = secondary_quality
-        else:
-            base_quality = primary_quality
-
         if not base:
             bases_for_opponent = [b.link for b in player_participant.bases if b]
 
             if on_going_bases is None:
-                on_going_bases = await _ongoing_base_links(player_id)
+                on_going_bases = await _ongoing_base_links(player_id, session)
 
             district = match.final_districts[index]
-            base_quality = district_base_quality(district, base_quality)
+            base_quality = district_base_quality(district, "Excellent")
             pool = (
                 BaseLayout.district == district,
                 BaseLayout.quality == base_quality,
@@ -183,12 +186,9 @@ async def _select_bases(match: Match, player: ipy.User, opponent_index: int, pri
             ranked = await BaseLayout.find(
                 *pool, {f"records.{MIN_RANKED_BASE_DEFENSES - 1}": {"$exists": True}}, session=session,
             ).project(_RankedBaseCandidate).to_list()
-            ranked.sort(key=lambda layout: (base_performance(layout.records), layout.link))
             # Used links still count toward the cutoff, so they cannot promote lower-ranked bases.
-            cutoff = (len(ranked) + 1) // 2
             excluded = used_helper_links.union(bases_for_opponent, on_going_bases)
-            bases_filtered = [layout for layout in ranked[:cutoff]
-                              if layout.builder_id != player_id and layout.link not in excluded]
+            bases_filtered = eligible_final_bases(final_top_half(ranked), player_id, excluded)
 
             # no available base for the player
             if not bases_filtered:
@@ -197,7 +197,7 @@ async def _select_bases(match: Match, player: ipy.User, opponent_index: int, pri
                 continue
 
             if final_history is None:
-                final_history = await final_base_history(player_id)
+                final_history = await final_base_history(player_id, session=session)
             final_hits, final_usage = final_history or ({}, {})
 
             def latest_player_attack_timestamp(base_layout: _BaseCandidate) -> int | float:

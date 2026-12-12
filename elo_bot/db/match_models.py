@@ -28,6 +28,7 @@ class HelperBaseAssignment(BaseModel):
     layout_id: PydanticObjectId
     link: str
     assigned_at: float
+    tier_revision: int = 0
     first_handoff_attempt_at: float | None = None
 
 
@@ -67,6 +68,7 @@ class Participant(BaseModel):
     # Elo when the match was made (a challenge: when accepted); the result is scored from it. Matches made before
     # it was stored have None.
     matched_elo: int | None = None
+    highest_elo_at_match: int | None = None
     submit_bases: Optional[bool] = False
     opponent_bases_stored: Optional[bool] = False
     base_store: Optional[BaseStore] = None

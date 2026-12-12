@@ -120,9 +120,9 @@ async def initiate_match(
     token = secrets.token_hex(8)
 
     p1 = Participant(user_id=str(user1.id), districts=p1_districts, confirmed=all(p1_districts),
-                     matched_elo=player1.elo)
+                     matched_elo=player1.elo, highest_elo_at_match=player1.highest_elo)
     p2 = Participant(user_id=str(user2.id), districts=p2_districts, confirmed=all(p2_districts),
-                     matched_elo=player2.elo)
+                     matched_elo=player2.elo, highest_elo_at_match=player2.highest_elo)
 
     for participant, selection in zip((p1, p2), queue_selections):
         if selection is None:

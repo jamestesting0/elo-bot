@@ -99,7 +99,40 @@ first attempt time on the assignment and update the attacker's layout history in
 delivery. Retries keep that timestamp, including after an uncertain delivery. An assignment removed before its
 handoff frees that attacker's active reservation. Historical exposures without recoverable records remain unknown.
 
+Tier approvals from `/base review` update the same live catalog quality as `/base edit`. Saved match slots
+keep their assigned quality. Subsequent selections, including unfilled slots and Final eligibility, read
+the updated catalog. Review and approval both check open slots in selected districts. Normal matches
+keep each side's last eligible choice and the ability to draw two distinct layouts. Until the secondary
+slot is set, both possible tiers are checked. For the active Final, re-rank the Excellent pool before
+excluding used links. A move is blocked if a slot loses its last choice or fewer open slots can receive
+distinct links. These checks do not assign or reserve bases.
+
+Approval rechecks the individual move in a transaction, stores the manager and tier transition in the
+layout's operation receipts, and increments `review_revision` for both affected pools. Concurrent
+approvals touching the same pool retry against fresh data. Older pool records default to revision zero.
+Approvals leave the rotation pick counter alone. Approval, manual edits and re-adding a link use the
+same conditional write to append a tier change. The length of that history is the placement revision.
+Normal Helper assignments carry it into the permanent district result. Review scores the latest
+placement separately from previous placements, including when a base returns to a former tier.
+
+## Base Elo
+
+The public leaderboard and `/base view` share a deployment-local snapshot. Fit the public catalog together
+before filtering by district or quality. Each layout contributes one result per attacker and season, taking
+the first valid dated encounter or the average of undated entries for the unknown period. The review fit
+estimates average stars as district baseline + attacker-season effect + layout offset. Base Elo also
+fits career skill and calibrates the layout offset using historical forecasts. For new layouts the
+frozen tier estimate replaces five neutral observations. Apply one fixed display scale to all
+layouts before rounding. Tier changes alone never award points. No player rating enters this fit.
+Review verification, supply checks, Helper selection and player leaderboards stay independent.
+
+The snapshot reader checks the catalog and season windows together, excludes pending result revisions and
+restores their previous observations until completion. The serialized rebuild runs off the event loop.
+On a failed refresh, the last complete snapshot carries a cached timestamp. Missing scores never default
+to a public 1,000. See [the data and evaluation guide](base-elo.md).
+
 ## Token item activations
+
 
 Token item activations persist one record per copy. `activation_order` follows the wallet's version counter.
 For queued activations, one item per category can be ready or reserved. Finishing or disabling a

@@ -178,7 +178,7 @@ After deployment is separately authorized:
 A status message is posted to the configured review channel only if its permissions can be
 verified as staff-only. Its IDs are persisted, so progress does not require a live interaction
 token. If publication fails, committed work remains saved and repeating the command retrieves
-status. `/base info` includes the latest pending/running/ready/failed state.
+status. Use `/base fingerprint status` for the latest job state.
 
 Enrollment uses an ObjectId cutoff at the start of the run's UTC second and a saved keyset
 cursor. Bases created in that second or later use automatic ingestion. A partial unique index

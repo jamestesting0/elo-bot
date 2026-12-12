@@ -1,4 +1,3 @@
-import difflib
 import logging
 import os
 import secrets
@@ -19,7 +18,6 @@ from elo_bot.config.ids import (
     BASE_RENEWAL_LOGS_CHANNEL,
     BASE_RENEWAL_THREAD,
     LVL1_ROLES,
-    LVL3_ROLES,
     MAIN_GUILD,
     WHITELISTED_STAFFS,
 )
@@ -32,7 +30,6 @@ from elo_bot.discord.embeds import embed_color, footer_image
 from elo_bot.db import BaseLayout
 from elo_bot.discord.checks import has_any, has_any_id
 from elo_bot.discord.interactions import confirm_prompt, reply_privately
-from elo_bot.discord.members import member_guild
 from elo_bot.extensions.base.groups import BASE_QUALITY_CHOICES
 from elo_bot.features.base_submission.parsing import parse_base_district
 from elo_bot.features.bases.fingerprints.images import attachment_identity, download_base_screenshot
@@ -40,13 +37,12 @@ from elo_bot.features.bases.fingerprints.ingestion import replace_source
 from elo_bot.features.bases.fingerprints.types import FingerprintError
 from elo_bot.db.fingerprint_types import PIPELINE_ID, ExtractionState
 from elo_bot.features.bases.layouts.private import clear_base_presets
+from elo_bot.features.bases.layouts.placement import placement_update
 from elo_bot.features.bases.layouts.queries import BaseAutocompleteRow, BaseExtractionAutocompleteRow
 from elo_bot.features.bases.layouts.ui import (
-    _builder_choice_label,
+    send_base_choices,
     _builder_names,
     _cached_user_name,
-    base_embed_names,
-    construct_base_embed,
 )
 from elo_bot.features.bases.screenshots import capture_base_screenshot
 from elo_bot.integrations.files import delete_file
@@ -129,80 +125,12 @@ class BaseManagementCommands:
         channel = await self.bot.fetch_channel(BASE_RENEWAL_LOGS_CHANNEL)
         await channel.send(embed=embed)
 
-    @base.subcommand(sub_cmd_name="info", sub_cmd_description="Show detailed information of a base")
-    @ipy.check(ipy.has_any_role(*LVL3_ROLES))
-    @ipy.slash_option(
-        name="base_link",
-        description="The base link",
-        opt_type=ipy.OptionType.STRING,
-        autocomplete=True,
-        required=True
-    )
-    @ipy.slash_option(
-        name="embed_type",
-        description="The type of embed to display",
-        choices=[
-            ipy.SlashCommandChoice(name="Performance", value="Performance"),
-            ipy.SlashCommandChoice(name="Defense Log", value="Defense Log")
-        ],
-        opt_type=ipy.OptionType.STRING,
-    )
-    @ipy.slash_option(
-        name="hidden",
-        description="Make the bot response hidden or not",
-        opt_type=ipy.OptionType.BOOLEAN
-    )
-    async def base_info(self, ctx: ipy.SlashContext, base_link: str, embed_type: str = "Performance",
-                        hidden: bool = True):
-        await ctx.defer(ephemeral=hidden)
-
-        base = await find_base(base_link)
-        if not base:
-            await ctx.send(f"{ERROR_EMOJI} The base is not part of the helper's bases.", ephemeral=hidden)
-            return
-
-        if base.builder_id != str(ctx.author.id) and str(ctx.author.id) != str(self.bot.owner.id):
-            await ctx.send(f"{ERROR_EMOJI} You may not access bases built by others.",
-                           ephemeral=hidden)
-
-            return
-
-        guild = await member_guild(ctx)
-        embed = construct_base_embed(base, embed_type, names=await base_embed_names(guild, base, embed_type))
-
-        await ctx.send(embed=embed, ephemeral=hidden)
-
-    @base_info.autocomplete(option_name="base_link")
     async def base_autocomplete(self, ctx: ipy.AutocompleteContext):
         bases = await BaseLayout.find_all().sort("_id").project(BaseExtractionAutocompleteRow).to_list()
         author_id = str(ctx.author.id)
         is_owner = author_id == str(self.bot.owner.id)
 
-        choices = {}
-        for base in bases:
-            if not is_owner and base.builder_id != author_id:
-                continue
-            builder = _builder_choice_label(self.bot, ctx.guild, base.builder_id)
-            short_id = str(base.id)[-6:]
-            choices[f"{base.district} {builder} {short_id}".lower()] = {
-                "name": f"{base.district} by {builder} ({short_id})"[:100],
-                "value": str(base.id),
-            }
-
-        if not choices:
-            return await ctx.send([])
-
-        user_input = ctx.input_text or ""
-        if not user_input:
-            return await ctx.send(list(choices.values())[:25])
-
-        returns = difflib.get_close_matches(
-            user_input.lower(),
-            choices.keys(),
-            n=25,
-            cutoff=0.15,
-        )
-        await ctx.send([choices[item] for item in returns])
+        await send_base_choices(self.bot, ctx, [b for b in bases if is_owner or b.builder_id == author_id])
 
     @base.subcommand(sub_cmd_name="add", sub_cmd_description="Add a base")
     @ipy.check(has_any(ipy.has_any_role(*LVL1_ROLES), has_any_id(*WHITELISTED_STAFFS)))
@@ -283,8 +211,13 @@ class BaseManagementCommands:
             }
             if existing_base.quality == "Private":
                 metadata["normal_helper_onboarding"] = True
-            await replace_source(existing_base, file_msg.attachments[0].url, district,
-                                 attachment=attachment_identity(file_msg), metadata=metadata)
+                metadata["elo_seed"] = (await self._base_ratings.seed(base_quality)).model_dump()
+            try:
+                await replace_source(existing_base, file_msg.attachments[0].url, district,
+                                     attachment=attachment_identity(file_msg), metadata=metadata)
+            except FingerprintError as error:
+                await ctx.send(f"{ERROR_EMOJI} {error} Nothing was changed.", ephemeral=True)
+                return
         else:
             new_base = BaseLayout(
                 district=district,
@@ -294,6 +227,7 @@ class BaseManagementCommands:
                 expiration_date=expiration_ts,
                 builder_id=str(builder.id) if builder else None,
                 quality=base_quality,
+                elo_seed=await self._base_ratings.seed(base_quality),
                 normal_helper_onboarding=True,
                 image_attachment=attachment_identity(file_msg),
                 fingerprint_extraction=ExtractionState(source_revision=0, pipeline_id=PIPELINE_ID),
@@ -445,6 +379,7 @@ class BaseManagementCommands:
             changes["quality"] = quality
             if base.quality == "Private":
                 changes["normal_helper_onboarding"] = True
+                changes["elo_seed"] = (await self._base_ratings.seed(quality)).model_dump()
             lines.append(f"**Quality:** {base.quality} → {quality}")
         if builder is not None:
             builder_id = None if builder.bot else str(builder.id)
@@ -467,9 +402,9 @@ class BaseManagementCommands:
                 return
             lines.append("**Image:** replaced. Fingerprint extraction pending.")
         else:
-            updated = await base.get_pymongo_collection().update_one(
-                {"_id": base.id, "link": base.link}, {"$set": changes},
-            )
+            query, update = placement_update({"_id": base.id, "link": base.link}, changes,
+                                             base.quality, len(base.tier_history))
+            updated = await base.get_pymongo_collection().update_one(query, update)
             if updated.matched_count == 0:
                 await ctx.send(f"{ERROR_EMOJI} This base changed or was removed. Nothing was changed.",
                                ephemeral=True)

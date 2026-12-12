@@ -45,7 +45,7 @@ class TestBaseLeaderboardPagination(unittest.IsolatedAsyncioTestCase):
 
         payload = ctx.send.await_args.kwargs
         self.assertEqual(payload["embed"].description, "Not enough data.")
-        buttons = payload["components"][2].components
+        buttons = payload["components"][-1].components
         self.assertEqual(buttons[1].label, "1/1")
         self.assertTrue(all(button.disabled for button in buttons))
 
@@ -63,7 +63,7 @@ class TestBaseLeaderboardPagination(unittest.IsolatedAsyncioTestCase):
 
         payload = ctx.edit_origin.await_args.kwargs
         self.assertIn("1.00⭐ 60.00%", payload["embeds"][0].description)
-        left, page, right = payload["components"][2].components
+        left, page, right = payload["components"][-1].components
         self.assertEqual(page.label, "1/1")
         self.assertTrue(left.disabled)
         self.assertTrue(right.disabled)
@@ -95,15 +95,16 @@ class TestBaseLeaderboardPagination(unittest.IsolatedAsyncioTestCase):
         # When: the owner submits the final page number
         await self.cog.base_lb_page_modal.callback(ctx, page="2")
 
-        # Then: the last offset is rendered and only pagination row two changes
         self.assertEqual(mock_construct_leaderboard.await_args.args[1:], (bases, LB_ENTRIES_PER_PAGE))
-        self.assertIs(ctx.message.components[0], district_row)
-        self.assertIs(ctx.message.components[1], quality_row)
-        page_button = ctx.message.components[2].components[1]
+        self.assertEqual(ctx.edit.await_args.args, ("@original",))
+        rows = ctx.edit.await_args.kwargs["components"]
+        self.assertEqual([o.value for row in rows[:-1] for o in row.components[0].options if o.default],
+                         ["Barbarian Camp", "Excellent", "Hitrate"])
+        page_button = rows[-1].components[1]
         self.assertEqual(page_button.label, "2/2")
         self.assertEqual(page_button.custom_id, "base_lb_page")
         self.assertFalse(page_button.disabled)
-        self.assertTrue(ctx.message.components[2].components[2].disabled)
+        self.assertTrue(rows[-1].components[2].disabled)
         ctx.edit.assert_awaited_once()
         ctx.message.edit.assert_not_awaited()
         ctx.defer.assert_awaited_once_with(edit_origin=True)
@@ -159,7 +160,7 @@ class TestBaseLeaderboardPagination(unittest.IsolatedAsyncioTestCase):
             await self.cog.district_type_select.callback.func(self.cog, ctx)
 
         payload = ctx.edit_origin.await_args.kwargs
-        self.assertEqual(payload["embeds"][0].title, "**Best Goblin Mines Bases (Excellent)**")
+        self.assertEqual(payload["embeds"][0].title, "**Best Goblin Mines Bases (Excellent) · Hitrate**")
         self.assertEqual(payload["embeds"][0].description, "Not enough data.")
         district, quality = (row.components[0] for row in payload["components"][:2])
         self.assertEqual([option.value for option in district.options if option.default], ["Goblin Mines"])

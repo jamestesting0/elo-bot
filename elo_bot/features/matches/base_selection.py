@@ -1,10 +1,12 @@
 import random
+from pymongo.asynchronous.client_session import AsyncClientSession
 
 from elo_bot.db import BaseLayout, Match
 from elo_bot.config.game import BASE_TIERS
 from typing import Optional
 from elo_bot.db import Player
 from elo_bot.core.finals import FinalError, is_final_match
+from elo_bot.features.bases.layouts.queries import MIN_RANKED_BASE_DEFENSES, base_performance
 from elo_bot.features.matches.controls import update_match
 
 
@@ -20,15 +22,23 @@ def district_base_quality(district: str | None, quality: str) -> str:
     return quality
 
 
-async def ensure_secondary_base_index(match: Match, side: int, primary: str, secondary: str) -> Match:
-    participant = match.participants[side]
-    if participant.secondary_base_index is not None or all(participant.bases):
-        return match
+def final_top_half[T](layouts: list[T]) -> list[T]:
+    ranked = sorted((base for base in layouts if len(base.records) >= MIN_RANKED_BASE_DEFENSES),
+                    key=lambda base: (base_performance(base.records), base.link))
+    return ranked[:(len(ranked) + 1) // 2]
 
+
+def eligible_final_bases[T](top_half: list[T], player_id: str, excluded: set[str]) -> list[T]:
+    return [base for base in top_half if base.builder_id != player_id and base.link not in excluded]
+
+
+async def pick_secondary_index(match: Match, side: int, primary: str, secondary: str,
+                               *, session: AsyncClientSession | None = None) -> int:
+    participant = match.participants[side]
     candidates = list(range(len(match.final_districts)))
     # Older partial selections have no saved assignment. Preserve their generated base qualities.
     links = [base.link for base in participant.bases if base and base.expiration_date is None and not base.base_quality]
-    layouts = await BaseLayout.find({"link": {"$in": links}}).to_list() if links else []
+    layouts = await BaseLayout.find({"link": {"$in": links}}, session=session).to_list() if links else []
     qualities = {layout.link: layout.quality for layout in layouts}
     for index, base in enumerate(participant.bases):
         if base is None or base.expiration_date is not None:
@@ -45,7 +55,15 @@ async def ensure_secondary_base_index(match: Match, side: int, primary: str, sec
     if not candidates:
         raise ValueError("The existing generated bases do not match this match's primary and secondary quality mix.")
 
-    seed = candidates[random.randint(0, len(candidates) - 1)]
+    return candidates[random.randint(0, len(candidates) - 1)]
+
+
+async def ensure_secondary_base_index(match: Match, side: int, primary: str, secondary: str) -> Match:
+    participant = match.participants[side]
+    if participant.secondary_base_index is not None or all(participant.bases):
+        return match
+
+    seed = await pick_secondary_index(match, side, primary, secondary)
     field = f"participants.{side}.secondary_base_index"
     identity = {"_id": match.id, f"participants.{side}.user_id": participant.user_id}
     if is_final_match(match):

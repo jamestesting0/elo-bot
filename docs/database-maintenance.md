@@ -42,7 +42,10 @@ constraints to pass the check.
 
 ## Impossible base records
 
-Each base record is `[attacker, stars, destruction]` plus the attack time on newer records. Score entry
+Each base record starts with `[attacker, stars, destruction]`. Newer rows add the attack time and
+linked results append a fifth [defense key](base-elo.md). Preserve these fields, the frozen `elo_seed`,
+ordered `tier_history` and assignment/result `tier_revision` during repairs. Reordering or trimming
+the transitions breaks the association between defenses and tier placements. Score entry
 now accepts only 0–3 stars and 0–100% destruction, but older records can hold impossible values
 (for example 86 stars), which inflate a base's Average Stars and its performance rank. The report
 lists each affected base with the record's position and its stars and destruction, without attacker IDs:

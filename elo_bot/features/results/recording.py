@@ -8,6 +8,7 @@ from elo_bot.config.presentation import FOOTER_TEXT
 from elo_bot.discord.embeds import embed_color, footer_image
 from elo_bot.core.elo import calculate_elo
 from elo_bot.core.parsing import get_destruction, get_stars
+from elo_bot.core.performance import valid_defense
 from elo_bot.db import BaseLayout, Match, MatchDistrictStats, MatchPlayerStats, Player, RecordedMatch
 from elo_bot.discord.members import fetch_member_otherwise_user
 from elo_bot.discord.message_edits import edit_channel_message
@@ -120,18 +121,34 @@ async def record_match(guild: ipy.Guild, bot: ipy.Client, player1_id: str, playe
         }
     )
 
-    if match:
-        previous = match.result_operation.previous_record if match.result_operation else None
-        for attacker_id, stats in ((player1_id, p1_stats), (player2_id, p2_stats)):
-            if previous:
-                for district, district_stats in stats.districts.items():
-                    old_stats = previous.players[attacker_id].districts.get(district)
-                    district_stats.base_quality = old_stats.base_quality if old_stats else None
-            else:
-                defender = next(p for p in match.participants if p.user_id != attacker_id)
-                for index, district in enumerate(final_districts):
-                    base = defender.bases[index]
-                    stats.districts[district].base_quality = base.base_quality if base else None
+    if token and match:
+        operation = await begin_result_operation(match, response)
+        previous = operation.previous_record
+        players = {player1_id: p1_stats, player2_id: p2_stats}
+        for side, defender in enumerate(match.participants):
+            attacker = match.participants[1 - side]
+            stats = players[attacker.user_id]
+            original = previous.players[attacker.user_id] if previous else None
+            stats.matched_elo = (original.matched_elo if original and original.matched_elo is not None
+                                 else attacker.matched_elo)
+            stats.highest_elo_at_match = (original.highest_elo_at_match
+                                          if original and original.highest_elo_at_match is not None
+                                          else attacker.highest_elo_at_match)
+            for index, district in enumerate(final_districts):
+                result = stats.districts[district]
+                base = defender.bases[index]
+                old = original.districts.get(district) if original else None
+                if original:
+                    result.base_quality = old.base_quality if old else None
+                    result.tier_revision = old.tier_revision if old else 0
+                elif base:
+                    result.base_quality = base.base_quality
+                    if assignment := helper_assignment(match, side, index):
+                        result.tier_revision = assignment.tier_revision
+                result.layout_id = (operation.layout_ids or {}).get(f"{side}:{index}")
+                if result.layout_id:
+                    result.defense_key = f"{operation.key}:base:{side}:{index}"
+                    result.defended_at = _defense_time(match, attacker.user_id, district)
 
     if match and match.confirmation_tracking:
         for participant in match.participants:
@@ -151,7 +168,6 @@ async def record_match(guild: ipy.Guild, bot: ipy.Client, player1_id: str, playe
         }
     )
     if token and match:
-        await begin_result_operation(match, response)
         recorded_match = await persist_result_record(match, recorded_match)
     elif manual_key is not None:
         recorded_match = await persist_manual_result(recorded_match, manual_key)
@@ -283,6 +299,14 @@ def get_previously_recorded_match_id(
         return previous_match_id
 
 
+def _defense_time(match: Match, attacker: str, district: str) -> float:
+    operation = match.result_operation
+    if previous := operation.previous_record:
+        old = previous.players[attacker].districts.get(district)
+        return old.defended_at if old and old.defended_at is not None else previous.time
+    return operation.created_at
+
+
 async def record_base_stats(player_results: dict, match: Match):
     if is_final_match(match):
         raise ResultOperationConflict(match.token, "Final base scores belong to the dedicated Final result.")
@@ -298,7 +322,17 @@ async def record_base_stats(player_results: dict, match: Match):
             base = participant.bases[j] if j < len(participant.bases) else None
             district = match.final_districts[j] if j < len(match.final_districts) else None
 
-            if not base or not district:
+            if not district:
+                continue
+            if operation and operation.layout_ids is not None:
+                layout_id = operation.layout_ids.get(f"{side}:{j}")
+                if not layout_id:
+                    continue
+                identity = {"_id": layout_id}
+            elif base:
+                assignment = helper_assignment(match, side, j)
+                identity = {"_id": assignment.layout_id} if assignment else {"link": base.link}
+            else:
                 continue
             if j >= len(opponent_result) or not opponent_result[j]:
                 continue
@@ -306,16 +340,17 @@ async def record_base_stats(player_results: dict, match: Match):
             # filter out outliers
             stars = get_stars(opponent_result[j])
             destruction = get_destruction(opponent_result[j])
-            if (stars == 0 and destruction == 0) or (destruction == 100 and stars < 3) or (destruction < 50 and stars > 1):
+            if not valid_defense(stars, destruction):
                 continue
 
             # record attack result
             now = operation.created_at if operation else datetime.now().timestamp()
             new_record = [opponent.user_id, stars, destruction, now]
-            assignment = helper_assignment(match, side, j)
-            identity = {"_id": assignment.layout_id} if assignment else {"link": base.link}
             if operation:
                 receipt = f"{operation.key}:base:{side}:{j}"
+                if operation.layout_ids is not None:
+                    new_record = [opponent.user_id, stars, destruction,
+                                  _defense_time(match, opponent.user_id, district), receipt]
                 await BaseLayout.get_pymongo_collection().update_one(
                     {**identity, "operation_receipts": {"$ne": receipt}},
                     {

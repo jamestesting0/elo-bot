@@ -126,6 +126,7 @@ class TestBaseScreenshotValidation(unittest.IsolatedAsyncioTestCase):
             attachments=[SimpleNamespace(id=300, url="https://cdn.example/stored.webp")],
         ))
         self.cog = base_module.BaseCommands(self.bot)
+        self.enterContext(patch("elo_bot.features.bases.layouts.ratings._inputs", return_value=([], [])))
         self.ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
         self.ctx.author = SimpleNamespace(id=123, display_name="Builder")
         self.screenshot = SimpleNamespace(url="https://cdn.example/renamed.webp")

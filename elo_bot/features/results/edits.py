@@ -16,7 +16,7 @@ from elo_bot.db.token_models import ParticipantStake, TokenAward
 from elo_bot.features.finals.persistence import transaction
 from elo_bot.features.hosting.war.result_store import RESULT_FINALIZATION_LOCKS
 from elo_bot.features.players.data_boundary import PLAYER_DATA_BOUNDARY
-from elo_bot.features.results.records import player_statistics
+from elo_bot.features.results.records import player_statistics, sync_linked_defenses
 
 EDITOR_LIFETIME = timedelta(minutes=15)
 EXPIRED = "This editor expired. Run `/data edit match` again."
@@ -170,6 +170,7 @@ async def save_match_edit(draft: MatchEditDraft, data_generation: int) -> MatchE
             )
             if not result.matched_count:
                 raise MatchEditError(CHANGED)
+            await sync_linked_defenses(original, edited, session)
             # Elo and the statistics derived from the history change in the same commit as the record.
             elos = {}
             players = Player.get_pymongo_collection()

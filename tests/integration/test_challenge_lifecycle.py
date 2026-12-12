@@ -105,12 +105,13 @@ class TestChallengeAcceptance(ChallengeCase):
     async def test_acceptance_stores_the_elo_both_players_have_when_the_match_starts(self):
         match = await self.challenge()
         # The challenger played a ranked match while the invitation was pending.
-        await Player.find_one({"user_id": "1"}).update({"$set": {"elo": 1040}})
+        await Player.find_one({"user_id": "1"}).update({"$set": {"elo": 1040, "highest_elo": 1370}})
 
         await accept_challenge(match, NOW)
 
         stored = await Match.get(match.id)
         self.assertEqual([participant.matched_elo for participant in stored.participants], [1040, 998])
+        self.assertEqual(stored.participants[0].highest_elo_at_match, 1370)
 
     async def test_legacy_acceptance_leaves_confirmation_tracking_unset(self):
         match = await self.challenge(tracking=False)

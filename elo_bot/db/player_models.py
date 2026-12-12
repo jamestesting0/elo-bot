@@ -1,11 +1,23 @@
 from typing import Dict, List, Literal, Optional
 
-from beanie import Document, Link
+from beanie import Document, Link, PydanticObjectId
 from pydantic import BaseModel, Field, conlist, field_validator
 from pymongo import IndexModel
 
 from elo_bot.db.fingerprint_types import BaseFingerprint, ExtractionState, ImageAttachment
 from .fingerprint_models import BASE_FINGERPRINT_INDEXES
+
+
+class BaseEloSeed(BaseModel):
+    quality: str
+    rating: float
+    version: int = 1
+
+
+class TierChange(BaseModel):
+    previous: str
+    quality: str
+    at: float
 
 
 class BaseLayout(Document):
@@ -21,6 +33,8 @@ class BaseLayout(Document):
     expiration_date: float
     builder_id: Optional[str] = None
     quality: str
+    elo_seed: BaseEloSeed | None = None
+    tier_history: list[TierChange] = Field(default_factory=list)
     image_revision: int = Field(default=0, ge=0)
     fingerprint: BaseFingerprint | None = None
     fingerprint_extraction: ExtractionState | None = None
@@ -44,6 +58,7 @@ class BaseLayout(Document):
 class HelperBasePool(Document):
     id: str
     picks: int = Field(default=0, ge=0)
+    review_revision: int = Field(default=0, ge=0)
 
     class Settings:
         name = "helper_base_pools"
@@ -53,6 +68,10 @@ class MatchDistrictStats(BaseModel):
     stars: int
     destruction: int
     base_quality: str | None = None
+    tier_revision: int = 0
+    layout_id: PydanticObjectId | None = None
+    defense_key: str | None = None
+    defended_at: float | None = None
 
 
 class MatchPlayerStats(BaseModel):
@@ -62,6 +81,8 @@ class MatchPlayerStats(BaseModel):
     opponent_destruction: int
     opponent: str
     elo_change: int
+    matched_elo: int | None = None
+    highest_elo_at_match: int | None = None
     won: bool
     districts: Dict[str, MatchDistrictStats] = Field(default_factory=dict)
     confirmed_at: float | None = None

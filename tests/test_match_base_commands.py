@@ -79,10 +79,11 @@ class TestMatchCommands(MatchCommandsCase):
 
         # Mock Match
         mock_match_doc = MagicMock()
-        mock_match_doc.participants = [MagicMock(user_id="111"), MagicMock(user_id="222")]
+        mock_match_doc.participants = [MagicMock(user_id="111", bases=[None]), MagicMock(user_id="222", bases=[None])]
         mock_match_doc.hosts = [str(ctx.author.id)]
         mock_match_doc.final_districts = ["Barbarian Camp"]
-        mock_match_doc.save_changes = AsyncMock()
+        write = mock_match_doc.get_pymongo_collection.return_value.update_one = AsyncMock(
+            return_value=MagicMock(matched_count=1))
         mock_match.find_one = AsyncMock(return_value=mock_match_doc)
 
         # Execute
@@ -91,7 +92,8 @@ class TestMatchCommands(MatchCommandsCase):
         await self.cog.match_base_set.callback(ctx, player=123, base_link="https://link.clashofclans.com/?action=OpenLayout&id=TH15%3ACC%3A1%3AAAAAA", base_ss=None)
 
         # Verify
-        mock_match_doc.save_changes.assert_called()
+        write.assert_awaited_once()
+        self.assertIn("participants.1.bases.0", write.await_args.args[1]["$set"])
         ctx.send.assert_called()
         self.assertIn("set", ctx.send.call_args[0][0])
 
@@ -121,11 +123,12 @@ class TestMatchCommands(MatchCommandsCase):
                 mock_base_layout.find_one = AsyncMock(return_value=None)
                 mock_match_doc = MagicMock(
                     token="TOKEN", thread_message_id=None,
-                    participants=[MagicMock(user_id="123"), MagicMock(user_id="456")],
+                    participants=[MagicMock(user_id="123", bases=[None]), MagicMock(user_id="456", bases=[None])],
                     times=[scheduled_time, scheduled_time], is_war=False,
                     matched_time=3000000000, final_districts=["Barbarian Camp"],
-                    save_changes=AsyncMock(),
                 )
+                write = mock_match_doc.get_pymongo_collection.return_value.update_one = AsyncMock(
+                    return_value=MagicMock(matched_count=1))
                 mock_match.find_one = AsyncMock(return_value=mock_match_doc)
 
                 await self.cog.match_base_submit.callback(
@@ -134,7 +137,8 @@ class TestMatchCommands(MatchCommandsCase):
                     base_ss=None,
                 )
 
-                mock_match_doc.save_changes.assert_awaited()
+                write.assert_awaited_once()
+                self.assertIn("participants.0.bases.0", write.await_args.args[1]["$set"])
                 self.assertIn("submitted", ctx.send.await_args.args[0])
 
     @patch_sites(('elo_bot.extensions.match.bases.BaseLayout', 'elo_bot.features.matches.attack_bases.BaseLayout', 'elo_bot.features.results.recording.BaseLayout'))

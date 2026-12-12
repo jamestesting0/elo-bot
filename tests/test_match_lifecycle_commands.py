@@ -128,7 +128,7 @@ class TestMatchCommands(MatchCommandsCase):
         users = [MagicMock(id=111, send=AsyncMock()), MagicMock(id=222, send=AsyncMock())]
         bot = MagicMock(fetch_user=AsyncMock(side_effect=users))
         players = [
-            MagicMock(user_id="111", elo=1200, capital_peak_enabled=True,
+            MagicMock(user_id="111", elo=1200, highest_elo=1310, capital_peak_enabled=True,
                       district_presets=["Barbarian Camp", "Balloon Lagoon", "Dragon Cliffs"]),
             MagicMock(user_id="222", elo=1250, capital_peak_enabled=True,
                       district_presets=[None, None, None]),
@@ -147,6 +147,7 @@ class TestMatchCommands(MatchCommandsCase):
         self.assertEqual((ready.confirmed_at, ready.confirmation_method), (1000.0, "ready"))
         self.assertEqual((waiting.confirmed_at, waiting.confirmation_method), (None, None))
         self.assertEqual((ready.matched_elo, waiting.matched_elo), (1200, 1250))
+        self.assertEqual(ready.highest_elo_at_match, 1310)
 
     async def test_initiate_match_randomizes_unavailable_conditional_presets_for_both_players(self):
         # Given: both players stored unavailable conditional presets in their canonical slots

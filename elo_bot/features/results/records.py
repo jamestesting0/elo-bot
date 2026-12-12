@@ -1,6 +1,9 @@
 from beanie.odm.operators.find.comparison import In
+from pymongo.asynchronous.client_session import AsyncClientSession
 
+from elo_bot.core.performance import valid_defense
 from elo_bot.db import BaseLayout, Player, RecordedMatch
+from elo_bot.db.result_models import ResultRecordSnapshot
 from elo_bot.features.leaderboards.stats import (
     get_avg_destruction, get_avg_stars, get_opponent_avg_destruction, get_opponent_avg_stars, get_wins,
 )
@@ -62,6 +65,33 @@ async def refresh_player_stats(user_id: str) -> Player:
         )
         if result.matched_count:
             return player.model_copy(update={**stats_update, "matches": player_matches})
+
+
+async def sync_linked_defenses(
+        original: RecordedMatch | ResultRecordSnapshot, edited: ResultRecordSnapshot | None,
+        session: AsyncClientSession,
+) -> None:
+    for user, player in original.players.items():
+        for district, old in player.districts.items():
+            if not old.layout_id or not old.defense_key or old.defended_at is None:
+                continue
+            new = edited.players[user].districts[district] if edited else None
+            if new and (new.stars, new.destruction) == (old.stars, old.destruction):
+                continue
+            collection = BaseLayout.get_pymongo_collection()
+            doc = await collection.find_one({"_id": old.layout_id}, {"records": 1}, session=session)
+            if not doc:
+                continue
+            records = doc.get("records", [])
+            index = next((i for i, row in enumerate(records)
+                          if isinstance(row, list) and len(row) >= 5 and row[4] == old.defense_key), len(records))
+            if new and valid_defense(new.stars, new.destruction):
+                records[index:index + 1] = [[user, new.stars, new.destruction, old.defended_at, old.defense_key]]
+            elif index < len(records):
+                records.pop(index)
+            else:
+                continue
+            await collection.update_one({"_id": old.layout_id}, {"$set": {"records": records}}, session=session)
 
 
 async def remove_base_record(

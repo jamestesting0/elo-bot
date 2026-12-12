@@ -69,11 +69,11 @@ class TestMatchParticipantUpdates(unittest.IsolatedAsyncioTestCase):
                     latest.participants[1].base_store = self.store
                     latest.participants[1].opponent_bases_stored = True
 
-                database_set = AsyncMock(return_value=snapshot)
+                database_set = AsyncMock(return_value=True)
                 with (
                     patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match')) as match_model,
                     patch_sites(('elo_bot.extensions.match.bases.BaseLayout', 'elo_bot.features.matches.attack_bases.BaseLayout', 'elo_bot.features.results.recording.BaseLayout')) as base_model,
-                    patch.object(Match, "set", new=database_set),
+                    patch("elo_bot.extensions.match.bases.update_match", new=database_set),
                 ):
                     match_model.find_one = AsyncMock(return_value=snapshot)
                     base_model.find_one = AsyncMock(side_effect=reserve_during_validation)
@@ -88,7 +88,7 @@ class TestMatchParticipantUpdates(unittest.IsolatedAsyncioTestCase):
                 # Then: the Mongo update cannot overwrite either participant's storage fields.
                 self.assertIsNotNone(latest.participants[1].base_store)
                 database_set.assert_awaited_once()
-                updates = database_set.await_args.args[0]
+                updates = database_set.await_args.args[2]["$set"]
                 self.assertEqual(set(updates), {"participants.0.bases.0"})
                 self.assertEqual(updates["participants.0.bases.0"]["link"], BASE_LINK)
                 self.assertIn("submitted", ctx.send.await_args.args[0])

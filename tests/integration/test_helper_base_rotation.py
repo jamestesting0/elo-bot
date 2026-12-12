@@ -53,6 +53,17 @@ class TestHelperBaseRotation(FinalMongoCase):
         self.assertEqual([m.participants[1].bases[0].link for m in drawn], ['fresh', 'fresh', 'fresh', 'oldest'])
         self.assertEqual((await HelperBasePool.get(POOL)).picks, 4)
 
+    async def test_saved_draw_keeps_its_placement_after_a_round_trip(self):
+        layout = await self.layout('moved')
+        before = await self.pick(await self.match(1))
+        await layout.set({"tier_history": [
+            {"previous": "Good", "quality": "Great", "at": 1},
+            {"previous": "Great", "quality": "Good", "at": 2},
+        ]})
+        after = await self.pick(await self.match(2))
+        self.assertEqual((await Match.get(before.id)).normal_helper_assignments["1:0"].tier_revision, 0)
+        self.assertEqual((await Match.get(after.id)).normal_helper_assignments["1:0"].tier_revision, 2)
+
     async def test_fresh_turn_gives_a_first_defense_then_finishes_the_closest_layout(self):
         await self.layout('unplayed')
         await self.layout('four', age=2, records=[['8', 3, 100]] * 4)

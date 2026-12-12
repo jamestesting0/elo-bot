@@ -1,17 +1,23 @@
+import difflib
 import asyncio
+from collections import Counter
 
 import interactions as ipy
 from interactions.client.const import EMBED_FIELD_VALUE_LENGTH
 
-from elo_bot.config.emojis import BASE_QUALITY_EMOJIS, ERROR_EMOJI, LOADING_EMOJI, RANK_EMOJIS, SUCCESS_EMOJI
+from elo_bot.config.emojis import BASE_QUALITY_EMOJIS, ERROR_EMOJI, LOADING_EMOJI, RANK_EMOJIS, STAR_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.game import DISTRICT_CHOICES
-from elo_bot.config.presentation import FOOTER_TEXT
+from elo_bot.config.presentation import FOOTER_TEXT, LB_ENTRIES_PER_PAGE
+from elo_bot.core.base_elo import display_base_elo
 from elo_bot.core.links import format_base_link
 from elo_bot.discord.embeds import embed_color, footer_image
 from elo_bot.db import BaseLayout
 from elo_bot.discord.mentions import mention_user
 from elo_bot.discord.pagination import build_page_button
-from elo_bot.features.bases.layouts.queries import DEFAULT_BASE_LIST_SORT, BaseLeaderboardRow
+from elo_bot.features.bases.layouts.queries import (
+    DEFAULT_BASE_LIST_SORT, BaseExtractionAutocompleteRow, BaseLeaderboardRow, base_performance,
+)
+from elo_bot.features.bases.layouts.ratings import BaseRating
 
 
 _DEFENSE_LOG_MAX_ENTRIES = 10
@@ -73,6 +79,34 @@ def _builder_choice_label(bot: ipy.Client, guild: ipy.Guild | None, builder_id: 
     return f"<@{builder_id}>"
 
 
+async def send_base_choices(
+        bot: ipy.Client, ctx: ipy.AutocompleteContext, bases: list[BaseExtractionAutocompleteRow],
+) -> None:
+    choices = {}
+    for base in bases:
+        builder = _builder_choice_label(bot, ctx.guild, base.builder_id)
+        short_id = str(base.id)[-6:]
+        choices[f"{base.district} {builder} {short_id}".lower()] = {
+            "name": f"{base.district} by {builder} ({short_id})"[:100],
+            "value": str(base.id),
+        }
+
+    if not choices:
+        return await ctx.send([])
+
+    user_input = ctx.input_text or ""
+    if not user_input:
+        return await ctx.send(list(choices.values())[:25])
+
+    returns = difflib.get_close_matches(
+        user_input.lower(),
+        choices.keys(),
+        n=25,
+        cutoff=0.15,
+    )
+    await ctx.send([choices[item] for item in returns])
+
+
 def _parse_base_lb_title(title: str):
     """extract district and optional quality from embed title."""
     # "Best X Bases (Quality)"; messages posted before the title was shortened say "Best Performing".
@@ -90,23 +124,19 @@ def _parse_base_lb_title(title: str):
 
 
 async def construct_base_leaderboard_string(
-    bot: ipy.Client, bases_sorted: list[BaseLeaderboardRow], starting_index: int = 0,
+    bot: ipy.Client, bases_sorted: list[BaseLeaderboardRow] | list[BaseRating], starting_index: int = 0,
 ) -> str:
     leaderboard = ""
-    page = bases_sorted[starting_index:][:10]
+    page = bases_sorted[starting_index:starting_index + LB_ENTRIES_PER_PAGE]
     builders = iter(await asyncio.gather(
         *(bot.fetch_user(base.builder_id) for base in page if base.builder_id),
         return_exceptions=True,
     ))
     for index, base in enumerate(page):
-
-        if not base.builder_id:
-            builder_mention = mention_user(None, base.builder_id, mention_type="Builder")
-        else:
-            builder = next(builders)
-            if isinstance(builder, BaseException):
-                raise builder
-            builder_mention = mention_user(builder)
+        builder = next(builders) if base.builder_id else None
+        if isinstance(builder, BaseException):
+            raise builder
+        builder_mention = mention_user(builder, base.builder_id, mention_type="Builder")
 
         rank_index = starting_index + index
         if rank_index > 2:
@@ -114,16 +144,15 @@ async def construct_base_leaderboard_string(
         else:
             emoji = RANK_EMOJIS[rank_index]
 
-        entries = len(base.records)
-        if entries > 0:
-            avg_stars = sum(record[1] for record in base.records) / entries
-            avg_destruction = sum(record[2] for record in base.records) / entries
+        if isinstance(base, BaseRating):
+            count = base.attackers
+            value = str(base.elo)
         else:
-            avg_stars = 0
-            avg_destruction = 0
+            count = len(base.records)
+            stars, destruction = base_performance(base.records) if count else (0, 0)
+            value = f"{stars:.2f}⭐ {destruction:.2f}%"
 
-        leaderboard += (f"{emoji} {builder_mention} `{entries}` → "
-                        f"`{avg_stars:.2f}⭐ {avg_destruction:.2f}%`\n")
+        leaderboard += f"{emoji} {builder_mention} `{count:,}` → `{value}`\n"
 
     return leaderboard
 
@@ -142,8 +171,8 @@ async def base_embed_names(guild: ipy.Guild, base: BaseLayout, embed_type: str) 
 
 
 def _defense_log_line(record: list | tuple, names: dict[str, str]) -> str:
-    line = f"{names[record[0]]} → {record[1]}⭐ {record[2]}%"
-    if len(record) == 4:
+    line = f"{names[record[0]]} → {record[1]}{STAR_EMOJI} {record[2]}%"
+    if len(record) >= 4 and record[3] is not None:
         ts = ipy.Timestamp.fromtimestamp(record[3]).format(ipy.TimestampStyles.RelativeTime)
         line += f" {ts}"
     return line
@@ -163,7 +192,7 @@ def _base_details_embed(base: BaseLayout, names: dict[str, str]) -> ipy.Embed:
         fields=[
             ipy.EmbedField(
                 name="**Base Builder**",
-                value=names[builder] if builder else "Unknown builder"
+                value=names[builder] if builder else mention_user(None, mention_type="Builder")
             ),
             ipy.EmbedField(
                 name="**Base Quality**",
@@ -179,39 +208,27 @@ def _base_details_embed(base: BaseLayout, names: dict[str, str]) -> ipy.Embed:
 
 
 def construct_base_embed(
-        base: BaseLayout, embed_type: str = "Performance", *, names: dict[str, str],
+        base: BaseLayout, embed_type: str = "Performance", *, names: dict[str, str], rating: BaseRating | None = None,
 ) -> ipy.Embed:
     embed = _base_details_embed(base, names)
 
     if embed_type == "Performance":
-        total_destruction = 0
-        total_stars = 0
-        total_1stars = 0
-        total_2stars = 0
-        total_3stars = 0
-        total_entries = 0
-
-        # iterate over the 'records' list from the model
-        for record in base.records:
-            total_entries += 1
-            total_destruction += record[2]
-            total_stars += record[1]
-            if record[1] == 1:
-                total_1stars += 1
-            if record[1] == 2:
-                total_2stars += 1
-            if record[1] == 3:
-                total_3stars += 1
-
-        embed.add_field(
-            name="**Performance**",
-            value=f"⭐ Rate: `{total_1stars * 100 / total_entries if total_entries else 0:.2f}%`\n"
-                  f"⭐⭐ Rate: `{total_2stars * 100 / total_entries if total_entries else 0:.2f}%`\n"
-                  f"⭐⭐⭐ Rate: `{total_3stars * 100 / total_entries if total_entries else 0:.2f}%`\n"
-                  f"Average Stars: `{total_stars / total_entries if total_entries else 0:.2f}`\n"
-                  f"Average Destruction: `{total_destruction / total_entries if total_entries else 0:.2f}%`\n"
-                  f"Total Entries: `{total_entries}`"
-        )
+        entries = len(base.records)
+        if not entries:
+            value = "No defenses so far"
+            if base.elo_seed:
+                value = f"Base Elo: `{display_base_elo(base.elo_seed.rating)}` (provisional)\n{value}"
+            embed.add_field(name="**Performance**", value=value)
+            return embed
+        counts = Counter(record[1] for record in base.records)
+        stars, destruction = base_performance(base.records)
+        rates = [f"{str(STAR_EMOJI) * n} Rate: `{counts[n] * 100 / entries:.2f}%`" for n in (1, 2, 3)]
+        rates.append(f"Hitrate: `{stars:.2f}⭐ {destruction:.2f}%`")
+        if rating:
+            suffix = " (provisional)" if rating.provisional else ""
+            rates.append(f"Base Elo: `{rating.elo}`{suffix}")
+        rates.append(f"Total Entries: `{entries}`")
+        embed.add_field(name="**Performance**", value="\n".join(rates))
 
     if embed_type == "Defense Log":
         log = ""
@@ -261,9 +278,9 @@ def _build_base_list_components(
         custom_id="base_list_district_select",
     )
     embed_type_select = ipy.StringSelectMenu(
-        *(ipy.StringSelectOption(label=value, value=value, default=embed_type == value)
-          for value in ("Performance", "Defense Log")),
-        placeholder="📄 Select the embed type",
+        ipy.StringSelectOption(label="Performance", value="Performance", default=embed_type == "Performance"),
+        ipy.StringSelectOption(label="Defenses", value="Defense Log", default=embed_type == "Defense Log"),
+        placeholder="📄 Select a view",
         custom_id="base_list_embed_type_select",
     )
     sort_select = ipy.StringSelectMenu(

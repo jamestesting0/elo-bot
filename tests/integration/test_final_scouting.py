@@ -3,12 +3,14 @@ import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
+from bson import ObjectId
 
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.game import DISTRICT_CODES_REVERSED
 from elo_bot.db import BaseLayout, BaseLink, EloFinal, Match
 from elo_bot.discord import runtime
 from elo_bot.extensions.match import MatchCommands
+from elo_bot.features.bases.layouts.review import load_review
 from elo_bot.features.finals.hosting import accept_final_start, check_final_start
 from elo_bot.features.finals.lifecycle import confirm_bracket, final_for_view
 from elo_bot.features.finals.matches import bind_thread, prepare_match, schedule_final_match
@@ -204,6 +206,87 @@ class TestFinalScouting(FinalUICase):
         locked.send.assert_awaited_once_with(f"{ERROR_EMOJI} Your bases are locked because your opponent has started.",
                                              ephemeral=True)
 
+    async def test_staff_assignment_waits_for_scouting_and_reserves_final_links(self):
+        district = self.source.final_districts[0]
+        link = self.link(district)
+        await BaseLayout(district=district, link=link, image_url="layout", quality="Excellent",
+                         records=QUALIFIED_DEFENSES, expiration_date=time.time() + 3600).insert()
+        await self.schedule(45)
+        ctx = self.context()
+        ctx.channel.id = 777
+        callback = self.cog.match_base_assign.callback.func
+        with patch("elo_bot.extensions.match.bases.request_scout_views") as capture:
+            await callback(self.cog, ctx, attacker=0)
+            self.assertIn("Scouting is not open", ctx.send.await_args.args[0])
+            self.assertFalse(any((await Match.get(self.source.id)).participants[1].bases))
+            capture.assert_not_called()
+            await self.schedule(15)
+            await callback(self.cog, ctx, attacker=0)
+            receipt = ctx.send.await_args.kwargs
+            self.assertIn(f"{district} · Assigned", receipt["content"])
+            self.assertNotIn(link, receipt["content"])
+            self.assertEqual((await Match.get(self.source.id)).participants[1].bases[0].link, link)
+            self.assertEqual((await EloFinal.get(self.final.id)).used_helper_base_links, [link])
+            await callback(self.cog, ctx, attacker=1)
+            self.assertFalse(any((await Match.get(self.source.id)).participants[0].bases))
+            capture.assert_called_once_with(self.bot, self.source.id, 1)
+
+    async def test_scouting_locks_assigned_final_bases_against_removal(self):
+        district = self.source.final_districts[0]
+        link = self.link(district)
+        await BaseLayout(district=district, link=link, image_url="layout", quality="Excellent",
+                         records=QUALIFIED_DEFENSES, expiration_date=time.time() + 3600).insert()
+        await self.schedule(15)
+        staff = self.context()
+        staff.channel.id = 777
+        with patch("elo_bot.extensions.match.bases.request_scout_views"):
+            await self.cog.match_base_assign.callback.func(self.cog, staff, attacker=0)
+        ctx = self.player(1)
+        with patch("elo_bot.extensions.match.bases.OverrideCode.is_valid", return_value=False):
+            await self.cog.match_base_remove.callback.func(self.cog, ctx, district=district)
+        self.assertIn(FINAL_BASES_LOCKED, ctx.send.await_args.args[0])
+        self.assertEqual((await Match.get(self.source.id)).participants[1].bases[0].link, link)
+        self.assertEqual((await EloFinal.get(self.final.id)).used_helper_base_links, [link])
+
+    async def test_paused_or_started_final_side_cannot_draw_or_reserve_links(self):
+        await self.schedule(15)
+        district = self.source.final_districts[0]
+        await BaseLayout(district=district, link=self.link(district), image_url="layout", quality="Excellent",
+                         records=QUALIFIED_DEFENSES, expiration_date=time.time() + 3600).insert()
+        before = (await EloFinal.get(self.final.id)).used_helper_base_links
+        for state, reason in [({"final_scouting_paused_sides": [0]}, "Scouting is not open"),
+                              ({"final_scouting_paused_sides": [], "final_started_times.0": 10}, "started")]:
+            with self.subTest(state=state):
+                await self.source.set(state)
+                staff = self.context()
+                staff.channel.id = 777
+                with patch("elo_bot.extensions.match.bases.request_scout_views") as capture:
+                    await self.cog.match_base_assign.callback.func(self.cog, staff, attacker=0)
+                self.assertIn(reason, staff.send.await_args.args[0])
+                capture.assert_not_called()
+                self.assertFalse(any((await Match.get(self.source.id)).participants[1].bases))
+                self.assertEqual((await EloFinal.get(self.final.id)).used_helper_base_links, before)
+
+    async def test_reopened_submission_window_does_not_make_renewed_helper_slots_editable(self):
+        district = self.source.final_districts[0]
+        link = self.link(district)
+        layout = await BaseLayout(district=district, link=link, image_url="layout", quality="Excellent",
+                                  records=QUALIFIED_DEFENSES, expiration_date=time.time() + 3600).insert()
+        await self.schedule(15)
+        staff = self.context()
+        staff.channel.id = 777
+        with patch("elo_bot.extensions.match.bases.request_scout_views"):
+            await self.cog.match_base_assign.callback.func(self.cog, staff, attacker=0)
+        await layout.set({"link": link + "NEW", "previous_links": [link]})
+        await self.schedule(60)
+        player = self.player(1)
+        with patch(SCOUT, return_value="image") as capture, \
+                patch("elo_bot.extensions.match.bases.find_match_thread_announcement", return_value=None):
+            await self.cog.match_base_submit.callback.func(self.cog, player, base_link=link + "CUSTOM")
+        self.assertEqual((await Match.get(self.source.id)).participants[1].bases[0].link, link)
+        self.assertIn("cannot be replaced", player.send.await_args.args[0])
+        capture.assert_not_awaited()
+
     async def test_final_draws_use_only_the_top_half_of_ranked_excellent_layouts(self):
         other = await prepare_match(self.final, "QF2")
         district = self.source.final_districts[0]
@@ -235,6 +318,28 @@ class TestFinalScouting(FinalUICase):
                     for base in side.bases[:1]]
         self.assertCountEqual(assigned, ["top-a", "top-b", "top-c", None])
         self.assertCountEqual((await EloFinal.get(self.final.id)).used_helper_base_links, ["top-a", "top-b", "top-c"])
+
+    async def test_review_protects_the_last_unused_top_half_layout_when_cutoff_shrinks(self):
+        district = self.source.final_districts[0]
+        now = int(time.time())
+        for i in range(13):
+            stars = 3 if i == 6 else 1 if i < 6 else 2
+            await BaseLayout(id=ObjectId((now - 100).to_bytes(4, "big") + i.to_bytes(8, "big")),
+                             district=district, link=f"layout-{i}", image_url="layout",
+                             quality="Excellent" if i < 7 else "Great", expiration_date=now + 3600,
+                             records=[[str(u), stars, 100 if stars == 3 else 60 + i] for u in range(8)]).insert()
+        for used in (2, 3):
+            with self.subTest(unused_in_top_half=4 - used):
+                await self.final.set({"used_helper_base_links": [f"layout-{i}" for i in range(used)]})
+                report = await load_review(None, district, "Excellent", "Demotions")
+                move, = report.proposals
+                self.assertIn("Final", move.blocked)
+        with patch.object(runtime, "bot", None, create=True):
+            drawn = await choose_bases(self.source.token, MagicMock(id=self.players[0]),
+                                       MagicMock(id=self.players[1]), True)
+        self.assertEqual(drawn.participants[1].bases[0].link, "layout-3")
+        report = await load_review(None, district, "Excellent", "Demotions")
+        self.assertFalse(report.proposals[0].blocked)
 
     async def test_parallel_pairings_share_one_helper_link_even_after_its_slot_is_cleared(self):
         other = await prepare_match(self.final, "QF2")

@@ -146,6 +146,7 @@ async def main():
         AuditLogEntry.get_pymongo_collection().create_indexes(AUDIT_LOG_INDEXES),
         Giveaway.get_pymongo_collection().create_indexes(GIVEAWAY_INDEXES),
         StickyMessage.get_pymongo_collection().create_index("channel_id"),
+        StickyMessage.get_pymongo_collection().create_index("embed_type"),
         BaseLayout.get_pymongo_collection().create_indexes(BASE_FINGERPRINT_INDEXES),
         BaseLayout.get_pymongo_collection().create_index("previous_links"),
         BaseFingerprintTask.get_pymongo_collection().create_indexes(FINGERPRINT_TASK_INDEXES),

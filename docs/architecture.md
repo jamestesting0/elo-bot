@@ -127,6 +127,19 @@ checks the current tier, revision, visibility, pool supply and open match slots 
 It appends a new placement and a separate undo receipt. Existing assignments keep their original
 revision, and lifetime records remain available for Elo and Defenses. No backfill is required.
 
+## Elo Information
+
+Ordinary Elo Information posts register their channel and message IDs in the server singleton's
+`elo_information_posts` list. Existing records default to an empty list. On main, if the information
+channel has no tracked copy, the bot adopts its latest matching post among the last 100 messages.
+Sticky copies use `sticky_messages` directly. Refresh reads their current IDs under the channel's
+sticky lock so a concurrent repost cannot redirect an edit to the retired copy.
+
+The hourly UTC check reads the latest archive and current season's non-cancelled Final. A successful
+calendar check is cached until the dates change, a reset commits or the process restarts. Discord
+edits only replace the schedule. Failed edits retry on the next check, independently of the reset
+transaction. The calendar never resets ratings or starts a Final.
+
 ## Base Elo
 
 The public leaderboard and `/base view` share a deployment-local snapshot. Fit the public catalog together

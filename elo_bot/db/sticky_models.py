@@ -66,7 +66,7 @@ class StickyMessage(Document):
     class Settings:
         name = "sticky_messages"
         use_state_management = True
-        indexes = ["channel_id"]
+        indexes = ["channel_id", "embed_type"]
 
 
 __all__ = ["DiscordId", "StickyMessage"]

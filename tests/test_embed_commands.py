@@ -114,6 +114,8 @@ class TestEmbedCommands(unittest.IsolatedAsyncioTestCase):
         cog = EmbedCommands(MagicMock())
         ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
         ctx.channel.send = AsyncMock()
+        ctx.channel.id = 42
+        ctx.channel.send.return_value.id = 84
         now = datetime(2026, 11, 19, tzinfo=UTC)
         schedule = season_calendar(now, datetime(2026, 10, 4, tzinfo=UTC), None)
         sen = "920112329344036924"
@@ -132,9 +134,11 @@ class TestEmbedCommands(unittest.IsolatedAsyncioTestCase):
             return MagicMock(display_avatar=avatar)
 
         cog.bot.fetch_user = AsyncMock(side_effect=fetch_user)
-        with (patch("elo_bot.features.embeds.static.ongoing_season_calendar", new=AsyncMock(return_value=schedule)),
+        with (patch.object(ServerState, "track_information") as track,
+              patch("elo_bot.features.embeds.static.ongoing_season_calendar", new=AsyncMock(return_value=schedule)),
               patch("elo_bot.features.embeds.elo_kings.Player", new=players)):
             await cog.embed.callback.func(cog, ctx, "Elo Information")
+        self.assertEqual(track.await_args.args[0].model_dump(), {"channel": 42, "message": 84})
         posted = ctx.channel.send.await_args.kwargs
         file = posted["file"]
         self.assertEqual(posted["embed"].images[0].url, f"attachment://{file.file_name}")

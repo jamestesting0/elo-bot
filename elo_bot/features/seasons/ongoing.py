@@ -2,10 +2,11 @@ from datetime import UTC, datetime
 
 from elo_bot.core.season_calendar import SeasonCalendar, season_calendar
 from elo_bot.db import EloFinal, Season
+from elo_bot.features.seasons.selection import SeasonWindowRow
 
 
-async def latest_archive() -> Season | None:
-    return await Season.find_all().sort("-season_number").first_or_none()
+async def latest_archive() -> SeasonWindowRow | None:
+    return await Season.find_all().sort("-season_number").project(SeasonWindowRow).first_or_none()
 
 
 async def ongoing_season_number() -> int:

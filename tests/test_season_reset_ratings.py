@@ -151,7 +151,9 @@ class TestSeasonResetRatings(unittest.IsolatedAsyncioTestCase):
 class TestSeasonResetFeedback(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.leaderboard = SimpleNamespace(refresh_cache=AsyncMock())
-        self.cog = SeasonCommands(MagicMock(ext={}, get_ext=MagicMock(return_value=self.leaderboard)))
+        self.embeds = SimpleNamespace(information=SimpleNamespace(refresh=AsyncMock(return_value=True)))
+        extensions = {"LeaderboardCommands": self.leaderboard, "EmbedCommands": self.embeds}
+        self.cog = SeasonCommands(MagicMock(ext={}, get_ext=MagicMock(side_effect=extensions.get)))
         self.ctx = MagicMock(spec=ipy.SlashContext, id=123, defer=AsyncMock(), send=AsyncMock())
         self.used = confirm_prompts(self, season_commands)
         self.enterContext(patch.object(SeasonCommands, "_latest_season_number", new=AsyncMock(return_value=0)))
@@ -169,6 +171,7 @@ class TestSeasonResetFeedback(unittest.IsolatedAsyncioTestCase):
 
         players.assert_not_called()
         self.leaderboard.refresh_cache.assert_not_awaited()
+        self.embeds.information.refresh.assert_not_awaited()
         self.assertTrue(prompt_outcome(self.used).startswith(str(ERROR_EMOJI)))
         self.assertIn("No ratings were reset", prompt_outcome(self.used))
 
@@ -190,7 +193,17 @@ class TestSeasonResetFeedback(unittest.IsolatedAsyncioTestCase):
                 find_one.assert_awaited_once()
                 if archive is None:
                     self.leaderboard.refresh_cache.assert_not_awaited()
+                    self.embeds.information.refresh.assert_not_awaited()
                     self.assertIn("Check the latest season archive", prompt_outcome(self.used))
                 else:
                     self.leaderboard.refresh_cache.assert_awaited_once()
+                    self.embeds.information.refresh.assert_awaited_once_with(force=True)
                     self.assertIn("season 1 is recorded", prompt_outcome(self.used))
+
+    async def test_information_retry_does_not_report_a_failed_reset(self):
+        self.embeds.information.refresh.return_value = False
+        with patch("elo_bot.extensions.season.transaction", new=AsyncMock(return_value=(1, None))) as reset:
+            await self.invoke()
+        reset.assert_awaited_once()
+        self.assertIn("season 1 is recorded", prompt_outcome(self.used))
+        self.assertIn("Elo Information", prompt_outcome(self.used))

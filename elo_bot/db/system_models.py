@@ -45,6 +45,21 @@ class ServerState(Document):
     last_tip_index: int = -1
     clan_availability_embed: Optional[DiscordMessageRef] = None
     hosting_queue_embed: Optional[DiscordMessageRef] = None
+    elo_information_posts: list[DiscordMessageRef] = Field(default_factory=list)
+
+    @classmethod
+    async def track_information(cls, ref: DiscordMessageRef) -> None:
+        result = await cls.get_pymongo_collection().update_one(
+            {"_id": SERVER_STATE_ID}, {"$addToSet": {"elo_information_posts": ref.model_dump()}},
+        )
+        if not result.matched_count:
+            raise RuntimeError("Migrated server state is missing")  # noqa: GENERIC_ERR_OK
+
+    @classmethod
+    async def forget_information(cls, ref: DiscordMessageRef) -> None:
+        await cls.get_pymongo_collection().update_one(
+            {"_id": SERVER_STATE_ID}, {"$pull": {"elo_information_posts": ref.model_dump()}},
+        )
 
     @classmethod
     async def current(cls) -> "ServerState":

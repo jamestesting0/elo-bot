@@ -67,7 +67,7 @@ class TestStickyMessageContract(unittest.TestCase):
 
         self.assertEqual(StickyMessage.Settings.name, "sticky_messages")
         self.assertTrue(StickyMessage.Settings.use_state_management)
-        self.assertEqual(StickyMessage.Settings.indexes, ["channel_id"])
+        self.assertEqual(StickyMessage.Settings.indexes, ["channel_id", "embed_type"])
 
 
 class TestStickyMessageMove(unittest.IsolatedAsyncioTestCase):

@@ -30330,6 +30330,18 @@
    "trigger": "IntervalTrigger"
   },
   {
+   "attr": "update_information",
+   "callback": {
+    "name": "update_information"
+   },
+   "owner": "EmbedCommands",
+   "state": {
+    "cron": "0 * * * *",
+    "tz": "datetime.timezone.utc"
+   },
+   "trigger": "CronTrigger"
+  },
+  {
    "attr": "prepare_final_scouting",
    "callback": {
     "name": "prepare_final_scouting"

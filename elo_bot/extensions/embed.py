@@ -23,6 +23,7 @@ from elo_bot.features.matches import resources
 from elo_bot.features.embeds.clan_availability import (
     clan_availability_controls, clan_availability_entries, set_clan_availability_entries,
 )
+from elo_bot.features.embeds.information import InformationPosts
 from elo_bot.features.embeds.static import STATIC_EMBED_TYPES, static_embed
 from elo_bot.features.embeds.readme import README_SECTIONS, readme_page
 from elo_bot.features.sticky.commands import post_embed_sticky
@@ -31,6 +32,7 @@ from elo_bot.features.sticky.commands import post_embed_sticky
 class EmbedCommands(ipy.Extension):
     def __init__(self, bot):
         self.bot: ipy.Client = bot
+        self.information = InformationPosts(bot)
 
     async def _publish_dashboard(
         self, ctx: ipy.SlashContext, embed: ipy.Embed, *,
@@ -91,7 +93,12 @@ class EmbedCommands(ipy.Extension):
     async def embed(self, ctx: ipy.SlashContext, embed_type: str, sticky: bool = False):
         await ctx.defer(ephemeral=True)
 
-        if embed_type in STATIC_EMBED_TYPES:
+        if embed_type == "Elo Information":
+            if not await self.information.publish(ctx.channel, sticky=sticky):
+                await ctx.send(f"{IMPORTANT_EMOJI} Elo Information was posted, but automatic date updates "
+                               "could not be confirmed.", ephemeral=True)
+                return
+        elif embed_type in STATIC_EMBED_TYPES:
             if sticky:
                 await post_embed_sticky(ctx.channel, embed_type, self.bot)
             else:
@@ -415,6 +422,13 @@ class EmbedCommands(ipy.Extension):
             await reply_privately(ctx, f"{IMPORTANT_EMOJI} The change to **{clan.name}** is saved. "
                                        f"The dashboard shows it within 15 seconds.")
 
+    @ipy.Task.create(ipy.CronTrigger(cron="0 * * * *"))
+    async def update_information(self):
+        await self.information.refresh()
+
     @ipy.listen(ipy.events.Startup)
     async def on_start(self):
+        if not self.update_information.running:
+            self.update_information.start()
+        await self.information.refresh()
         print("➤ Information commands loaded")

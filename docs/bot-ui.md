@@ -499,6 +499,15 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
 - `/embed Elo Information` has a 📖 README button opening a private guide with a section select.
   Sections live in `assets/embeds/readme/`; navigation edits the same private message.
   Rewards and Base Building keep their own buttons.
+  Show **Elo Final** and **Season End** directly above the Hall of Fame, each with a date and
+  relative time. Refresh the dates in place on startup and after a committed `/season reset`.
+  An hourly check catches extensions, cancelled Finals and failed updates. Keep the existing artwork,
+  buttons and message ID. Only edit a post when its dates change.
+  The regular season ends on the first Monday of Feb, Apr, Jun, Aug, Oct or Dec at 07:00 UTC.
+  The listed Final date is two weeks earlier. If no non-cancelled `/final start` exists when the
+  seven-day grace period expires, move the end to the first Monday of the following month and
+  recompute the Final date. Repeat one month at a time until the Final starts.
+  The queue stays open and unfinished matches keep the Elo both players had when matched.
 - `/embed Elo Final` posts a short description with a 📅 Details button opening the guide's Elo Final page.
   The 🔔 Get Notified button adds or removes the Elo Final notification role for the member who clicks it.
   The bot confirms the setting privately. A Final match is announced in `#elo-final` only when a live match
@@ -512,12 +521,7 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   **QF1 · Match Ended** with the final scoreboard as a standalone attachment and no score text. For forfeits
   and failed renders that fall back to a text result post, ending the match removes the live board.
   The public Final match announcement leaves out tips and Elo facts.
-  Only Seasons shows dates computed on click (Elo Final selection and season end, each as
-  `<t:…:D> · <t:…:R>`). The Elo Final page mentions the Final channel. The ongoing season ends on the first Monday of Feb,
-  Apr, Jun, Aug, Oct or Dec at 07:00 UTC after its `/season reset`; selection is two weeks earlier. The queue stays
-  open through the season end; unfinished matches carry over, scored with the Elo both players had when matched.
-  If the ongoing season has no Final (a cancelled one does not count) two weeks after its selection date, the
-  season is extended and all dates move to the next boundary.
+  The Elo Final page mentions the Final channel. Keep the season dates on Elo Information.
 - On the Clan Availability dashboard, Elo Managers select a clan to lock or free it: an available clan becomes
   **Locked**: no match can claim it and no bases are stored there. A locked or occupied clan becomes available;
   a clan held by a Helper replay is freed when the replay ends. A played Elo Final match does not free its host

@@ -3,7 +3,7 @@
 - The season ends on a Monday, when its last raid weekend finishes. `/match queue` stays open through the season end.
 - Matches still unfinished at the season end carry over. They are scored with the Elo both players had when matched.
 
-*If the Elo Final has not started 2 weeks after selection, the season extends to the next season end. All dates move with it.*
+*If the Final hasn't started one week after the listed Elo Final date, the season extends by one month. Check Elo Information for the updated dates.*
 
 **Season Reset**
 At reset, you keep your floor plus 60% of the Elo above it, capped at 1400 Elo. Your starting floor is:

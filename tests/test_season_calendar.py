@@ -1,10 +1,11 @@
 import unittest
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from elo_bot.core.season_calendar import season_calendar
 
 OCTOBER_RESET = datetime(2026, 10, 4, 10, 34, tzinfo=UTC)
 DECEMBER = datetime(2026, 12, 7, 7, tzinfo=UTC)
+JANUARY = datetime(2027, 1, 4, 7, tzinfo=UTC)
 FEBRUARY = datetime(2027, 2, 1, 7, tzinfo=UTC)
 
 
@@ -21,12 +22,24 @@ class TestSeasonCalendar(unittest.TestCase):
             with self.subTest(reset=reset):
                 self.assertEqual(season_calendar(datetime(2026, 11, 1, tzinfo=UTC), reset, None).season_ends, DECEMBER)
 
+    def test_without_an_archive_the_old_end_does_not_skip_the_extension_month(self):
+        for now in (datetime(2026, 11, 30, 7, tzinfo=UTC), DECEMBER, datetime(2026, 12, 12, tzinfo=UTC)):
+            with self.subTest(now=now):
+                self.assertEqual(season_calendar(now, None, None).season_ends, JANUARY)
+
     def test_season_runs_on_until_its_final_starts(self):
+        deadline = datetime(2026, 11, 30, 7, tzinfo=UTC)
         for now, final_started, ends in (
-            (datetime(2026, 12, 7, 6, 59, tzinfo=UTC), None, DECEMBER),
-            (datetime(2026, 12, 7, 7, 1, tzinfo=UTC), None, FEBRUARY),
-            (datetime(2026, 12, 20, tzinfo=UTC), datetime(2026, 12, 4, 8, tzinfo=UTC), DECEMBER),
-            (datetime(2026, 12, 20, tzinfo=UTC), datetime(2026, 12, 15, tzinfo=UTC), FEBRUARY),
+            (deadline - timedelta(seconds=1), None, DECEMBER),
+            (deadline, None, JANUARY),
+            (datetime(2026, 12, 12, tzinfo=UTC), None, JANUARY),
+            (datetime(2026, 12, 28, 7, tzinfo=UTC), None, FEBRUARY),
+            (FEBRUARY, datetime(2026, 11, 29, tzinfo=UTC), DECEMBER),
+            (FEBRUARY, datetime(2026, 12, 4, 8, tzinfo=UTC), JANUARY),
+            (FEBRUARY, datetime(2026, 12, 29, tzinfo=UTC), FEBRUARY),
+            (FEBRUARY, None, datetime(2027, 3, 1, 7, tzinfo=UTC)),
         ):
             with self.subTest(now=now, final_started=final_started):
-                self.assertEqual(season_calendar(now, OCTOBER_RESET, final_started).season_ends, ends)
+                calendar = season_calendar(now, OCTOBER_RESET, final_started)
+                self.assertEqual(calendar.season_ends, ends)
+                self.assertEqual(calendar.final_selection, ends - timedelta(days=14))

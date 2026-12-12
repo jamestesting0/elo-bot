@@ -258,7 +258,10 @@ class SeasonCommands(ipy.Extension):
                         logging.exception("Season %s committed but its leaderboard cache refresh failed",
                                           new_season_number)
                         message += f"\n{IMPORTANT_EMOJI} The leaderboard could not be refreshed."
-                await report(message)
+            embeds = self.bot.get_ext("EmbedCommands")
+            if embeds and not await embeds.information.refresh(force=True):
+                message += f"\n{IMPORTANT_EMOJI} Elo Information could not be updated. The bot will retry."
+            await report(message)
         except PlayerDataReset as error:
             await report(f"{ERROR_EMOJI} {error}")
 

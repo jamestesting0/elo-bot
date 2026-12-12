@@ -7874,6 +7874,13 @@
       ],
       "default": null
      },
+     "elo_information_posts": {
+      "items": {
+       "$ref": "#/$defs/DiscordMessageRef"
+      },
+      "title": "Elo Information Posts",
+      "type": "array"
+     },
      "hosting_queue_embed": {
       "anyOf": [
        {
@@ -8022,7 +8029,8 @@
    },
    "settings": {
     "indexes": [
-     "channel_id"
+     "channel_id",
+     "embed_type"
     ],
     "name": "sticky_messages",
     "use_state_management": true

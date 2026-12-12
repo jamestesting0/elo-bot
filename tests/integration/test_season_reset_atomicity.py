@@ -17,7 +17,10 @@ class TestSeasonResetAtomicity(FinalMongoCase):
             await Player(id=user, user_id=user, tag=f"#P{user}", elo=1400, highest_elo=1450,
                          district_presets=["Barbarian Camp", None, None]).insert()
         self.leaderboard = MagicMock(refresh_cache=AsyncMock())
-        self.cog = SeasonCommands(MagicMock(ext={}, get_ext=MagicMock(return_value=self.leaderboard)))
+        self.embeds = MagicMock()
+        self.embeds.information.refresh = AsyncMock(return_value=True)
+        extensions = {"LeaderboardCommands": self.leaderboard, "EmbedCommands": self.embeds}
+        self.cog = SeasonCommands(MagicMock(ext={}, get_ext=MagicMock(side_effect=extensions.get)))
 
     @staticmethod
     def interaction(interaction_id: int):
@@ -57,6 +60,7 @@ class TestSeasonResetAtomicity(FinalMongoCase):
             self.assertEqual(error.exception.code, 2)
             ctx.confirmed.edit_origin.assert_not_awaited()
             self.leaderboard.refresh_cache.assert_not_awaited()
+            self.embeds.information.refresh.assert_not_awaited()
             await self.assert_state(1400, archived=False)
         finally:
             await self.client.admin.command({"configureFailPoint": "failCommand", "mode": "off"})
@@ -65,6 +69,7 @@ class TestSeasonResetAtomicity(FinalMongoCase):
         await self.reset(retry)
         await self.assert_state(1340, archived=True)
         self.leaderboard.refresh_cache.assert_awaited_once()
+        self.embeds.information.refresh.assert_awaited_once_with(force=True)
         self.assertTrue(retry.confirmed.edit_origin.await_args.kwargs["content"].startswith(str(SUCCESS_EMOJI)))
 
     async def test_rejected_second_player_write_rolls_back_first(self):
@@ -87,6 +92,7 @@ class TestSeasonResetAtomicity(FinalMongoCase):
 
         await self.assert_state(1340, archived=True)
         self.leaderboard.refresh_cache.assert_awaited_once()
+        self.embeds.information.refresh.assert_awaited_once_with(force=True)
         first.confirmed.edit_origin.assert_awaited_once()
         self.assertTrue(first.confirmed.edit_origin.await_args.kwargs["content"].startswith(str(SUCCESS_EMOJI)))
         await self.reset(self.interaction(100))

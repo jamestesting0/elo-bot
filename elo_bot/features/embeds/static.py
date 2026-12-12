@@ -9,11 +9,13 @@ from elo_bot.config.presentation import BANNER_IMAGE, FOOTER_TEXT
 from elo_bot.discord.embeds import embed_color, footer_image
 from elo_bot.discord.files import memory_file
 from elo_bot.core.finals import FinalError
+from elo_bot.core.season_calendar import SeasonCalendar
 from elo_bot.features.embeds.elo_kings import elo_king_avatars, elo_king_rows
 from elo_bot.features.finals.rendering import render_elo_kings
 from elo_bot.features.seasons.ongoing import ongoing_season_calendar
 
 STATIC_EMBED_TYPES = ("Elo Information", "Elo Final")
+INFORMATION_TITLE = "**Clan Capital Elo System**"
 
 
 async def static_embed(embed_type: str, bot: ipy.Client) -> tuple[ipy.Embed, list[ipy.ActionRow], ipy.File | None]:
@@ -27,20 +29,23 @@ async def static_embed(embed_type: str, bot: ipy.Client) -> tuple[ipy.Embed, lis
     raise ValueError(f"Unknown static embed: {embed_type}")
 
 
-async def elo_information(bot: ipy.Client) -> tuple[ipy.Embed, list[ipy.ActionRow], ipy.File | None]:
-    calendar = await ongoing_season_calendar(datetime.now(UTC))
-    dates = "\n".join(
+def season_dates(calendar: SeasonCalendar) -> str:
+    return "\n".join(
         f"**{label}** · <t:{int(moment.timestamp())}:D> · <t:{int(moment.timestamp())}:R>"
         for label, moment in (
             ("Elo Final", calendar.final_selection),
             ("Season End", calendar.season_ends),
         )
     )
+
+
+async def elo_information(bot: ipy.Client) -> tuple[ipy.Embed, list[ipy.ActionRow], ipy.File | None]:
+    calendar = await ongoing_season_calendar(datetime.now(UTC))
     with open("assets/embeds/information.md", encoding="utf-8") as source:
         information = source.read()
-    description = render_emoji_markup(information.format(season_dates=dates))
+    description = render_emoji_markup(information.format(season_dates=season_dates(calendar)))
     embed = ipy.Embed(
-        title="**Clan Capital Elo System**",
+        title=INFORMATION_TITLE,
         description=description,
         footer=ipy.EmbedFooter(text=FOOTER_TEXT, icon_url=footer_image()),
         images=[ipy.EmbedAttachment(url=BANNER_IMAGE)],

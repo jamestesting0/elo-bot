@@ -155,6 +155,7 @@ class TestSequentialClient(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self.status = 201
         self.body: dict = {"id": JOB_ID}
+        self.received: list[dict] = []
         app = web.Application()
         app.router.add_post("/v1/jobs", self.handle_create)
         self.runner = web.AppRunner(app)
@@ -167,7 +168,19 @@ class TestSequentialClient(unittest.IsolatedAsyncioTestCase):
         await self.runner.cleanup()
 
     async def handle_create(self, request: web.Request) -> web.Response:
+        self.received.append(await request.json())
         return web.Response(status=self.status, text=json.dumps(self.body), content_type="application/json")
+
+    async def test_continuation_flag_reaches_helper_over_http(self) -> None:
+        run = as_run(run_document())
+        initial = service._saved_create_request(run)
+        continuation = service.continuation_request(run, list(FINAL_DISTRICTS[3:]), "9")
+        async with aiohttp.ClientSession() as session:
+            client = HelperSequentialClient(self.base_url, "key")
+            await client.create(session, initial)
+            await client.create(session, continuation)
+        self.assertNotIn("send_instructions_in_chat", self.received[0]["payload"])
+        self.assertIs(self.received[1]["payload"]["send_instructions_in_chat"], False)
 
     async def test_create_responses_map_to_outcomes(self) -> None:
         request = HelperSequentialJobCreateRequest(
@@ -310,6 +323,30 @@ class TestLedger(unittest.TestCase):
         self.assertEqual(request.requested_by, "9")
         self.assertNotIn("base_source", request.model_dump(exclude_none=True)["payload"])
 
+    def test_final_continuations_suppress_instructions_for_each_sequential_job(self) -> None:
+        cases = [
+            ("host_sequential_war_match", {
+                "host_clan_tag": "#CLAN", "base_source": "links", "player_tag": "#P1", "base_links": LINKS,
+            }),
+            ("host_sequential_live_match", {
+                "host_clan_tag": "#CLAN", "player_1_tag": "#P1", "player_2_tag": "#P2",
+                "base_links_for_player_1": LINKS, "base_links_for_player_2": LINKS,
+            }),
+            ("host_sequential_live_match_on_stored", {
+                "host_clan_tag": "#CLAN", "player_1_tag": "#P1", "player_2_tag": "#P2",
+                "districts": list(FINAL_DISTRICTS), "remove_bases_after": False,
+            }),
+        ]
+        for job_type, payload in cases:
+            with self.subTest(job_type=job_type):
+                saved = {"type": job_type, "requested_by": "7", "payload": payload}
+                initial = HelperSequentialJobCreateRequest.model_validate(saved)
+                self.assertNotIn("send_instructions_in_chat", initial.model_dump(by_alias=True, exclude_none=True)["payload"])
+                request = service.continuation_request(as_run(run_document(create_request=saved)),
+                                                       list(FINAL_DISTRICTS[3:]), "9")
+                self.assertIs(request.model_dump(by_alias=True, exclude_none=True)["payload"].get(
+                    "send_instructions_in_chat"), False)
+
     def test_second_continuation_slices_the_shortened_request(self) -> None:
         first = service.continuation_request(as_run(run_document()), list(FINAL_DISTRICTS[3:]), "9")
         shortened = run_document(create_request=first.model_dump(by_alias=True, exclude_none=True),
@@ -336,6 +373,7 @@ class TestLedger(unittest.TestCase):
                     "type": "host_sequential_live_match_on_stored", "requested_by": "9", "payload": {
                         "host_clan_tag": "#CLAN", "player_1_tag": "#P1", "player_2_tag": "#P2",
                         "districts": remaining, "remove_bases_after": False, "attacks_first": "#P2",
+                        "send_instructions_in_chat": False,
                     },
                 })
                 self.assertEqual(run.create_request, saved)

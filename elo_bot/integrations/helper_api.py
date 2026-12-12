@@ -642,6 +642,7 @@ class HelperSequentialWarPayload(HelperModel):
     host_clan_tag: str
     base_source: HelperSequentialBaseSource
     player_tag: str
+    send_instructions_in_chat: bool | None = None
     base_links: list[str] | None = Field(default=None, min_length=1, max_length=9)
     districts: list[str] | None = Field(default=None, min_length=1, max_length=9)
     slot: HelperStoredBaseSlot | None = None
@@ -666,6 +667,7 @@ class _HelperSequentialLiveFields(HelperModel):
     player_1_tag: str
     player_2_tag: str
     attacks_first: str | None = None
+    send_instructions_in_chat: bool | None = None
 
 
 class HelperSequentialLivePayload(_HelperSequentialLiveFields):

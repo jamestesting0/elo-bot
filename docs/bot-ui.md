@@ -166,6 +166,11 @@ stars as shown, to two decimals, first; average destruction only breaks a tie (`
 
 ### Buttons
 
+Use the shortest label that makes the action clear on the card. Prefer one verb when the selected
+category or prompt already identifies the action's target. In **Declined**, use **Undo**. On a
+suggestion, use **Approve** and **Decline**. Keep the target when omitting it could mislead someone,
+as in **Delete Thread** on a match card. See [button labels](copy-style.md#button-labels).
+
 Hide unavailable buttons when they offer no useful information. Keep disabled buttons when they clarify
 what is required or provide a useful layout, such as the left and right arrows on a pager.
 
@@ -399,11 +404,14 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
   by default. An optional past season sets the cutoff and excludes undated records. The catalog, tiers
   and availability are current. Filters narrow the report after scoring. Under **Scope**, put the district,
   tier, optional direction and history window on separate lines. Defaults are All Districts, All Tiers and
-  All History. Under **Suggested Changes**, give unblocked promotions and demotions one line each, omitting
-  zero counts. The category menu lists nonempty categories with counts and returns to Summary.
+  All History. Under **Suggested Changes**, count only pending promotions and demotions, omitting zero counts.
+  The menu lists nonempty categories (Recommended, Worth Reviewing, Blocked, Declined, Approved)
+  with counts and returns to Summary. Filter decisions by the original tier and direction of the move.
   Show the district's current base counts beside the tier names, for example
   🎖️ **Good** (31) → 🏅 **Great** (36). Refresh the counts after approval. Under **Stats**, show
-  Attacker-adjusted Hitrate and Hitrate Cutoff with ⭐ inside the backticks. Leave the tier name off
+  **Elo** as a plain integer in backticks, then **Adjusted Hitrate** and **Hitrate Cutoff** with ⭐ inside
+  the backticks. Use the same Elo scale as `/base view`. Past-season reviews exclude later and undated
+  defenses. Show “Elo: Unavailable” when no fresh score is available. Leave the tier name off
   the cutoff. Keep **Notes** to short bullets for stability or history and any block reason.
   Show supply warnings only when they block the move.
   Each district's recent window is the median span of its bases' eight latest distinct verified attackers,
@@ -415,9 +423,19 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
   The Defenses button still opens the lifetime log.
   Historical suggestions are checked independently. Blocked moves show the supply constraint,
   including any loss of available bases for open slots in ongoing matches.
-  Put **Approve** and **Defenses** directly under the image inside the card. Put the page controls
-  below the card and omit them on Summary. Only the manager who opened the review can
-  approve a current Recommended or Worth Reviewing move. Blocked entries and archived reports are read-only.
+  Put **Approve**, **Decline** and **Defenses** under the image. Declined and Approved cards have **Undo**
+  and **Defenses**. Put the page controls below the card and omit them on Summary. Only the manager
+  who opened the review can act on its controls. Blocked entries and archived reports are read-only.
+  Declining a Recommended or Worth Reviewing move saves the decision for all managers. The move appears
+  in Declined while it is still suggested, without counting against projected supply. A different target
+  is reviewed separately. Changing tiers clears the decline. Undo rechecks the move, which can return
+  as Blocked. Neither action moves the base. Past-season reports ignore current decisions.
+  Show `Approved by` or `Declined by` with the manager's non-pinging profile link and relative time
+  under the builder. Omit attribution when an older decision has no recorded reviewer.
+  Approved shows the latest approval still in effect per base, newest first. Show the original move
+  with current pool sizes and Elo. Omit the prior placement's hitrate and cutoff. **Undo** restores
+  the previous tier and starts a fresh review period. If supply or an ongoing match prevents the
+  reversal, explain why and leave only **Defenses**.
   Approval checks the displayed base and current recommendation again, updates its catalog tier immediately,
   then shows a receipt and advances within the category or returns to Summary. Page jumps stay in the
   selected category. Opening details or Defenses checks access again. Keep MongoDB document IDs internal.

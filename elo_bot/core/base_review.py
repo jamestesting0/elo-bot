@@ -37,6 +37,8 @@ class ReviewLayout:
     excluded: frozenset[str]
     tier_revision: int = 0
     previous_defenses: tuple[Defense, ...] = ()
+    declined_target: str | None = None
+    review_revision: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,7 +59,13 @@ class Proposal:
     pool_sizes: tuple[int, int] | None = None
 
     @property
+    def declined(self) -> bool:
+        return self.layout.declined_target == self.target
+
+    @property
     def category(self) -> str:
+        if self.declined:
+            return "Declined"
         if self.blocked:
             return "Blocked"
         if self.historical or not self.demand_known or self.consistent != self.attackers:
@@ -70,12 +78,31 @@ class Proposal:
 
 
 @dataclass(frozen=True, slots=True)
+class ApprovedMove:
+    layout: ReviewLayout
+    target: str
+    actor: str
+    at: float
+    blocked: str = ""
+    minimum_pool: int = 0
+    pool_sizes: tuple[int, int] | None = None
+
+
+type ReviewEntry = Proposal | ApprovedMove
+
+
+@dataclass(frozen=True, slots=True)
 class Review:
     season: int | None
     evaluated: int
     eligible: int
     proposals: tuple[Proposal, ...]
     historical: int = 0
+    approved: tuple[ApprovedMove, ...] = ()
+
+    @property
+    def entries(self) -> tuple[ReviewEntry, ...]:
+        return self.proposals + self.approved
 
 
 def _codes(values: list[str] | list[tuple[str, int]]) -> np.ndarray:
@@ -138,9 +165,10 @@ def _proposals(
     return sorted(result, key=lambda row: (-row.excess, row.layout.id))
 
 
-def guard_supply(
-        bases: list[ReviewLayout], proposals: list[Proposal], demand: dict[Pool, set[str]],
-) -> list[Proposal]:
+def guard_supply[T: (Proposal, ApprovedMove)](
+        bases: list[ReviewLayout], proposals: list[T], demand: dict[Pool, set[str]],
+        minimum_pools: dict[Pool, int] | None = None,
+) -> list[T]:
     members = defaultdict(set)
     for base in bases:
         members[base.district, base.quality].add(base.id)
@@ -156,24 +184,27 @@ def guard_supply(
         source = base.district, base.quality
         pool = members[source]
         target = members[base.district, row.target]
-        minimum = max(row.minimum_pool, min(sizes[source], max(3, ceil(0.8 * sizes[source]))))
+        minimum = max(row.minimum_pool, (minimum_pools or {}).get(source, 0),
+                      min(sizes[source], max(3, ceil(0.8 * sizes[source]))))
         if len(pool) <= minimum:
             reason = f"{base.quality} needs at least {minimum} bases. This move would leave {len(pool) - 1}."
             if len(pool) != sizes[source]:
                 reason = f"With other suggested moves, {base.quality} would fall below its minimum of {minimum} bases."
-        elif not demand.get(source) and not row.historical:
+        elif not demand.get(source) and isinstance(row, Proposal) and not row.historical:
             reason = "No recorded demand for this district and tier."
         elif any(user not in exclusions[base.id] and
                  sum(user not in exclusions[b] for b in pool) <= minimum_choices[source, user]
                  for user in demand.get(source, ())):
             reason = "A player would lose one of their last three unseen choices."
         else:
-            if not row.historical:
+            if isinstance(row, Proposal) and not row.historical and not row.declined:
                 pool.remove(base.id)
                 target.add(base.id)
             reason = ""
         # A reviewer can approve any one move first. Project it against the actual catalog.
-        result.append(replace(row, blocked=reason, demand_known=bool(demand.get(source)), minimum_pool=minimum,
+        if isinstance(row, Proposal):
+            row = replace(row, demand_known=bool(demand.get(source)))
+        result.append(replace(row, blocked=reason, minimum_pool=minimum,
                               pool_sizes=(sizes[source], sizes.get((base.district, row.target), 0))))
     return result
 
@@ -215,6 +246,7 @@ def review_tiers(
         bases: list[ReviewLayout], as_of: float, demand: dict[Pool, set[str]],
         district: str | None = None, quality: str | None = None, direction: str | None = None,
         *, season: int | None = None, approval_id: str | None = None,
+        minimum_pools: dict[Pool, int] | None = None,
 ) -> Review:
     pools = defaultdict(list)
     recent = _recent_samples(bases, as_of)
@@ -249,10 +281,9 @@ def review_tiers(
                 proposals.append(replace(row, historical=True, recent_attackers=count))
 
     selected_ids = {bases[i].id for i in selected}
-    if approval_id is not None:
-        proposals = [row for row in proposals if row.layout.id == approval_id]
-    rows = [row for row in guard_supply(bases, proposals, demand)
-            if row.layout.id in selected_ids and (not direction or row.direction == direction)]
+    rows = [row for row in guard_supply(bases, proposals, demand, minimum_pools)
+            if row.layout.id in selected_ids and (not direction or row.direction == direction)
+            and (approval_id is None or row.layout.id == approval_id)]
     checks = defaultdict(set)
     for row in rows:
         if not row.blocked and not row.historical:
@@ -264,9 +295,7 @@ def review_tiers(
         keep = attackers != attacker
         refit = _fit(districts, layouts[keep], players[keep], stars[keep])
         alternatives = _proposals(bases, pools, refit, recent, omit=attacker)
-        if approval_id is not None:
-            alternatives = [row for row in alternatives if row.layout.id == approval_id]
-        for row in guard_supply(bases, alternatives, demand):
+        for row in guard_supply(bases, alternatives, demand, minimum_pools):
             if not row.blocked and (row.layout.id, row.target) in tested:
                 support[row.layout.id] += 1
     return Review(season, len(selected), eligible,

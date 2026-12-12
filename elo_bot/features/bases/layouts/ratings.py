@@ -9,7 +9,7 @@ from beanie import PydanticObjectId
 from pymongo.errors import PyMongoError
 
 from elo_bot.core.base_elo import REFERENCE_RATINGS, base_elo
-from elo_bot.core.base_review import TIERS, unseeded_base_elo
+from elo_bot.core.base_review import Review, TIERS, unseeded_base_elo
 from elo_bot.db import BaseLayout, Match, Season
 from elo_bot.db.player_models import BaseEloSeed
 from elo_bot.db.result_models import ResultBaseRollback
@@ -45,11 +45,18 @@ class RatingSnapshot:
         return sorted(eligible, key=lambda r: (-r.elo, -r.attackers, r.id))
 
 
-def _calculate(catalog: list[CatalogRow], seasons: list[SeasonWindowRow]) -> RatingSnapshot:
+def _calculate(catalog: list[CatalogRow], seasons: list[SeasonWindowRow],
+               through_season: int | None = None) -> RatingSnapshot:
     now = int(time())
-    windows = [*seasons, SeasonWindowRow(season_number=seasons[-1].season_number + 1 if seasons else 1,
-                                        start=seasons[-1].end if seasons else 0, end=now + 1)]
-    defenses = [_defenses(base, windows, None) for base in catalog]
+    if through_season is None:
+        windows = [*seasons, SeasonWindowRow(season_number=seasons[-1].season_number + 1 if seasons else 1,
+                                            start=seasons[-1].end if seasons else 0, end=now + 1)]
+    else:
+        windows = [window for window in seasons if window.season_number <= through_season]
+        if not windows or windows[-1].season_number != through_season:
+            return RatingSnapshot({}, now)
+        catalog = [base for base in catalog if base.id.generation_time.timestamp() < windows[-1].end]
+    defenses = [_defenses(base, windows, None, include_undated=through_season is None) for base in catalog]
     scores = unseeded_base_elo([base.district for base in catalog], defenses)
     ratings = {}
     peers = defaultdict(list)
@@ -91,6 +98,23 @@ class BaseRatings:
     async def seed(self, quality: str) -> BaseEloSeed:
         snapshot = await self.load()
         return BaseEloSeed(quality=quality, rating=snapshot.tier_means.get(quality, REFERENCE_RATINGS[quality]), version=2)
+
+    async def review_scores(self, report: Review) -> dict[str, int]:
+        if not report.entries:
+            return {}
+        try:
+            if report.season is None:
+                snapshot = await self.load()
+            else:
+                catalog, seasons = await _inputs()
+                snapshot = await anyio.to_thread.run_sync(_calculate, catalog, seasons, report.season)
+        except PyMongoError:
+            logging.warning("Base Elo unavailable for tier review", exc_info=True)
+            return {}
+        if snapshot.stale:
+            return {}
+        return {row.layout.id: rating.elo for row in report.entries
+                if (rating := snapshot.ratings.get(PydanticObjectId(row.layout.id))) is not None}
 
     async def load(self) -> RatingSnapshot:
         last = self._snapshot

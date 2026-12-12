@@ -81,6 +81,19 @@ Scope belongs in the title or a useful field. Do not repeat the season and match
 icons beside amounts rather than repeating the currency word. Keep necessary labels, debt, forfeits, tie
 decisions and recovery commands.
 
+## Button labels
+
+Read each button alongside the title, selected option and other controls. Drop words the screen
+already supplies. If the shorter label could refer to two different actions, keep the distinguishing
+word. Use a short noun for a button that opens a view.
+
+| Context | Label | Why |
+|---|---|---|
+| A decision in Approved or Declined | Undo | The selected category identifies the decision. |
+| A pending tier change | Approve · Decline | The card already shows the proposed move. |
+| A base's defense history | Defenses | The destination is enough. |
+| A match card with a thread | Delete Thread | Delete alone could mean deleting the match. |
+
 ## Editing a message
 
 Read it beside the existing command that serves the same purpose. Remove a sentence or field if deleting it

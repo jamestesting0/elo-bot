@@ -740,6 +740,18 @@
      },
      "TierChange": {
       "properties": {
+       "approved_by": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Approved By"
+       },
        "at": {
         "title": "At",
         "type": "number"
@@ -786,6 +798,42 @@
       ],
       "default": null,
       "title": "Builder Id"
+     },
+     "declined_at": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Declined At"
+     },
+     "declined_by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Declined By"
+     },
+     "declined_target": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Declined Target"
      },
      "district": {
       "title": "District",
@@ -900,6 +948,11 @@
       "items": {},
       "title": "Records",
       "type": "array"
+     },
+     "review_revision": {
+      "default": 0,
+      "title": "Review Revision",
+      "type": "integer"
      },
      "tier_history": {
       "items": {

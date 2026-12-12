@@ -173,9 +173,13 @@ class TestFingerprintPersistence(FingerprintPersistenceStateMixin, unittest.Isol
             self.assertEqual(saved.image_attachment.message_id, "101")
             self.assertIn("pending", ctx.send.await_args.args[0])
             first_request = saved.fingerprint_extraction.request_id
+            if name == "staff":
+                await saved.set({"declined_target": "Great"})
             await command.callback.func(cog, ctx, *args)
             changed = await BaseLayout.find_one({"link": link})
             self.assertEqual(changed.image_revision, 1)
+            if name == "staff":
+                self.assertEqual(changed.declined_target, "Great")
             self.assertNotEqual(changed.fingerprint_extraction.request_id, first_request)
             if name == "preset":
                 self.assertEqual(player.base_presets["Barbarian Camp"].id, saved.id)
@@ -183,6 +187,7 @@ class TestFingerprintPersistence(FingerprintPersistenceStateMixin, unittest.Isol
                                               image_link="https://cdn.example/replaced.png")
             edited = await BaseLayout.get(saved.id)
             self.assertEqual((edited.image_revision, edited.quality), (2, "Great"))
+            self.assertIsNone(edited.declined_target)
             self.assertIn("Fingerprint extraction pending", ctx.send.await_args.args[0])
 
     async def test_autocompleted_edit_keeps_its_base_when_a_lower_id_base_is_deleted(self):

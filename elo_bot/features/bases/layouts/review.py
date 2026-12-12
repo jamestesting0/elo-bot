@@ -1,16 +1,20 @@
+import re
 from collections import defaultdict
 from dataclasses import dataclass, replace
 from functools import partial
 from math import isfinite
 from statistics import mean
 from time import monotonic, time
+from typing import Literal
 
 import anyio
 from beanie import PydanticObjectId
 from pydantic import BaseModel, Field
 from pymongo.asynchronous.client_session import AsyncClientSession
 
-from elo_bot.core.base_review import Defense, Pool, Proposal, Review, ReviewLayout, TIERS, guard_supply, review_tiers
+from elo_bot.core.base_review import (
+    ApprovedMove, Defense, Pool, Proposal, Review, ReviewEntry, ReviewLayout, TIERS, guard_supply, review_tiers,
+)
 from elo_bot.core.match_results import is_match_finished
 from elo_bot.core.performance import valid_defense
 from elo_bot.db import BaseLayout, EloFinal, Match, Player, RecordedMatch, Season
@@ -29,6 +33,8 @@ class CatalogRow(BaseModel):
     district: str
     quality: str
     tier_history: list[TierChange] = Field(default_factory=list)
+    declined_target: str | None = None
+    review_revision: int = 0
     elo_seed: BaseEloSeed | None = None
     link: str
     image_revision: int = 0
@@ -72,6 +78,27 @@ async def _snapshot(season: int | None) -> ReviewData:
         return await _read_review_data(session, season)
 
 
+async def _identify_legacy_approvals(catalog: list[CatalogRow], session: AsyncClientSession) -> None:
+    candidates = {}
+    for base in catalog:
+        if not base.tier_history:
+            continue
+        last = base.tier_history[-1]
+        if not last.approved_by and sum((h.previous, h.quality) == (last.previous, last.quality)
+                                        for h in base.tier_history) == 1:
+            candidates[base.id] = last
+    if not candidates:
+        return
+    async for doc in BaseLayout.get_pymongo_collection().find(
+            {"_id": {"$in": list(candidates)}}, {"operation_receipts": 1}, session=session,
+    ):
+        change = candidates[doc["_id"]]
+        pattern = re.compile(rf"tier:[a-f0-9]{{16}}:(\d+):{re.escape(change.previous)}:{re.escape(change.quality)}")
+        actors = [m[1] for receipt in doc.get("operation_receipts", ()) if (m := pattern.fullmatch(receipt))]
+        if len(actors) == 1:
+            change.approved_by = actors[0]
+
+
 async def _read_review_data(session: AsyncClientSession, season: int | None, viewer: str | None = None) -> ReviewData:
     windows = await Season.find_all(session=session).sort("season_number").project(SeasonWindowRow).to_list()
     now = time()
@@ -86,6 +113,8 @@ async def _read_review_data(session: AsyncClientSession, season: int | None, vie
     ).sort("_id").project(CatalogRow).to_list()
     catalog = [b for b in catalog if b.id.generation_time.timestamp() < selected.end and
                b.quality in {district_base_quality(b.district, tier) for tier in TIERS}]
+    if selected.season_number == number:
+        await _identify_legacy_approvals(catalog, session)
     earliest = min((b.id.generation_time.timestamp() for b in catalog), default=selected.start)
     results = await RecordedMatch.get_pymongo_collection().find(
         {"time": {"$gte": min(earliest, selected.start) - 120, "$lt": selected.end}},
@@ -238,16 +267,41 @@ def _review_inputs(data: ReviewData) -> tuple[list[ReviewLayout], dict[Pool, set
                                  include_undated=data.archive is None, linked=linked)
         rows = _defenses(current, data.windows, hits, include_undated=data.archive is None, linked=linked)
         bases.append(ReviewLayout(str(base.id), base.district, base.quality, rows, frozenset(excluded),
-                                  revision, previous))
+                                  revision, previous, base.declined_target if data.archive is None else None,
+                                  base.review_revision))
     return bases, demand
+
+
+def _approved_moves(
+        data: ReviewData, bases: list[ReviewLayout], demand: dict[Pool, set[str]],
+        district: str | None, quality: str | None, direction: str | None, minimum_pools: dict[Pool, int] | None,
+) -> tuple[ApprovedMove, ...]:
+    if data.archive is not None:
+        return ()
+    moves = []
+    for base, layout in zip(data.catalog, bases, strict=True):
+        if not base.tier_history or (district and base.district != district):
+            continue
+        change = base.tier_history[-1]
+        if (not change.approved_by or change.quality != base.quality or change.previous not in TIERS
+                or (quality and change.previous != quality)):
+            continue
+        move_direction = "Promotions" if TIERS.index(change.quality) > TIERS.index(change.previous) else "Demotions"
+        if not direction or direction == move_direction:
+            moves.append(ApprovedMove(layout, change.previous, change.approved_by, change.at))
+    moves.sort(key=lambda move: move.at, reverse=True)
+    return tuple(guard_supply(bases, moves, demand, minimum_pools)) if moves else ()
 
 
 def calculate_review(
         data: ReviewData, district: str | None = None, quality: str | None = None, direction: str | None = None,
+        minimum_pools: dict[Pool, int] | None = None,
 ) -> Review:
     bases, demand = _review_inputs(data)
-    report = review_tiers(bases, data.windows[-1].end, demand, district, quality, direction, season=data.archive)
-    return protect_open_slots(report, data)
+    report = review_tiers(bases, data.windows[-1].end, demand, district, quality, direction, season=data.archive,
+                          minimum_pools=minimum_pools)
+    approved = _approved_moves(data, bases, demand, district, quality, direction, minimum_pools)
+    return protect_open_slots(replace(report, approved=approved), data)
 
 
 async def load_review(
@@ -257,54 +311,78 @@ async def load_review(
     return await anyio.to_thread.run_sync(calculate_review, data, district, quality, direction)
 
 
-def _remaining_review(
-        report: Review, proposal: Proposal, bases: list[ReviewLayout], demand: dict[Pool, set[str]],
-) -> Review:
-    catalog = {b.id: b for b in bases}
-    moved = proposal.layout.id
-    catalog[moved] = replace(catalog[moved], quality=proposal.target)
-    remaining = [row for row in report.proposals if row.layout.id != moved and row.layout.id in catalog
-                 and catalog[row.layout.id].quality == row.layout.quality
-                 and catalog[row.layout.id].tier_revision == row.layout.tier_revision
-                 and catalog[row.layout.id].district == row.layout.district]
-    return replace(report, proposals=tuple(guard_supply(list(catalog.values()), remaining, demand)))
+type ReviewAction = Literal["approve", "decline", "restore", "undo"]
 
 
-async def approve_move(
-        report: Review, proposal: Proposal, *, actor: str, token: str, link: str, image_revision: int, expires: float,
+async def apply_review_action(
+        report: Review, proposal: ReviewEntry, action: ReviewAction, *, actor: str, token: str, link: str,
+        image_revision: int, expires: float, district: str | None, quality: str | None, direction: str | None,
 ) -> Review | None:
-    if report.season is not None or proposal.blocked:
+    restoring = action == "restore"
+    if report.season is not None or (proposal.blocked and not restoring):
+        return None
+    if isinstance(proposal, ApprovedMove) != (action == "undo"):
+        return None
+    if isinstance(proposal, Proposal) and proposal.declined != restoring:
         return None
     layout = proposal.layout
-    receipt = f"tier:{token}:{actor}:{layout.quality}:{proposal.target}"
+    minimums = {(p.layout.district, p.layout.quality): p.minimum_pool for p in report.proposals}
 
-    async def apply(session: AsyncClientSession) -> Review | None:
+    async def apply(session: AsyncClientSession) -> ReviewData | None:
         data = await _read_review_data(session, None, actor)
         base = next((b for b in data.catalog if str(b.id) == layout.id), None)
         if (not base or base.quality != layout.quality or base.district != layout.district
                 or len(base.tier_history) != layout.tier_revision
+                or base.review_revision != layout.review_revision
                 or base.link != link or base.image_revision != image_revision
                 or not data.hidden.isdisjoint((base.link, *base.previous_links))):
             return None
         remaining = sum(b.district == layout.district and b.quality == layout.quality for b in data.catalog) - 1
-        if remaining < proposal.minimum_pool:
+        if not restoring and remaining < proposal.minimum_pool:
             return None
 
         bases, demand = await anyio.to_thread.run_sync(_review_inputs, data)
-        fresh = await anyio.to_thread.run_sync(
-            partial(review_tiers, bases, data.windows[-1].end, demand, approval_id=layout.id),
-        )
-        current = next(iter(protect_open_slots(fresh, data).proposals), None)
-        if (not current or current.blocked or current.target != proposal.target
-                or current.category != proposal.category or current.historical != proposal.historical
-                or current.layout.defenses != layout.defenses or monotonic() >= expires):
+        if isinstance(proposal, ApprovedMove):
+            approved = _approved_moves(data, bases, demand, district, quality, direction, minimums)
+            fresh = protect_open_slots(Review(None, 0, 0, (), approved=approved), data)
+            if not any(item.layout.id == layout.id and item.target == proposal.target and not item.blocked
+                       and item.actor == proposal.actor and item.at == proposal.at for item in fresh.approved):
+                return None
+        else:
+            fresh = await anyio.to_thread.run_sync(
+                partial(review_tiers, bases, data.windows[-1].end, demand, approval_id=layout.id, minimum_pools=minimums),
+            )
+            current = next(iter(protect_open_slots(fresh, data).proposals), None)
+            if (not current or (current.blocked and not restoring) or current.target != proposal.target
+                    or current.category != proposal.category or current.historical != proposal.historical
+                    or current.layout.defenses != layout.defenses):
+                return None
+            if action == "approve" and guard_supply(bases, [current], demand)[0].blocked:
+                return None
+        if monotonic() >= expires:
             return None
 
+        if action in ("decline", "restore"):
+            base.declined_target = None if restoring else proposal.target
+            base.review_revision += 1
+            saved = await BaseLayout.get_pymongo_collection().update_one(
+                {"_id": base.id, "expiration_date": {"$gt": time()}},
+                {"$set": {"declined_target": base.declined_target, "review_revision": base.review_revision,
+                          "declined_by": None if restoring else actor, "declined_at": None if restoring else time()}},
+                session=session,
+            )
+            return data if saved.modified_count else None
+
+        prefix = "tier" if action == "approve" else "tier-undo"
+        receipt = f"{prefix}:{token}:{actor}:{layout.quality}:{proposal.target}"
         query, update = placement_update(
             {"_id": base.id, "district": layout.district, "link": link,
              "expiration_date": {"$gt": time()}, "operation_receipts": {"$ne": receipt}},
             {"quality": proposal.target}, layout.quality, layout.tier_revision,
         )
+        change = update["$push"]["tier_history"]
+        if action == "approve":
+            change["approved_by"] = actor
         update["$addToSet"] = {"operation_receipts": receipt}
         saved = await BaseLayout.get_pymongo_collection().update_one(query, update, session=session)
         if not saved.modified_count:
@@ -315,6 +393,11 @@ async def approve_move(
                 upsert=True, session=session,
             )
         base.quality = proposal.target
-        return protect_open_slots(_remaining_review(report, proposal, bases, demand), data)
+        base.tier_history.append(TierChange.model_validate(change))
+        base.declined_target = None
+        return data
 
-    return await transaction(apply)
+    result = await transaction(apply)
+    if result is None:
+        return None
+    return await anyio.to_thread.run_sync(calculate_review, result, district, quality, direction, minimums)

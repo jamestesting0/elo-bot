@@ -1,5 +1,6 @@
 """Visual review screens for base lists, leaderboards and `/base edit`."""
 import asyncio
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -7,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import elo_bot.extensions.base.leaderboard as leaderboard_module
 import elo_bot.extensions.base.manage as manage_module
 from elo_bot.config.presentation import ASSETS_URL
-from elo_bot.core.base_review import Proposal, Review, ReviewLayout
+from elo_bot.core.base_review import ApprovedMove, Proposal, Review, ReviewLayout
 from elo_bot.db import BaseLayout
 from elo_bot.extensions.base import BaseCommands
 from elo_bot.features.bases.layouts.review_ui import ReviewSession, review_components
@@ -81,18 +82,25 @@ def tier_review(category: int | None = None) -> dict:
         Proposal(layout, "Good", 14, 2.60, 2.56, 2.19, 0.06, historical=True, pool_sizes=(44, 51)),
         Proposal(layout, "Good", 10, 2.55, 2.48, 2.19, 0.03, pool_sizes=(44, 51),
                  blocked="An ongoing match needs this base to fill an open slot."),
+        Proposal(replace(layout, declined_target="Good"), "Good", 12, 2.63, 2.57, 2.19, 0.08,
+                 consistent=12, pool_sizes=(44, 51)),
     )
-    report = Review(None, 123, 32, rows, historical=65)
-    session = ReviewSession(1, NOW + 900, report, district="Barbarian Camp")
+    reviewer = SimpleNamespace(id="400000000000000005", display_name=USERS["400000000000000005"])
+    move = ApprovedMove(layout, "Good", reviewer.id, NOW - 3600, pool_sizes=(44, 51))
+    report = Review(None, 123, 32, rows, historical=65, approved=(move,))
+    session = ReviewSession(1, NOW + 900, report, district="Barbarian Camp",
+                            scores={layout.id: 1248 if category == 0 else 1032})
     base = BaseLayout.model_construct(id=layout.id, district=layout.district, quality=layout.quality,
+                                      declined_by=reviewer.id, declined_at=NOW - 1800,
                                       link=LINK, builder_id="400000000000000004", image_url=f"{ASSETS_URL}/unavailable.png")
     builder = SimpleNamespace(id=base.builder_id, display_name=USERS[base.builder_id])
     if category is None:
         title = "Tier review summary"
         components = review_components("0123456789abcdef", session)
     else:
-        title = rows[category].category
-        components = review_components("0123456789abcdef", session, category, base=base, builder=builder)
+        title = "Approved" if category == 4 else rows[category].category
+        components = review_components("0123456789abcdef", session, category, base=base, builder=builder,
+                                       reviewer=reviewer)
     return screen(title, "/base review", components=components, ephemeral=True, names=USERS)
 
 
@@ -114,5 +122,7 @@ SCREENS = {
     "base_tier_detail": lambda: tier_review(0),
     "base_tier_history": lambda: tier_review(1),
     "base_tier_blocked": lambda: tier_review(2),
+    "base_tier_declined": lambda: tier_review(3),
+    "base_tier_approved": lambda: tier_review(4),
     "fingerprint_extract_refusal": fingerprint_extract_refusal,
 }

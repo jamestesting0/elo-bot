@@ -3,7 +3,7 @@ from dataclasses import replace
 from functools import cache
 from typing import TYPE_CHECKING
 
-from elo_bot.core.base_review import Pool, Proposal, Review
+from elo_bot.core.base_review import Pool, Review, ReviewEntry
 from elo_bot.core.finals import is_final_match
 from elo_bot.core.match_results import is_match_finished
 from elo_bot.db import Match
@@ -67,12 +67,12 @@ def _normal_slots(data: "ReviewData", match: Match):
 
 
 def protect_open_slots(report: Review, data: "ReviewData") -> Review:
-    if not report.proposals or not data.matches or report.season is not None:
+    if not report.entries or not data.matches or report.season is not None:
         return report
     pools: dict[Pool, list[CatalogRow]] = defaultdict(list)
     for base in data.catalog:
         pools[base.district, base.quality].append(base)
-    pending = {(row.layout.district, row.layout.quality) for row in report.proposals if not row.blocked}
+    pending = {(row.layout.district, row.layout.quality) for row in report.entries if not row.blocked}
     protected: set[str] = set()
     final_slots: dict[str, list[tuple[str, set[str]]]] = defaultdict(list)
     by_user = defaultdict(list)
@@ -111,7 +111,7 @@ def protect_open_slots(report: Review, data: "ReviewData") -> Review:
             if len(slots) == 2 and all(slots) and len(slots[0] | slots[1]) == 2:
                 protected.update(*slots)
 
-    def check(row: Proposal) -> Proposal:
+    def check[T: ReviewEntry](row: T) -> T:
         if row.blocked:
             return row
         district, source = row.layout.district, row.layout.quality
@@ -123,4 +123,5 @@ def protect_open_slots(report: Review, data: "ReviewData") -> Review:
             return replace(row, blocked="This move would leave the ongoing Final short of eligible bases.")
         return row
 
-    return replace(report, proposals=tuple(check(row) for row in report.proposals))
+    return replace(report, proposals=tuple(check(row) for row in report.proposals),
+                   approved=tuple(check(row) for row in report.approved))

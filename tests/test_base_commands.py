@@ -316,7 +316,8 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         update_one.assert_awaited_once_with(
             {"_id": stored.id, "link": LINK, "quality": "Good", "tier_history.0": {"$exists": False}},
             {"$set": {"quality": "Excellent", "builder_id": None, "expiration_date": 2_000_000_000},
-             "$push": {"tier_history": {"previous": "Good", "quality": "Excellent", "at": 2_000_000_000}}})
+             "$push": {"tier_history": {"previous": "Good", "quality": "Excellent", "at": 2_000_000_000}},
+             "$unset": {"declined_target": "", "declined_by": "", "declined_at": ""}})
         self.bot.owner.send.assert_not_awaited()
         ctx.send.assert_awaited_once_with(
             f"{SUCCESS_EMOJI} The `Barbarian Camp` base was updated.\n"

@@ -10,16 +10,17 @@ from pymongo.errors import PyMongoError
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.game import DISTRICT_CHOICES
 from elo_bot.config.ids import LVL1_ROLES
-from elo_bot.core.base_review import Proposal
+from elo_bot.core.base_review import ReviewEntry
 from elo_bot.core.finals import FinalError
 from elo_bot.discord.interactions import payload_roles, reply_privately
 from elo_bot.discord.members import member_guild
+from elo_bot.discord.mentions import fetch_members
 from elo_bot.discord.pagination import InvalidPageError, build_page_jump_modal, parse_page_number
 from elo_bot.extensions.base import groups
 from elo_bot.features.bases.layouts.list_view import BaseListState
 from elo_bot.features.bases.layouts.queries import DEFAULT_BASE_LIST_SORT, locate_base, visible_bases
-from elo_bot.features.bases.layouts.review import approve_move, load_review
-from elo_bot.features.bases.layouts.review_ui import SUMMARY, ReviewSession, review_components
+from elo_bot.features.bases.layouts.review import ReviewAction, apply_review_action, load_review
+from elo_bot.features.bases.layouts.review_ui import SUMMARY, ReviewSession, decision_actor, review_components
 from elo_bot.features.seasons.selection import InvalidSeasonSelectionError
 
 
@@ -32,11 +33,11 @@ def _can_review(ctx: ipy.ComponentContext | ipy.ModalContext, session: ReviewSes
 class BaseReviewCommands:
     base = groups.base
 
-    @base.subcommand(sub_cmd_name="review", sub_cmd_description="Review and approve suggested base tier changes")
+    @base.subcommand(sub_cmd_name="review", sub_cmd_description="Review, approve or decline suggested base tier changes")
     @ipy.check(ipy.has_any_role(*LVL1_ROLES))
     @ipy.slash_option(name="district", description="Filter by district", opt_type=ipy.OptionType.STRING,
                       choices=DISTRICT_CHOICES)
-    @ipy.slash_option(name="quality", description="Filter by current base quality", opt_type=ipy.OptionType.STRING,
+    @ipy.slash_option(name="quality", description="Filter by the tier before the move", opt_type=ipy.OptionType.STRING,
                       choices=groups.BASE_QUALITY_CHOICES)
     @ipy.slash_option(name="season", description="Limit dated results to the end of a past season (default: all time)",
                       opt_type=ipy.OptionType.INTEGER, min_value=1)
@@ -50,36 +51,43 @@ class BaseReviewCommands:
         except InvalidSeasonSelectionError as error:
             await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
             return
-        session = ReviewSession(int(ctx.author.id), monotonic() + 900, report, district, quality, direction)
+        scores = await self._base_ratings.review_scores(report)
+        session = ReviewSession(int(ctx.author.id), monotonic() + 900, report, district, quality, direction,
+                                scores=scores)
         token = secrets.token_hex(8)
         self._tier_reviews = {k: v for k, v in self._tier_reviews.items() if v.expires > monotonic()}
-        if report.proposals:
+        if report.entries:
             self._tier_reviews[token] = session
         await ctx.send(components=review_components(token, session), ephemeral=True,
                        allowed_mentions=ipy.AllowedMentions.none())
 
     @ipy.component_callback(re.compile(r"^tier_category\|[a-f0-9]{16}$"))
     async def tier_review_category(self, ctx: ipy.ComponentContext) -> None:
-        if len(ctx.values) != 1 or ctx.values[0] not in ("0", "1", "2", "3"):
+        if len(ctx.values) != 1 or ctx.values[0] not in {str(i) for i in range(SUMMARY + 1)}:
             await ctx.send(f"{ERROR_EMOJI} This page no longer exists.", ephemeral=True)
             return
         await self._navigate_review(ctx, selection=int(ctx.values[0]))
 
-    @ipy.component_callback(re.compile(r"^tier_review\|[a-f0-9]{16}\|[0-2]\|(?:jump|\d+\|(?:prev|next|log))$"))
+    @ipy.component_callback(re.compile(r"^tier_review\|[a-f0-9]{16}\|[0-4]\|(?:jump|\d+\|(?:prev|next|log))$"))
     async def tier_review_page(self, ctx: ipy.ComponentContext) -> None:
         await self._navigate_review(ctx)
 
-    @ipy.modal_callback(re.compile(r"^tier_review_modal\|[a-f0-9]{16}\|[0-2]\|jump$"))
+    @ipy.modal_callback(re.compile(r"^tier_review_modal\|[a-f0-9]{16}\|[0-4]\|jump$"))
     async def tier_review_modal(self, ctx: ipy.ModalContext, **response) -> None:
         await self._navigate_review(ctx, page_number=response.get("page", ""))
 
     @ipy.component_callback(re.compile(r"^tier_approve\|[a-f0-9]{16}\|[01]\|\d+\|[a-f0-9]{24}$"))
     async def tier_review_approve(self, ctx: ipy.ComponentContext) -> None:
-        await self._navigate_review(ctx, approval=True)
+        await self._navigate_review(ctx, action="approve")
+
+    @ipy.component_callback(re.compile(r"^tier_(?:decline|restore|undo)\|[a-f0-9]{16}\|[0134]\|\d+\|[a-f0-9]{24}$"))
+    async def tier_review_decision(self, ctx: ipy.ComponentContext) -> None:
+        action = ctx.custom_id.partition("|")[0].removeprefix("tier_")
+        await self._navigate_review(ctx, action=action)
 
     async def _navigate_review(
             self, ctx: ipy.ComponentContext | ipy.ModalContext, *, selection: int | None = None,
-            page_number: str | None = None, approval: bool = False,
+            page_number: str | None = None, action: ReviewAction | None = None,
     ) -> None:
         if ctx.message is None:
             await ctx.send(f"{ERROR_EMOJI} The paginated message is no longer available.", ephemeral=True)
@@ -118,26 +126,31 @@ class BaseReviewCommands:
                 await reply_privately(ctx, f"{ERROR_EMOJI} This review changed. Use the latest controls.")
                 return
             notice = ""
-            if approval:
+            if action:
                 item = rows[index]
                 shown = session.displayed
-                if (item.blocked or session.report.season is not None or not shown
-                        or shown[0] != parts[2] or shown[0] != item.layout.id):
+                if not shown or shown[:2] != (category, item.layout.id) or parts[2] != item.layout.id:
                     await reply_privately(ctx, f"{ERROR_EMOJI} This suggestion is no longer available.")
                     return
                 try:
-                    updated = await approve_move(session.report, item, actor=str(session.owner), token=token,
-                                                 link=shown[1], image_revision=shown[2], expires=session.expires)
+                    updated = await apply_review_action(
+                        session.report, item, action, actor=str(session.owner), token=token,
+                        link=shown[2], image_revision=shown[3], expires=session.expires,
+                        district=session.district, quality=session.quality, direction=session.direction,
+                    )
                 except (PyMongoError, FinalError):
-                    await reply_privately(ctx, f"{ERROR_EMOJI} Could not verify the change. Check `/base view`.")
+                    command = "/base view" if action in ("approve", "undo") else "/base review"
+                    await reply_privately(ctx, f"{ERROR_EMOJI} Could not verify the change. Check `{command}`.")
                     return
                 if updated is None:
                     await reply_privately(ctx, f"{ERROR_EMOJI} This suggestion changed or is no longer available. "
                                           "Run `/base review` again.")
                     return
-                notice = f"{SUCCESS_EMOJI} {item.layout.district} · **{item.layout.quality} → {item.target}** approved."
+                outcome = {"approve": "approved", "decline": "declined", "restore": "restored", "undo": "reverted"}[action]
+                notice = f"{SUCCESS_EMOJI} {item.layout.district} · **{item.layout.quality} → {item.target}** {outcome}."
                 self._tier_reviews.pop(token, None)
-                session = replace(session, report=updated, displayed=None)
+                scores = await self._base_ratings.review_scores(updated)
+                session = replace(session, report=updated, displayed=None, scores=scores)
                 token = secrets.token_hex(8)
                 remaining = session.rows(category)
                 category, index = (category, min(index, len(remaining) - 1)) if remaining else (SUMMARY, 0)
@@ -154,26 +167,34 @@ class BaseReviewCommands:
     ) -> None:
         base = None
         builder = None
+        reviewer = None
         if category != SUMMARY:
-            layout = session.rows(category)[index].layout
+            row = session.rows(category)[index]
+            layout = row.layout
             query = await visible_bases(self.bot, ctx.author, layout.district, layout.quality)
             base = await query.find({
                 "_id": PydanticObjectId(layout.id), "expiration_date": {"$gt": time()},
                 f"tier_history.{layout.tier_revision}": {"$exists": False},
             }).first_or_none()
-            if base and base.builder_id:
-                guild = await member_guild(ctx)
-                builder = await guild.fetch_member(base.builder_id)
-        components = review_components(token, session, category, index, base, notice, builder=builder)
+            if base and session.report.season is None and base.review_revision != layout.review_revision:
+                base = None
+            if base:
+                actor = decision_actor(row, base)
+                ids = {uid for uid in (base.builder_id, actor) if uid}
+                if ids:
+                    members = await fetch_members(await member_guild(ctx), ids)
+                    builder = members.get(base.builder_id)
+                    reviewer = members.get(actor)
+        components = review_components(token, session, category, index, base, notice, builder=builder, reviewer=reviewer)
         if isinstance(ctx, ipy.ModalContext):
             await ctx.edit("@original", components=components, allowed_mentions=ipy.AllowedMentions.none())
         else:
             await ctx.edit_origin(components=components, allowed_mentions=ipy.AllowedMentions.none())
-        if session.report.proposals:
-            displayed = (str(base.id), base.link, base.image_revision) if base else None
+        if session.report.entries:
+            displayed = (category, str(base.id), base.link, base.image_revision) if base else None
             self._tier_reviews[token] = replace(session, displayed=displayed)
 
-    async def _review_defenses(self, ctx: ipy.ComponentContext, item: Proposal) -> None:
+    async def _review_defenses(self, ctx: ipy.ComponentContext, item: ReviewEntry) -> None:
         await ctx.defer(ephemeral=True)
         query = await visible_bases(self.bot, ctx.author, item.layout.district, item.layout.quality)
         base, position, total = await locate_base(query, item.layout.id, DEFAULT_BASE_LIST_SORT)

@@ -115,6 +115,18 @@ same conditional write to append a tier change. The length of that history is th
 Normal Helper assignments carry it into the permanent district result. Review scores the latest
 placement separately from previous placements, including when a base returns to a former tier.
 
+Decline saves the target, manager and timestamp on the layout. Undo clears them. Both increment
+the layout's own `review_revision` so older controls cannot overwrite a decision, even after an undo.
+Existing layouts default to no `declined_target` and revision zero. No backfill or new index is needed.
+A tier change clears the decline in the same write. Declines affect the review's projected supply only.
+
+An approval records `approved_by` on the tier change. Only the latest change can be undone. An older
+change without this field qualifies when its tier pair occurs once in the history and exactly one
+approval receipt matches. Manual changes and ambiguous receipts never enable Undo. Reversing an approval
+checks the current tier, revision, visibility, pool supply and open match slots in the transaction.
+It appends a new placement and a separate undo receipt. Existing assignments keep their original
+revision, and lifetime records remain available for Elo and Defenses. No backfill is required.
+
 ## Base Elo
 
 The public leaderboard and `/base view` share a deployment-local snapshot. Fit the public catalog together

@@ -9,7 +9,8 @@ from interactions.models.discord.message import process_message_payload
 from pymongo.errors import PyMongoError
 
 from elo_bot.core.base_review import Proposal, Review, ReviewLayout
-from elo_bot.db import BaseLayout, BaseLink, Match, Participant, RecordedMatch, Season
+from elo_bot.core.finals import FINAL_DISTRICTS
+from elo_bot.db import BaseLayout, BaseLink, EloFinal, Match, Participant, RecordedMatch, Season
 from elo_bot.db.player_models import HelperBasePool
 from elo_bot.db.result_models import MatchResultOperation
 from elo_bot.extensions.base import BaseCommands
@@ -132,6 +133,133 @@ class TestBaseTools(FinalMongoCase):
         ctx.custom_id = button(detail, "Approve").custom_id
         return ctx
 
+    async def decide(self, detail, label, user=11):
+        ctx = private_reply_context(self.context(ipy.ComponentContext, user=user))
+        ctx.custom_id = button(detail, label).custom_id
+        await self.cog.tier_review_decision.callback.func(self.cog, ctx)
+        return ctx
+
+    async def test_decline_is_shared_and_undo_restores_the_suggestion_without_moving_the_base(self):
+        bases = await self.approval_catalog()
+        detail = await self.approval_card()
+        stale = self.approval_click(await self.approval_card(user=12), user=12)
+        denied = await self.decide(detail, "Decline", user=12)
+        denied.edit_origin.assert_not_awaited()
+        declined = await self.decide(detail, "Decline")
+        summary = declined.edit_origin.await_args.kwargs
+        self.assertIn("declined", card_text(summary))
+        self.assertNotIn("promotion", card_text(summary))
+        self.assertNotIn("blocked", card_text(summary))
+        self.assertEqual([o.label for o in menu(summary).options], ["Declined (1)"])
+        self.assertEqual(len(summary["components"]), 1)
+        saved = await BaseLayout.get(bases[0].id)
+        self.assertEqual((saved.quality, saved.records, saved.tier_history), ("Good", bases[0].records, []))
+        self.assertIsNone(await HelperBasePool.get("Dragon Cliffs:Good"))
+        await self.cog.tier_review_approve.callback.func(self.cog, stale)
+        stale.edit_origin.assert_not_awaited()
+        self.assertIn("no longer available", private_reply(stale))
+        card = await self.approval_card("3", user=12)
+        self.assertIn(saved.link, card_text(card))
+        self.assertIn("Declined by **[B11](<https://discordapp.com/users/11>)** · <t:", card_text(card))
+        self.assertNotIn("tier_approve", str(card["components"][0].to_dict()))
+        self.assertFalse(button(card, "Defenses").disabled)
+        self.assertFalse(button(card, "1/1").disabled)
+        restored = await self.decide(card, "Undo", user=12)
+        summary = restored.edit_origin.await_args.kwargs
+        self.assertEqual([o.label for o in menu(summary).options], ["Worth Reviewing (1)"])
+        self.assertIn("**1** promotion", card_text(summary))
+        self.assertEqual((await BaseLayout.get(saved.id)).quality, "Good")
+        await self.cog.tier_review_approve.callback.func(self.cog, stale)
+        stale.edit_origin.assert_not_awaited()
+        fresh = self.approval_click(await self.open_category(summary, "1", user=12), user=12)
+        await self.cog.tier_review_approve.callback.func(self.cog, fresh)
+        self.assertEqual((await BaseLayout.get(saved.id)).quality, "Great")
+
+    async def test_declined_pages_advance_and_undo_keeps_the_nearest_page(self):
+        bases = await self.approval_catalog(outliers=2, good=10)
+        first = await self.decide(await self.approval_card(), "Decline")
+        next_card = first.edit_origin.await_args.kwargs
+        self.assertIn(bases[1].link, card_text(next_card))
+        self.assertEqual([o.label for o in menu(next_card).options if o.default], ["Worth Reviewing (1)"])
+        second = await self.decide(next_card, "Decline")
+        card = await self.open_category(second.edit_origin.await_args.kwargs, "3")
+        self.assertEqual([o.label for o in menu(card).options if o.default], ["Declined (2)"])
+        jump = self.context(ipy.ComponentContext)
+        jump.custom_id = button(card, "1/2").custom_id
+        jump.send_modal = AsyncMock()
+        await self.cog.tier_review_page.callback.func(self.cog, jump)
+        modal = self.context(ipy.ModalContext)
+        modal.custom_id = jump.send_modal.await_args.args[0].custom_id
+        modal.edit = AsyncMock()
+        await self.cog.tier_review_modal.callback.func(self.cog, modal, page="2")
+        last = modal.edit.await_args.kwargs
+        self.assertIn(bases[1].link, card_text(last))
+        restored = await self.decide(last, "Undo")
+        remaining = restored.edit_origin.await_args.kwargs
+        self.assertIn(bases[0].link, card_text(remaining))
+        self.assertFalse(button(remaining, "1/1").disabled)
+        self.assertEqual([o.label for o in menu(remaining).options], ["Summary", "Worth Reviewing (1)", "Declined (1)"])
+
+    async def test_decline_releases_projected_supply_and_undo_can_return_to_blocked(self):
+        bases = [await self.add(i, "Good" if i < 6 else "Great", stars=1 if i < 2 else 3 if i < 6 else 2)
+                 for i in range(12)]
+        first = await self.approval_card("0")
+        self.assertIn(bases[0].link, card_text(first))
+        self.assertIn("Blocked (1)", [o.label for o in menu(first).options])
+        declined = await self.decide(first, "Decline")
+        next_card = declined.edit_origin.await_args.kwargs
+        self.assertIn(bases[1].link, card_text(next_card))
+        self.assertEqual([o.label for o in menu(next_card).options], ["Summary", "Recommended (1)", "Declined (1)"])
+        approve = self.approval_click(next_card)
+        await self.cog.tier_review_approve.callback.func(self.cog, approve)
+        card = await self.open_category(approve.edit_origin.await_args.kwargs, "3")
+        self.assertIn("**Blocked**", card_text(card))
+        restored = await self.decide(card, "Undo")
+        summary = restored.edit_origin.await_args.kwargs
+        self.assertEqual([o.label for o in menu(summary).options], ["Blocked (1)", "Approved (1)"])
+        self.assertEqual((await BaseLayout.get(bases[0].id)).quality, "Good")
+        self.assertEqual((await BaseLayout.get(bases[1].id)).quality, "Great")
+
+    async def test_decline_survives_failed_discord_edit_and_is_cleared_on_manual_move(self):
+        bases = await self.approval_catalog()
+        detail = await self.approval_card()
+        click = private_reply_context(self.context(ipy.ComponentContext))
+        click.custom_id = button(detail, "Decline").custom_id
+        click.edit_origin.side_effect = ipy.errors.HTTPException(MagicMock(status=503), {"message": "Unavailable"})
+        await self.cog.tier_review_decision.callback.func(self.cog, click)
+        self.assertIn("declined", private_reply(click))
+        self.assertIn("/base review", private_reply(click))
+        card = await self.approval_card("3")
+        await self.cog.base_edit.callback.func(self.cog, self.context(), str(bases[0].id), quality="Great")
+        stale = await self.decide(card, "Undo")
+        stale.edit_origin.assert_not_awaited()
+        saved = await BaseLayout.get(bases[0].id)
+        self.assertEqual((saved.quality, saved.declined_target), ("Great", None))
+
+    async def test_failed_decline_keeps_the_card_and_can_be_retried(self):
+        bases = await self.approval_catalog()
+        detail = await self.approval_card()
+        with patch.object(BaseLayout.get_pymongo_collection(), "update_one", side_effect=PyMongoError("unavailable")):
+            failed = await self.decide(detail, "Decline")
+        failed.edit_origin.assert_not_awaited()
+        self.assertIn("Could not verify", private_reply(failed))
+        self.assertIsNone((await BaseLayout.get(bases[0].id)).declined_target)
+        retry = await self.decide(detail, "Decline")
+        self.assertIn("declined", card_text(retry.edit_origin.await_args.kwargs))
+        self.assertEqual((await BaseLayout.get(bases[0].id)).declined_target, "Great")
+
+    async def test_concurrent_decline_and_approval_commit_only_one_decision(self):
+        bases = await self.approval_catalog()
+        detail = await self.approval_card()
+        approval = self.approval_click(await self.approval_card(user=12), user=12)
+        async with asyncio.timeout(10):
+            decline, _ = await asyncio.gather(self.decide(detail, "Decline"),
+                                              self.cog.tier_review_approve.callback.func(self.cog, approval))
+        self.assertEqual(decline.edit_origin.await_count + approval.edit_origin.await_count, 1)
+        saved = await BaseLayout.get(bases[0].id)
+        expected = ("Good", "Great") if decline.edit_origin.await_count else ("Great", None)
+        self.assertEqual((saved.quality, saved.declined_target), expected)
+
     async def test_approval_cannot_chain_a_second_promotion_on_the_same_history(self):
         bases = await self.approval_catalog()
         for i in range(12, 18):
@@ -144,6 +272,133 @@ class TestBaseTools(FinalMongoCase):
         report = await load_review(None, None, "Great", None)
         self.assertNotIn(str(moved.id), [p.layout.id for p in report.proposals])
         self.assertEqual(report.historical, 6)
+
+    async def test_approved_is_shared_and_undo_returns_only_the_catalog_to_its_old_tier(self):
+        bases = await self.approval_catalog()
+        ctx = self.context()
+        await self.cog.base_review.callback.func(self.cog, ctx, quality="Good", direction="Promotions")
+        click = self.approval_click(await self.open_category(ctx.send.await_args.kwargs, "1"))
+        await self.cog.tier_review_approve.callback.func(self.cog, click)
+        summary = click.edit_origin.await_args.kwargs
+        self.assertEqual([o.label for o in menu(summary).options], ["Approved (1)"])
+        self.assertNotIn("Suggested Changes", card_text(summary))
+        card = await self.open_category(summary, "4")
+        self.assertIn("🎖️ **Good** (5) → 🏅 **Great** (7)", card_text(card))
+        self.assertIn("Approved by **[B11](<https://discordapp.com/users/11>)** · <t:", card_text(card))
+        self.assertIn(bases[0].link, card_text(card))
+        self.assertFalse(button(card, "Undo").disabled)
+        self.assertFalse(button(card, "Defenses").disabled)
+        self.assertNotIn("tier_approve", str(card["components"][0].to_dict()))
+        second = await self.approval_card("4", user=12)
+        match = await Match(token="saved", matched_time=1, participants=[
+            Participant(user_id="44"), Participant(user_id="55", bases=[
+                BaseLink(link=bases[0].link, image="image", base_quality="Great"), None, None]),
+        ]).insert()
+        denied = await self.decide(second, "Undo", user=11)
+        denied.edit_origin.assert_not_awaited()
+        undo = await self.decide(second, "Undo", user=12)
+        result = undo.edit_origin.await_args.kwargs
+        self.assertIn("Great → Good", card_text(result))
+        self.assertNotIn("Approved (", str(result["components"][0].to_dict()))
+        saved = await BaseLayout.get(bases[0].id)
+        self.assertEqual((saved.quality, saved.records), ("Good", bases[0].records))
+        self.assertEqual([h.quality for h in saved.tier_history], ["Great", "Good"])
+        self.assertEqual((await Match.get(match.id)).participants, match.participants)
+        self.assertEqual((await load_review(None, None, "Good", "Promotions")).proposals, ())
+        replay = await self.decide(card, "Undo")
+        replay.edit_origin.assert_not_awaited()
+        for tier in ("Good", "Great"):
+            pool = await HelperBasePool.get(f"Dragon Cliffs:{tier}")
+            self.assertEqual((pool.picks, pool.review_revision), (0, 2))
+
+    async def test_approval_undo_rechecks_open_slots_and_later_tier_edits(self):
+        bases = await self.approval_catalog()
+        await bases[0].set({"builder_id": "99"})
+        click = self.approval_click(await self.approval_card(user=55), user=55)
+        await self.cog.tier_review_approve.callback.func(self.cog, click)
+        card = await self.approval_card("4", user=55)
+        match = await Match(token="open", matched_time=1, primary_base_quality="Great", secondary_base_quality="Good",
+                            final_districts=["Dragon Cliffs", "Balloon Lagoon", "Barbarian Camp"],
+                            participants=[Participant(user_id="11"), Participant(user_id="22", secondary_base_index=1)]
+                            ).insert()
+        refused = await self.decide(card, "Undo", user=55)
+        refused.edit_origin.assert_not_awaited()
+        self.assertEqual((await BaseLayout.get(bases[0].id)).quality, "Great")
+        blocked = await self.approval_card("4", user=55)
+        self.assertIn("ongoing match", card_text(blocked))
+        self.assertNotIn("tier_undo", str(blocked["components"][0].to_dict()))
+        await match.delete()
+        for tier in ("Good", "Great"):
+            await self.cog.base_edit.callback.func(self.cog, self.context(), str(bases[0].id), quality=tier)
+        stale = await self.decide(card, "Undo", user=55)
+        stale.edit_origin.assert_not_awaited()
+        self.assertEqual((await load_review(None, None, None, None)).approved, ())
+        self.assertEqual((await BaseLayout.get(bases[0].id)).quality, "Great")
+
+    async def test_legacy_approval_is_attributed_but_undo_cannot_take_the_finals_only_eligible_base(self):
+        target = await self.add(0, "Excellent", stars=1)
+        change = {"previous": "Great", "quality": "Excellent", "at": self.now - 100}
+        await target.set({"tier_history": [change], "operation_receipts": ["tier:0123456789abcdef:42:Great:Excellent"]})
+        for i in range(1, 7):
+            await self.add(i, "Excellent")
+        card = await self.approval_card("4")
+        self.assertIn("Approved by **[B42](<https://discordapp.com/users/42>)**", card_text(card))
+        final = await EloFinal(season_number=1, active=True, state="RUNNING").insert()
+        await Match(token="final", matched_time=1, format="elo_final_seven", final_id=str(final.id),
+                    final_node_id="QF1", final_districts=list(FINAL_DISTRICTS),
+                    participants=[Participant(user_id=user, format="elo_final_seven", districts=[None] * 7,
+                                              bases=[None] * 7, result=[None] * 7) for user in ("55", "66")]).insert()
+        click = await self.decide(card, "Undo")
+        click.edit_origin.assert_not_awaited()
+        self.assertEqual((await BaseLayout.get(target.id)).quality, "Excellent")
+        blocked = await self.approval_card("4")
+        self.assertIn("ongoing Final", card_text(blocked))
+        self.assertNotIn("tier_undo", str(blocked["components"][0].to_dict()))
+        await Season(season_number=1, start=self.now - 3000, end=self.now - 10).insert()
+        self.assertEqual((await load_review(1, None, None, None)).approved, ())
+
+    async def test_concurrent_undos_reverse_an_approval_only_once(self):
+        bases = await self.approval_catalog()
+        click = self.approval_click(await self.approval_card())
+        await self.cog.tier_review_approve.callback.func(self.cog, click)
+        cards = [await self.approval_card("4", user=user) for user in (11, 12)]
+        async with asyncio.timeout(10):
+            replies = await asyncio.gather(self.decide(cards[0], "Undo"), self.decide(cards[1], "Undo", user=12))
+        self.assertEqual(sum(r.edit_origin.await_count for r in replies), 1)
+        saved = await BaseLayout.get(bases[0].id)
+        self.assertEqual((saved.quality, len(saved.tier_history), len(saved.operation_receipts)), ("Good", 2, 2))
+        self.assertEqual((await HelperBasePool.get("Dragon Cliffs:Good")).review_revision, 2)
+
+    async def test_review_action_uses_the_same_stability_checks_as_the_card(self):
+        target = await self.add(0, "Good", stars=1)
+        for i in range(1, 12):
+            await self.add(i, "Good" if i < 6 else "Great", stars=1 if i == 1 else 3 if i < 6 else 2)
+        await target.set({"records.1.1": 2})
+        await RecordedMatch.get_pymongo_collection().update_one(
+            {"_id": str(target.records[1][3])}, {"$set": {"players.2.districts.Dragon Cliffs.stars": 2}})
+        detail = await self.approval_card()
+        self.assertIn("7/8", card_text(detail))
+        decline = await self.decide(detail, "Decline")
+        self.assertIn("declined", card_text(decline.edit_origin.await_args.kwargs))
+
+    async def test_approval_refreshes_another_managers_decline_and_newly_eligible_ratings(self):
+        bases = await self.approval_catalog(outliers=3, good=10)
+        await bases[2].set({"records": bases[2].records[:7]})
+        first = await self.approval_card()
+        other = await self.approval_card(user=12)
+        next_page = self.context(ipy.ComponentContext, user=12)
+        next_page.custom_id = button(other, "▶️").custom_id
+        await self.cog.tier_review_page.callback.func(self.cog, next_page)
+        await self.decide(next_page.edit_origin.await_args.kwargs, "Decline", user=12)
+        await BaseLayout.get_pymongo_collection().update_one(
+            {"_id": bases[2].id}, {"$push": {"records": ["7", 1, 70]}})
+        click = self.approval_click(first)
+        await self.cog.tier_review_approve.callback.func(self.cog, click)
+        refreshed = click.edit_origin.await_args.kwargs
+        self.assertIn("Declined (1)", [o.label for o in menu(refreshed).options])
+        self.assertIn(bases[2].link, card_text(refreshed))
+        elo = (await self.cog._base_ratings.load()).ratings[bases[2].id].elo
+        self.assertIn(f"Elo: `{elo}`", card_text(refreshed))
 
     async def test_return_to_original_tier_needs_eight_attackers_from_this_placement(self):
         base = await self.add(0, stars=3)
@@ -194,7 +449,7 @@ class TestBaseTools(FinalMongoCase):
         detail = await self.approval_card()
         parts = detail["components"][0].components
         image = next(i for i, part in enumerate(parts) if isinstance(part, ipy.MediaGalleryComponent))
-        self.assertEqual([b.label for b in parts[image + 1].components], ["Approve", "Defenses"])
+        self.assertEqual([b.label for b in parts[image + 1].components], ["Approve", "Decline", "Defenses"])
         self.assertIn(bases[0].link, card_text(detail))
         self.assertIn("🎖️ **Good** (10) → 🏅 **Great** (6)", card_text(detail))
         click = self.approval_click(detail)
@@ -274,7 +529,11 @@ class TestBaseTools(FinalMongoCase):
         await self.cog.base_review.callback.func(self.cog, ctx, direction="Demotions")
         detail = await self.open_category(ctx.send.await_args.kwargs, "0")
         self.assertIn("🏅 **Great** (6) → 🎖️ **Good** (6)", card_text(detail))
-        self.assertIn("**Stats**\nAttacker-adjusted Hitrate: `2.64⭐`\n"
+        view = self.context()
+        await self.cog.base_view.callback.func(self.cog, view, base=target.link)
+        performance = view.send.await_args.kwargs["embed"].fields[-1].value
+        elo = performance.split("Base Elo: `")[1].split("`")[0]
+        self.assertIn(f"**Stats**\nElo: `{elo}`\nAdjusted Hitrate: `2.64⭐`\n"
                       "Hitrate Cutoff: `1.91⭐`\n", card_text(detail))
         click = self.approval_click(detail)
         await self.cog.tier_review_approve.callback.func(self.cog, click)
@@ -309,8 +568,23 @@ class TestBaseTools(FinalMongoCase):
         self.assertCountEqual(qualities, ["Great", "Good"])
         winner = next(ctx for ctx in clicks if ctx.edit_origin.await_count)
         refreshed = winner.edit_origin.await_args.kwargs
-        self.assertEqual([o.label for o in menu(refreshed).options], ["Blocked (1)"])
+        self.assertEqual([o.label for o in menu(refreshed).options], ["Blocked (1)", "Approved (1)"])
         self.assertNotIn("tier_approve", str(refreshed["components"][0].to_dict()))
+
+    async def test_archived_review_elo_excludes_later_and_undated_defenses(self):
+        await Season(season_number=1, start=self.now - 3000, end=self.now - 40).insert()
+        target = await self.add(0, stars=1)
+        for i in range(1, 12):
+            await self.add(i, "Good" if i < 6 else "Great", stars=3 if i < 6 else 2)
+        original = (await self.cog._base_ratings.load()).ratings[target.id].elo
+        await target.set({"records": [*target.records, ["new", 3, 100, self.now - 15], ["legacy", 3, 100]]})
+        current = (await self.cog._base_ratings.load()).ratings[target.id].elo
+        self.assertNotEqual(original, current)
+        ctx = self.context()
+        await self.cog.base_review.callback.func(self.cog, ctx, season=1, direction="Promotions")
+        detail = await self.open_category(ctx.send.await_args.kwargs, "0")
+        self.assertIn(f"Elo: `{original}`", card_text(detail))
+        self.assertEqual((await self.cog._base_ratings.load()).ratings[target.id].elo, current)
 
     async def test_archive_has_defenses_but_no_approval(self):
         target = await self.add(0)
@@ -319,6 +593,7 @@ class TestBaseTools(FinalMongoCase):
         with patch("elo_bot.extensions.base.review.load_review", return_value=Review(14, 12, 12, (row,))):
             detail = await self.approval_card("0")
         self.assertIn("Read-only", card_text(detail))
+        self.assertNotIn("Decline", str(detail["components"][0].to_dict()))
         self.assertNotIn("tier_approve", str(detail["components"][0].to_dict()))
         self.assertFalse(button(detail, "Defenses").disabled)
 
@@ -367,8 +642,11 @@ class TestBaseTools(FinalMongoCase):
     async def test_blocked_move_has_no_approval_and_cannot_be_applied(self):
         bases = await self.approval_catalog(good=3)
         detail = await self.approval_card("2")
+        rating = (await self.cog._base_ratings.load()).ratings[bases[0].id]
+        self.assertIn(f"Elo: `{rating.elo}`", card_text(detail))
         self.assertIn("**Notes**\n- **Blocked**", card_text(detail))
         self.assertIn("would leave 2", card_text(detail))
+        self.assertNotIn("Decline", str(detail["components"][0].to_dict()))
         self.assertNotIn("tier_approve", str(detail["components"][0].to_dict()))
         click = private_reply_context(self.context(ipy.ComponentContext))
         token = menu(detail).custom_id.split("|")[1]
@@ -376,6 +654,15 @@ class TestBaseTools(FinalMongoCase):
         await self.cog.tier_review_approve.callback.func(self.cog, click)
         click.edit_origin.assert_not_awaited()
         self.assertEqual((await BaseLayout.get(bases[0].id)).quality, "Good")
+
+    async def test_review_can_still_open_when_the_rating_refresh_is_unavailable(self):
+        await self.approval_catalog()
+        await self.cog._base_ratings.load()
+        with patch("elo_bot.features.bases.layouts.ratings._inputs", side_effect=PyMongoError("read failed")), \
+                self.assertLogs(level="WARNING"):
+            detail = await self.approval_card()
+        self.assertIn("Elo: Unavailable\nAdjusted Hitrate:", card_text(detail))
+        self.assertFalse(button(detail, "Approve").disabled)
 
     async def test_pending_eighth_defense_does_not_create_an_approvable_suggestion(self):
         bases = await self.approval_catalog()

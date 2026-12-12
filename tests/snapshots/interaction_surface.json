@@ -1019,7 +1019,7 @@
     888075522536505394,
     1033924790513311756
    ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Review and approve suggested base tier changes'>",
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Review, approve or decline suggested base tier changes'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='review'>",
    "type": "SlashCommand"
   },
@@ -5529,7 +5529,7 @@
     888075522536505394,
     1033924790513311756
    ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Review and approve suggested base tier changes'>",
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Review, approve or decline suggested base tier changes'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='review'>",
    "type": "SlashCommand"
   },
@@ -13037,6 +13037,38 @@
     "_application_id": null,
     "auto_defer": "Missing",
     "callback": {
+     "name": "tier_review_decision"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "BaseCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^tier_(?:decline|restore|undo)\\\\|[a-f0-9]{16}\\\\|[0134]\\\\|\\\\d+\\\\|[a-f0-9]{24}$')]",
+    "nsfw": false,
+    "pattern": "^tier_(?:decline|restore|undo)\\|[a-f0-9]{16}\\|[0134]\\|\\d+\\|[a-f0-9]{24}$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
      "name": "tier_review_page"
     },
     "checks": [],
@@ -13055,9 +13087,9 @@
     "flags": 32,
     "integration_types": [],
     "max_concurrency": "Missing",
-    "name": "ComponentCallback::[re.compile('^tier_review\\\\|[a-f0-9]{16}\\\\|[0-2]\\\\|(?:jump|\\\\d+\\\\|(?:prev|next|log))$')]",
+    "name": "ComponentCallback::[re.compile('^tier_review\\\\|[a-f0-9]{16}\\\\|[0-4]\\\\|(?:jump|\\\\d+\\\\|(?:prev|next|log))$')]",
     "nsfw": false,
-    "pattern": "^tier_review\\|[a-f0-9]{16}\\|[0-2]\\|(?:jump|\\d+\\|(?:prev|next|log))$",
+    "pattern": "^tier_review\\|[a-f0-9]{16}\\|[0-4]\\|(?:jump|\\d+\\|(?:prev|next|log))$",
     "post_run_callback": null,
     "pre_run_callback": null,
     "scopes": [
@@ -17899,9 +17931,9 @@
     "flags": 32,
     "integration_types": [],
     "max_concurrency": "Missing",
-    "name": "ModalCallback::[re.compile('^tier_review_modal\\\\|[a-f0-9]{16}\\\\|[0-2]\\\\|jump$')]",
+    "name": "ModalCallback::[re.compile('^tier_review_modal\\\\|[a-f0-9]{16}\\\\|[0-4]\\\\|jump$')]",
     "nsfw": false,
-    "pattern": "^tier_review_modal\\|[a-f0-9]{16}\\|[0-2]\\|jump$",
+    "pattern": "^tier_review_modal\\|[a-f0-9]{16}\\|[0-4]\\|jump$",
     "post_run_callback": null,
     "pre_run_callback": null,
     "scopes": [
@@ -22335,7 +22367,7 @@
        1,
        2
       ],
-      "description": "Review and approve suggested base tier changes",
+      "description": "Review, approve or decline suggested base tier changes",
       "description_localizations": null,
       "integration_types": [
        0
@@ -22429,7 +22461,7 @@
           "value": "Excellent"
          }
         ],
-        "description": "Filter by current base quality",
+        "description": "Filter by the tier before the move",
         "description_localizations": null,
         "max_length": null,
         "max_value": null,
@@ -26789,7 +26821,7 @@
        1,
        2
       ],
-      "description": "Review and approve suggested base tier changes",
+      "description": "Review, approve or decline suggested base tier changes",
       "description_localizations": null,
       "integration_types": [
        0
@@ -26883,7 +26915,7 @@
           "value": "Excellent"
          }
         ],
-        "description": "Filter by current base quality",
+        "description": "Filter by the tier before the move",
         "description_localizations": null,
         "max_length": null,
         "max_value": null,

@@ -18,6 +18,7 @@ class TierChange(BaseModel):
     previous: str
     quality: str
     at: float
+    approved_by: str | None = None
 
 
 class BaseLayout(Document):
@@ -35,6 +36,10 @@ class BaseLayout(Document):
     quality: str
     elo_seed: BaseEloSeed | None = None
     tier_history: list[TierChange] = Field(default_factory=list)
+    declined_target: str | None = None
+    declined_by: str | None = None
+    declined_at: float | None = None
+    review_revision: int = 0
     image_revision: int = Field(default=0, ge=0)
     fingerprint: BaseFingerprint | None = None
     fingerprint_extraction: ExtractionState | None = None

@@ -853,6 +853,7 @@ def _saved_create_request(run: HelperSequentialRun) -> HelperSequentialJobCreate
 def continuation_request(run: HelperSequentialRun, remaining: list[str], actor_id: str) -> HelperSequentialJobCreateRequest:
     request = _saved_create_request(run)
     payload = request.payload.model_dump(exclude_none=True)
+    payload["send_instructions_in_chat"] = False
     indexes = [run.districts.index(district) for district in remaining]
     if "districts" in payload:
         payload["districts"] = remaining

@@ -1,6 +1,7 @@
 """Visual review screens for the Final: bracket and prediction pages."""
 import asyncio
 from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -11,6 +12,7 @@ from elo_bot.db import EloFinal
 from elo_bot.db.final_models import FinalPrediction
 from elo_bot.db.match_models import FinalScoutReminder
 from elo_bot.discord.mentions import mention_user
+from elo_bot.extensions.match.bases import MatchBaseCommands
 from elo_bot.features.finals.bracket import automatic_pairs, build_bracket
 from elo_bot.features.finals.bracket_ui import bracket_controls, bracket_embed
 from elo_bot.features.finals.prediction_ui import prediction_view
@@ -103,9 +105,62 @@ def scout_reminder() -> dict:
                   names={user: PLAYERS[index] for index, user in enumerate(players)})
 
 
+def _scout_forward(outcome: str) -> dict:
+    async def run():
+        bases = [SimpleNamespace(image=f"https://example.test/{index}.webp", scout_view=True) for index in range(7)]
+        match = SimpleNamespace(
+            thread="1300000000000000001", final_superseded=False, final_id="0123456789abcdef01234567",
+            participants=[SimpleNamespace(user_id=IDS[0]), SimpleNamespace(user_id=IDS[1], bases=bases)])
+        ctx = MagicMock()
+        ctx.custom_id = f"finalscout|{IDS[0]}|0123456789abcdef01234567|forward|0"
+        ctx.author.id = int(IDS[0])
+        ctx.channel.id = int(match.thread)
+        ctx.defer = AsyncMock()
+        ctx.send = AsyncMock()
+        dm = {}
+
+        async def download(url, filename):
+            if outcome == "download":
+                return False
+            Path(filename).write_bytes(Path("assets/images/unavailable.png").read_bytes())
+            return True
+
+        async def send(*args, **kwargs):
+            if outcome == "forbidden":
+                raise ipy.errors.Forbidden(MagicMock(status=403, reason="Forbidden"))
+            if outcome == "upload":
+                raise ipy.errors.HTTPException(MagicMock(status=500, reason="Server Error"))
+            uploads = [ipy.File(BytesIO(Path(file.file).read_bytes()), file_name=file.file_name)
+                       for file in kwargs.get("files", [])]
+            dm["screen"] = screen("Scout images", "Final scout Forward DM", content=args[0], files=uploads,
+                                  embeds=kwargs.get("embeds", []))
+
+        ctx.author.send = AsyncMock(side_effect=send)
+        cog = SimpleNamespace(_scout_attackers=lambda _ctx, _match: (0,))
+        with (patch("elo_bot.extensions.match.bases.Match.get", AsyncMock(return_value=match)),
+              patch("elo_bot.extensions.match.bases.EloFinal.get",
+                    AsyncMock(return_value=SimpleNamespace(player_nicknames=dict(zip(IDS, PLAYERS))))),
+              patch("elo_bot.extensions.match.bases.is_final_match", return_value=True),
+              patch("elo_bot.extensions.match.bases.scout_opens_at", return_value=0),
+              patch("elo_bot.extensions.match.bases.download_file", side_effect=download)):
+            callback = MatchBaseCommands.final_scout_forward.callback
+            await getattr(callback, "func", callback)(cog, ctx)
+        if outcome == "success":
+            return dm["screen"]
+        title = {"forbidden": "DM unavailable", "download": "Download failed", "upload": "Upload failed"}[outcome]
+        return screen(title,
+                      "Final scout Forward (ephemeral)", call=ctx.send.await_args)
+
+    return asyncio.run(run())
+
+
 SCREENS = {
     "final_bracket_quarterfinals": bracket_quarterfinals,
     "final_prediction_quarterfinals": prediction_quarterfinals,
     "final_prediction_review": prediction_review,
     "final_scout_reminder": scout_reminder,
+    "final_scout_forward_dm": lambda: _scout_forward("success"),
+    "final_scout_forward_forbidden": lambda: _scout_forward("forbidden"),
+    "final_scout_forward_download_failed": lambda: _scout_forward("download"),
+    "final_scout_forward_upload_failed": lambda: _scout_forward("upload"),
 }

@@ -570,8 +570,9 @@ Preserve the bot's existing styling rather than adding decorative headings, icon
   player's attack is scheduled. During scouting, attackers can run `/match base scout` in the Final match thread
   and use the district dropdown, or the `◀️️` `3/7` `▶️` buttons under it, to browse one image at a time in a
   private message. The page number is a label: the dropdown already jumps to any district. 📨 Forward DMs all
-  seven scout images of the viewed side under `**Match against Name** in #thread` (a manager's view reads
-  `**A vs. B**`), once every image is ready. LVL1 managers can also select
+  seven scout images as district-labelled attachments of the viewed side under `**Match against Name** in #thread`
+  (a manager's view reads `**A vs. B**`), once every image is ready. If the DM cannot be delivered, the player
+  is asked to DM Elo Bot and retry; scout images and links are never posted in the match thread. LVL1 managers can also select
   either player's attacking view. Each view follows that player's schedule and shows the other player's
   bases. Automatic Helper selection ranks unexpired Excellent bases with at least six recorded defenses
   for each district. It uses the best half, rounded up, by lowest average stars and then lowest average

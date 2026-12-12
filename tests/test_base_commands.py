@@ -34,6 +34,9 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         self.bot.ext = {}
         self.bot.builder_names = {}
         self.cog = BaseCommands(self.bot)
+        self.cog._base_ratings.load = AsyncMock(return_value=MagicMock(ratings={}, tier_means={}))
+        matches = self.enterContext(patch("elo_bot.features.bases.layouts.queries.Match"))
+        matches.find.return_value.to_list = AsyncMock(return_value=[])
 
     @patch_sites(('elo_bot.extensions.base.submissions.validators.url', 'elo_bot.extensions.base.manage.validators.url', 'elo_bot.extensions.base.private.validators.url'))
     @patch_sites(('elo_bot.extensions.base.submissions.download_base_screenshot', 'elo_bot.extensions.base.manage.download_base_screenshot', 'elo_bot.extensions.base.private.download_base_screenshot'))
@@ -73,15 +76,16 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         mock_delete_file.assert_called_once()
         mock_instance.insert.assert_called_once()
         self.assertTrue(mock_base_layout.call_args.kwargs['normal_helper_onboarding'])
+        self.assertEqual(mock_base_layout.call_args.kwargs["elo_seed"].rating, 1054)
 
         # Check success message
         expected_msg = (f"{SUCCESS_EMOJI} You have successfully added a base for `Barbarian Camp`. "
                         "Fingerprint extraction pending.")
         ctx.send.assert_awaited_once_with(expected_msg, ephemeral=True)
 
-    @patch_sites(('elo_bot.extensions.base.manage.construct_base_embed', 'elo_bot.extensions.base.listing.construct_base_embed', 'elo_bot.extensions.base.private.construct_base_embed', 'elo_bot.features.bases.layouts.private.construct_base_embed'))
+    @patch_sites(('elo_bot.extensions.base.listing.construct_base_embed', 'elo_bot.extensions.base.private.construct_base_embed', 'elo_bot.features.bases.layouts.private.construct_base_embed'))
     @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
-    async def test_base_info_success(self, mock_base_layout, mock_construct_embed):
+    async def test_base_view_opens_a_pasted_link(self, mock_base_layout, mock_construct_embed):
         # Setup
         ctx = MagicMock(spec=ipy.SlashContext)
         ctx.defer = AsyncMock()
@@ -94,20 +98,25 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         mock_base = MagicMock()
         mock_base.builder_id = "12345"
         ctx.guild.fetch_member = AsyncMock(return_value=MagicMock(id=12345, display_name="Builder"))
-        mock_base_layout.find_one = AsyncMock(return_value=mock_base)
+        query = mock_base_layout.find.return_value
+        query.clone.return_value.find.return_value.first_or_none = AsyncMock(return_value=mock_base)
+        query.clone.return_value.find.return_value.count = AsyncMock(return_value=0)
+        query.count = AsyncMock(return_value=1)
+        mock_base.id = PydanticObjectId()
 
         mock_embed = MagicMock()
         mock_construct_embed.return_value = mock_embed
 
         # Execute
-        await self.cog.base_info.callback(ctx, base_link)
+        await self.cog.base_view.callback.func(self.cog, ctx, base=base_link)
 
         # Verify
-        mock_base_layout.find_one.assert_called_once()
+        query.clone.return_value.find.assert_any_call({"link": base_link})
         mock_construct_embed.assert_called_once_with(
-            mock_base, "Performance", names={"12345": "**[Builder](<https://discordapp.com/users/12345>)**"},
+            mock_base, "Performance", names={"12345": "**[Builder](<https://discordapp.com/users/12345>)**"}, rating=None,
         )
-        ctx.send.assert_called_with(embed=mock_embed, ephemeral=True)
+        self.assertIs(ctx.send.await_args.kwargs["embed"], mock_embed)
+        self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
 
     @patch_sites(('elo_bot.extensions.base.submissions.validators.url', 'elo_bot.extensions.base.manage.validators.url', 'elo_bot.extensions.base.private.validators.url'))
     @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
@@ -205,7 +214,7 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
             await BASE_RENEW_CALLBACK(self.cog, ctx, "link")
         preserve.assert_awaited_once_with(self.cog, ctx, "link")
 
-    @patch_sites(('elo_bot.extensions.base.manage.construct_base_embed', 'elo_bot.extensions.base.listing.construct_base_embed', 'elo_bot.extensions.base.private.construct_base_embed', 'elo_bot.features.bases.layouts.private.construct_base_embed'))
+    @patch_sites(('elo_bot.extensions.base.listing.construct_base_embed', 'elo_bot.extensions.base.private.construct_base_embed', 'elo_bot.features.bases.layouts.private.construct_base_embed'))
     @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
     async def test_base_list_success(self, mock_base_layout, mock_construct_embed):
         # Setup
@@ -230,14 +239,14 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         mock_construct_embed.return_value = mock_embed
 
         # Execute
-        await self.cog.base_list.callback(
-            ctx, district="Any", embed_type="Performance", base_quality="Any", builder=None, hidden=True
+        await self.cog.base_view.callback.func(
+            self.cog, ctx, district="Any", quality="Any", builder=None, hidden=True
         )
 
         # Verify
         mock_base_layout.find.assert_called()
         mock_construct_embed.assert_called_once_with(
-            mock_base, "Performance", names={"12345": "**[Builder](<https://discordapp.com/users/12345>)**"},
+            mock_base, "Performance", names={"12345": "**[Builder](<https://discordapp.com/users/12345>)**"}, rating=None,
         )
         ctx.send.assert_called_once()
 
@@ -255,7 +264,7 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(page_number_button.custom_id, "base_page|Any|Performance|Any|Any|oldest")
         self.assertFalse(page_number_button.disabled)
 
-    @patch_sites(('elo_bot.extensions.base.manage.construct_base_embed', 'elo_bot.extensions.base.listing.construct_base_embed', 'elo_bot.extensions.base.private.construct_base_embed', 'elo_bot.features.bases.layouts.private.construct_base_embed'))
+    @patch_sites(('elo_bot.extensions.base.listing.construct_base_embed', 'elo_bot.extensions.base.private.construct_base_embed', 'elo_bot.features.bases.layouts.private.construct_base_embed'))
     @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
     async def test_base_list_elobot_filters_unknown_builder(self, mock_base_layout, mock_construct_embed):
         # Given: Elo Bot is selected as the builder filter.
@@ -276,12 +285,11 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         mock_construct_embed.return_value = MagicMock()
 
         # When: the public base list is filtered by Elo Bot.
-        await self.cog.base_list.callback.func(
+        await self.cog.base_view.callback.func(
             self.cog,
             ctx,
             district="Any",
-            embed_type="Performance",
-            base_quality="Any",
+            quality="Any",
             builder=builder,
             hidden=True,
         )
@@ -298,14 +306,17 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         clock = MagicMock()
         clock.now.return_value.timestamp.return_value = 2_000_000_000
         with patch("elo_bot.extensions.base.manage.BaseLayout") as layouts, \
-                patch("elo_bot.extensions.base.manage.datetime", clock):
+                patch("elo_bot.extensions.base.manage.datetime", clock), \
+                patch("elo_bot.features.bases.layouts.placement.time", return_value=2_000_000_000):
             layouts.find_one = AsyncMock(return_value=stored)
             await self.cog.base_edit.callback.func(self.cog, ctx, LINK, quality="Excellent", builder=bot_user,
                                                    expired=True)
 
         update_one = stored.get_pymongo_collection.return_value.update_one
-        update_one.assert_awaited_once_with({"_id": stored.id, "link": LINK}, {"$set": {
-            "quality": "Excellent", "builder_id": None, "expiration_date": 2_000_000_000}})
+        update_one.assert_awaited_once_with(
+            {"_id": stored.id, "link": LINK, "quality": "Good", "tier_history.0": {"$exists": False}},
+            {"$set": {"quality": "Excellent", "builder_id": None, "expiration_date": 2_000_000_000},
+             "$push": {"tier_history": {"previous": "Good", "quality": "Excellent", "at": 2_000_000_000}}})
         self.bot.owner.send.assert_not_awaited()
         ctx.send.assert_awaited_once_with(
             f"{SUCCESS_EMOJI} The `Barbarian Camp` base was updated.\n"
@@ -356,6 +367,7 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         update_one.assert_awaited_once()
         written = update_one.await_args.args[1]["$set"]
         self.assertEqual(written["quality"], "Great")
+        self.assertEqual(update_one.await_args.args[1]["$push"]["tier_history"]["quality"], "Great")
         self.assertEqual(written["image_url"], "https://cdn.example/durable.webp")
         self.assertEqual(written["image_revision"], 1)
         self.assertEqual(written["image_attachment"]["message_id"], str(uploaded.id))
@@ -423,12 +435,13 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         call_args = ctx.send.call_args
         self.assertIn("components", call_args.kwargs)
         components = call_args.kwargs["components"]
-        self.assertEqual(len(components), 3)
+        self.assertEqual(len(components), 4)
         district_values = {
             option.value for option in components[0].components[0].options
         }
         self.assertTrue({"Wizard Valley", "Capital Peak"}.issubset(district_values))
-        page_number_button = components[2].components[1]
+        self.assertEqual([o.value for o in components[2].components[0].options if o.default], ["Hitrate"])
+        page_number_button = components[3].components[1]
         self.assertEqual(page_number_button.label, "1/2")
         self.assertEqual(page_number_button.custom_id, "base_lb_page")
         self.assertFalse(page_number_button.disabled)

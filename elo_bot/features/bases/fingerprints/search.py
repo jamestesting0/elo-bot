@@ -178,15 +178,14 @@ async def render_page(session: SearchSession, ctx, *, page_number: str | None = 
         if submission is None or submission.resolution is not None:
             warnings.append("This review has since been resolved or removed. These results are read-only.")
     guild = await member_guild(ctx)
+    builder = await guild.fetch_member(base.builder_id) if base.builder_id else None
     embed = ipy.Embed(
         title=f"**Similar Base {session.page + 1}/{len(visible)}**",
         description=f"{format_base_link(base.link)}\n",
         color=embed_color(),
         fields=[ipy.EmbedField(name="**Score**", value=score_text),
                 ipy.EmbedField(name="**Quality**", value=f"{BASE_QUALITY_EMOJIS[base.quality]} {base.quality}"),
-                ipy.EmbedField(name="**Builder**", value=mention_user(
-                    await guild.fetch_member(base.builder_id), base.builder_id, mention_type="Builder")
-                    if base.builder_id else "Anonymous")],
+                ipy.EmbedField(name="**Builder**", value=mention_user(builder, base.builder_id, mention_type="Builder"))],
     )
     if warnings:
         embed.add_field(name="Warnings", value="\n".join(warnings)[:1024])

@@ -27,6 +27,7 @@ BASE_LINK = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1
 
 class TestBaseSubmissionResolution(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
+        self.enterContext(patch("elo_bot.features.bases.layouts.ratings._inputs", return_value=([], [])))
         self.row = {
             "_id": "9001", "link": BASE_LINK, "image_url": "https://cdn.example/base.webp",
             "submitter_id": "123", "submitter_display": "Submitter", "builder_id": "456",

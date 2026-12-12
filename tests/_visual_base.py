@@ -6,12 +6,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import elo_bot.extensions.base.leaderboard as leaderboard_module
 import elo_bot.extensions.base.manage as manage_module
-import elo_bot.extensions.season as season_module
 from elo_bot.config.presentation import ASSETS_URL
-from elo_bot.db import BaseLayout, DistrictSeasonData
+from elo_bot.core.base_review import Proposal, Review, ReviewLayout
+from elo_bot.db import BaseLayout
 from elo_bot.extensions.base import BaseCommands
+from elo_bot.features.bases.layouts.review_ui import ReviewSession, review_components
 from elo_bot.features.bases.layouts import list_view
 from elo_bot.features.bases.layouts.queries import BaseLeaderboardRow
+from elo_bot.features.bases.layouts.ratings import BaseRating, RatingSnapshot
 from tests._visual import screen
 
 NOW = 1_796_644_800  # 2026-12-07 12:00 UTC, the catalog's clock
@@ -29,31 +31,19 @@ def _bot() -> MagicMock:
     return bot
 
 
-def base_leaderboard() -> dict:
-    """`/base leaderboard` keeps its selects and pager; only the title is shorter."""
+def base_leaderboard(metric="Hitrate") -> dict:
     rows = [BaseLeaderboardRow(builder_id=user, records=[["attacker", stars, destruction]] * attacks)
             for user, attacks, stars, destruction in ROWS]
     cog = BaseCommands(_bot())
     ctx = MagicMock(defer=AsyncMock(), send=AsyncMock())
+    ratings = {i: BaseRating(i, "Golem Quarry", "Excellent", user, score, attackers)
+               for i, ((user, attackers, _, _), score) in enumerate(zip(ROWS, (1184, 1050, 1112, 1001), strict=True))}
+    cog._base_ratings.load = AsyncMock(return_value=RatingSnapshot(ratings, NOW))
     with patch.object(leaderboard_module, "BaseLayout"), \
             patch.object(leaderboard_module, "sort_bases", new=AsyncMock(return_value=rows)):
-        asyncio.run(cog.base_leaderboard.callback.func(cog, ctx, "Golem Quarry"))
-    return screen("Base leaderboard, shorter title", "/base leaderboard district:Golem Quarry",
+        asyncio.run(cog.base_leaderboard.callback.func(cog, ctx, "Golem Quarry", metric=metric))
+    return screen(f"Base leaderboard by {metric}", "/base leaderboard district:Golem Quarry",
                   call=ctx.send.await_args, names=USERS)
-
-
-def season_base_leaderboard() -> dict:
-    """`/season base leaderboard` keeps its layout; only the title is shorter."""
-    data = [DistrictSeasonData(builder_id=user, attacks=attacks, average_stars=stars,
-                               average_destruction=destruction) for user, attacks, stars, destruction in ROWS]
-    season = SimpleNamespace(season_number=14, start=NOW - 64 * 86400, end=NOW - 6 * 86400,
-                             districts={"Golem Quarry": data})
-    cog = season_module.SeasonCommands(_bot())
-    ctx = MagicMock(defer=AsyncMock(), send=AsyncMock())
-    with patch.object(season_module, "Season", MagicMock(find_one=AsyncMock(return_value=season))):
-        asyncio.run(cog.season_base_leaderboard.callback.func(cog, ctx, 14, "Golem Quarry"))
-    return screen("Season base leaderboard, shorter title",
-                  "/season base leaderboard season:14 district:Golem Quarry", call=ctx.send.await_args, names=USERS)
 
 
 def base_edit() -> dict:
@@ -79,9 +69,31 @@ def base_defense_log() -> dict:
     )
     names = {builder: "**Ember**", attacker: "**Rook**"}
     with patch.object(list_view, "_base_names", new=AsyncMock(return_value=names)):
-        card = asyncio.run(list_view.base_defense_card(MagicMock(), base, 0))
-    return screen("Barbarian Camp Base, defense log", "/base list embed_type:Defense Log",
-                  components=[card], ephemeral=True, names=USERS)
+        components = asyncio.run(list_view.base_defense_components(MagicMock(), base, 0))
+    return screen("Barbarian Camp Base, defenses", "/base view · Defenses",
+                  components=components, ephemeral=True, names=USERS)
+
+
+def tier_review(category: int | None = None) -> dict:
+    layout = ReviewLayout("000000000000000000000001", "Barbarian Camp", "Great", (), frozenset())
+    rows = (
+        Proposal(layout, "Excellent", 9, 1.78, 1.82, 2.20, 0.11, consistent=9, pool_sizes=(44, 24)),
+        Proposal(layout, "Good", 14, 2.60, 2.56, 2.19, 0.06, historical=True, pool_sizes=(44, 51)),
+        Proposal(layout, "Good", 10, 2.55, 2.48, 2.19, 0.03, pool_sizes=(44, 51),
+                 blocked="An ongoing match needs this base to fill an open slot."),
+    )
+    report = Review(None, 123, 32, rows, historical=65)
+    session = ReviewSession(1, NOW + 900, report, district="Barbarian Camp")
+    base = BaseLayout.model_construct(id=layout.id, district=layout.district, quality=layout.quality,
+                                      link=LINK, builder_id="400000000000000004", image_url=f"{ASSETS_URL}/unavailable.png")
+    builder = SimpleNamespace(id=base.builder_id, display_name=USERS[base.builder_id])
+    if category is None:
+        title = "Tier review summary"
+        components = review_components("0123456789abcdef", session)
+    else:
+        title = rows[category].category
+        components = review_components("0123456789abcdef", session, category, base=base, builder=builder)
+    return screen(title, "/base review", components=components, ephemeral=True, names=USERS)
 
 
 def fingerprint_extract_refusal() -> dict:
@@ -95,8 +107,12 @@ def fingerprint_extract_refusal() -> dict:
 
 SCREENS = {
     "base_leaderboard": base_leaderboard,
-    "season_base_leaderboard": season_base_leaderboard,
+    "base_leaderboard_elo": lambda: base_leaderboard("Elo"),
     "base_edit": base_edit,
     "base_defense_log": base_defense_log,
+    "base_tier_review": tier_review,
+    "base_tier_detail": lambda: tier_review(0),
+    "base_tier_history": lambda: tier_review(1),
+    "base_tier_blocked": lambda: tier_review(2),
     "fingerprint_extract_refusal": fingerprint_extract_refusal,
 }

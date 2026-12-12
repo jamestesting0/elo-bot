@@ -179,7 +179,7 @@ class PrivateBaseCommands:
         await ctx.send(f"{SUCCESS_EMOJI} You have successfully added a private base for `{district}`.{preset_status} "
                        f"{image_status}", ephemeral=True)
 
-    @private_group.subcommand(sub_cmd_name="list", sub_cmd_description="List your private bases")
+    @private_group.subcommand(sub_cmd_name="view", sub_cmd_description="View your private bases and manage presets")
     @ipy.slash_option(
         name="district",
         description="Filter by district",
@@ -195,7 +195,7 @@ class PrivateBaseCommands:
             ipy.SlashCommandChoice(name="Defense Log", value="Defense Log")
         ]
     )
-    async def base_private_list(self, ctx: ipy.SlashContext, district: str = "Any", embed_type: str = "Performance"):
+    async def base_private_view(self, ctx: ipy.SlashContext, district: str = "Any", embed_type: str = "Performance"):
         await ctx.defer(ephemeral=True)
 
         player = await Player.find_one(Player.user_id == str(ctx.author.id))

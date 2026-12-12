@@ -379,6 +379,29 @@
   "BaseLayout": {
    "schema": {
     "$defs": {
+     "BaseEloSeed": {
+      "properties": {
+       "quality": {
+        "title": "Quality",
+        "type": "string"
+       },
+       "rating": {
+        "title": "Rating",
+        "type": "number"
+       },
+       "version": {
+        "default": 1,
+        "title": "Version",
+        "type": "integer"
+       }
+      },
+      "required": [
+       "quality",
+       "rating"
+      ],
+      "title": "BaseEloSeed",
+      "type": "object"
+     },
      "BaseFingerprint": {
       "additionalProperties": false,
       "properties": {
@@ -714,6 +737,29 @@
       "minLength": 24,
       "pattern": "^[0-9a-f]{24}$",
       "type": "string"
+     },
+     "TierChange": {
+      "properties": {
+       "at": {
+        "title": "At",
+        "type": "number"
+       },
+       "previous": {
+        "title": "Previous",
+        "type": "string"
+       },
+       "quality": {
+        "title": "Quality",
+        "type": "string"
+       }
+      },
+      "required": [
+       "previous",
+       "quality",
+       "at"
+      ],
+      "title": "TierChange",
+      "type": "object"
      }
     },
     "properties": {
@@ -744,6 +790,17 @@
      "district": {
       "title": "District",
       "type": "string"
+     },
+     "elo_seed": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/BaseEloSeed"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
      },
      "expiration_date": {
       "title": "Expiration Date",
@@ -842,6 +899,13 @@
      "records": {
       "items": {},
       "title": "Records",
+      "type": "array"
+     },
+     "tier_history": {
+      "items": {
+       "$ref": "#/$defs/TierChange"
+      },
+      "title": "Tier History",
       "type": "array"
      }
     },
@@ -1753,12 +1817,52 @@
         "default": null,
         "title": "Base Quality"
        },
+       "defended_at": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Defended At"
+       },
+       "defense_key": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Defense Key"
+       },
        "destruction": {
         "title": "Destruction",
         "type": "integer"
        },
+       "layout_id": {
+        "anyOf": [
+         {
+          "$ref": "#/$defs/PydanticObjectId"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null
+       },
        "stars": {
         "title": "Stars",
+        "type": "integer"
+       },
+       "tier_revision": {
+        "default": 0,
+        "title": "Tier Revision",
         "type": "integer"
        }
       },
@@ -1814,6 +1918,30 @@
        "elo_change": {
         "title": "Elo Change",
         "type": "integer"
+       },
+       "highest_elo_at_match": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Highest Elo At Match"
+       },
+       "matched_elo": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Matched Elo"
        },
        "opponent": {
         "title": "Opponent",
@@ -3813,6 +3941,12 @@
       "minimum": 0,
       "title": "Picks",
       "type": "integer"
+     },
+     "review_revision": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Review Revision",
+      "type": "integer"
      }
     },
     "required": [
@@ -4675,6 +4809,11 @@
        "link": {
         "title": "Link",
         "type": "string"
+       },
+       "tier_revision": {
+        "default": 0,
+        "title": "Tier Revision",
+        "type": "integer"
        }
       },
       "required": [
@@ -4700,12 +4839,52 @@
         "default": null,
         "title": "Base Quality"
        },
+       "defended_at": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Defended At"
+       },
+       "defense_key": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Defense Key"
+       },
        "destruction": {
         "title": "Destruction",
         "type": "integer"
        },
+       "layout_id": {
+        "anyOf": [
+         {
+          "$ref": "#/$defs/PydanticObjectId"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null
+       },
        "stars": {
         "title": "Stars",
+        "type": "integer"
+       },
+       "tier_revision": {
+        "default": 0,
+        "title": "Tier Revision",
         "type": "integer"
        }
       },
@@ -4868,6 +5047,30 @@
         "title": "Elo Change",
         "type": "integer"
        },
+       "highest_elo_at_match": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Highest Elo At Match"
+       },
+       "matched_elo": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Matched Elo"
+       },
        "opponent": {
         "title": "Opponent",
         "type": "string"
@@ -4927,6 +5130,21 @@
        "key": {
         "title": "Key",
         "type": "string"
+       },
+       "layout_ids": {
+        "anyOf": [
+         {
+          "additionalProperties": {
+           "$ref": "#/$defs/PydanticObjectId"
+          },
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Layout Ids"
        },
        "previous_record": {
         "anyOf": [
@@ -5080,6 +5298,18 @@
        "format": {
         "$ref": "#/$defs/MatchFormat",
         "default": "ordinary_three"
+       },
+       "highest_elo_at_match": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Highest Elo At Match"
        },
        "matched_elo": {
         "anyOf": [
@@ -5981,12 +6211,52 @@
         "default": null,
         "title": "Base Quality"
        },
+       "defended_at": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Defended At"
+       },
+       "defense_key": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Defense Key"
+       },
        "destruction": {
         "title": "Destruction",
         "type": "integer"
        },
+       "layout_id": {
+        "anyOf": [
+         {
+          "$ref": "#/$defs/PydanticObjectId"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null
+       },
        "stars": {
         "title": "Stars",
+        "type": "integer"
+       },
+       "tier_revision": {
+        "default": 0,
+        "title": "Tier Revision",
         "type": "integer"
        }
       },
@@ -6042,6 +6312,30 @@
        "elo_change": {
         "title": "Elo Change",
         "type": "integer"
+       },
+       "highest_elo_at_match": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Highest Elo At Match"
+       },
+       "matched_elo": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Matched Elo"
        },
        "opponent": {
         "title": "Opponent",
@@ -7166,12 +7460,52 @@
         "default": null,
         "title": "Base Quality"
        },
+       "defended_at": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Defended At"
+       },
+       "defense_key": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Defense Key"
+       },
        "destruction": {
         "title": "Destruction",
         "type": "integer"
        },
+       "layout_id": {
+        "anyOf": [
+         {
+          "$ref": "#/$defs/PydanticObjectId"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null
+       },
        "stars": {
         "title": "Stars",
+        "type": "integer"
+       },
+       "tier_revision": {
+        "default": 0,
+        "title": "Tier Revision",
         "type": "integer"
        }
       },
@@ -7228,6 +7562,30 @@
         "title": "Elo Change",
         "type": "integer"
        },
+       "highest_elo_at_match": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Highest Elo At Match"
+       },
+       "matched_elo": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Matched Elo"
+       },
        "opponent": {
         "title": "Opponent",
         "type": "string"
@@ -7260,6 +7618,13 @@
       ],
       "title": "MatchPlayerStats",
       "type": "object"
+     },
+     "PydanticObjectId": {
+      "example": "5eb7cf5a86d9755df3a6c593",
+      "maxLength": 24,
+      "minLength": 24,
+      "pattern": "^[0-9a-f]{24}$",
+      "type": "string"
      }
     },
     "properties": {
@@ -7345,34 +7710,6 @@
   "Season": {
    "schema": {
     "$defs": {
-     "DistrictSeasonData": {
-      "properties": {
-       "attacks": {
-        "title": "Attacks",
-        "type": "integer"
-       },
-       "average_destruction": {
-        "title": "Average Destruction",
-        "type": "number"
-       },
-       "average_stars": {
-        "title": "Average Stars",
-        "type": "number"
-       },
-       "builder_id": {
-        "title": "Builder Id",
-        "type": "string"
-       }
-      },
-      "required": [
-       "builder_id",
-       "attacks",
-       "average_stars",
-       "average_destruction"
-      ],
-      "title": "DistrictSeasonData",
-      "type": "object"
-     },
      "PlayerSeasonData": {
       "properties": {
        "elo": {
@@ -7411,16 +7748,6 @@
       ],
       "default": null,
       "description": "MongoDB document ObjectID"
-     },
-     "districts": {
-      "additionalProperties": {
-       "items": {
-        "$ref": "#/$defs/DistrictSeasonData"
-       },
-       "type": "array"
-      },
-      "title": "Districts",
-      "type": "object"
      },
      "end": {
       "title": "End",

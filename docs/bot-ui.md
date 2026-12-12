@@ -46,9 +46,16 @@ Embeds are for displays: profiles, leaderboards, match announcements, bases, sta
 | `DISTRICT_EMOJI`, `CLAN_EMOJI`, `STAFF_EMOJI`, `GIVEAWAY_EMOJI`, `CLASHING_SWORD_EMOJI` | District lists, clan links, staff actions, giveaways, play actions |
 | `BASE_QUALITY_EMOJIS`, `TOWNHALL_EMOJIS`, `LEAGUE_EMOJIS` | Beside the quality, town hall or league they name |
 
-Interpolate the shared `PartialEmoji` constants. Keep custom emoji outside backticks: Discord does not
-render them inside code spans, so values inside backticks use the Unicode ⭐ (`` `2.10⭐ 81.50%` ``) while
-text outside uses `STAR_EMOJI`. Neutral views and confirmation prompts carry no success icon.
+Choose the star by how the score is formatted. This applies to classic embeds and Components V2.
+
+- **Stats in backticks** use the default Unicode ⭐ inside the same code span as the number.
+  Keep the entire hitrate together, as in `` `2.61⭐ 95.14%` `` or `` `2.56⭐` ``. Never split the
+  score into separate spans to insert a custom emoji. Discord does not render custom emoji in code spans.
+- **Plain text** uses the custom Clash of Clans star from `STAR_EMOJI`. This includes the stars in
+  rate labels and unwrapped scores in defense logs, even when the adjacent percentage is in backticks.
+
+Interpolate the shared `PartialEmoji` constants for custom emoji. Neutral views and confirmation prompts
+carry no success icon.
 
 ### Embed anatomy
 
@@ -57,7 +64,7 @@ text outside uses `STAR_EMOJI`. Neutral views and confirmation prompts carry no 
   For season-level Final views, put the season above the title as described in [Final screens](#final-screens).
 - **Components V2 card title:** start the first Text Display with a level-two Markdown heading, for example
   `## Player Settings` or `## Barbarian Camp Base`. Use bold body text for section labels such as
-  **District Presets** and **Defense Log**. A status message without a title can use body text alone.
+  **District Presets** and **Defenses**. A status message without a title can use body text alone.
 - **Author:** player and helper views show the selected person's Discord display name and avatar in the author row.
   The display name links to their Discord profile.
 - **Color:** `embed_color()` selects the default accent for the running bot, including scheduled and rescheduled matches. `GREEN_COLOR` marks a hosted or live match announcement and an accepted
@@ -78,7 +85,7 @@ text outside uses `STAR_EMOJI`. Neutral views and confirmation prompts carry no 
   Leave image descriptions unset on Discord attachments and Media Gallery items. Put any needed context
   in the surrounding text or embed fields so the images display without an ALT badge.
 - **Empty states:** a short sentence or placeholder value: "No recent matches.", "No defenses so far",
-  "Not assigned", "Unknown builder". Omit optional statistics with no recorded samples and avoid repeating
+  "Not assigned". Omit optional statistics with no recorded samples and avoid repeating
   empty-state text; keep meaningful zeroes, coverage context and failure or recovery information.
 - **Limits:** field values 1,024 characters, descriptions 4,096, titles 256, select labels and autocomplete
   names 100, 25 autocomplete choices. Check before rendering; `stats_embed` raises an error instead of
@@ -112,12 +119,18 @@ embed.set_footer(text=FOOTER_TEXT, icon_url=footer_image())
   `member.mention` or `<@id>` only when the person must be notified: DM fallbacks, the players pinged on
   their match messages, auto-win and penalty notices. Send bulk announcements with
   `allowed_mentions=ipy.AllowedMentions.none()`, or `AllowedMentions(users=[user_id])` to ping one person.
+- **Base builders:** Use `mention_user(member, builder_id, mention_type="Builder")` in embeds and
+  Components V2 cards. Show the builder’s bold, non-pinging profile link when known. If the member
+  cannot be resolved, keep the saved ID and link **❓Unknown Builder** to that profile. With no ID,
+  use `mention_user(None, mention_type="Builder")` to render `**[❓Unknown Builder](<https://google.com>)**`.
+  The placeholder belongs only in the display. Never store it as a builder ID or link to a fake Discord profile.
 - **Channels:** `<#channel_id>`, for example `a thread will be made in <#{MATCH_CHANNEL}>`.
 - **Commands:** wrap command text in backticks, `` `/player register` ``. A few registration and preset
   prompts use `self.bot.mention_command("player register", scope)` for a clickable mention; either is
   acceptable, never a bare slash command.
-- **Numbers:** inline code for values in rows and stat lists, thousands separators for counts and tokens
-  (`f"{amount:,}"`), Elo without a separator (`1335 Elo`), two decimals for averages and percentages (`f"{rate:.2f}%"`;
+- **Numbers:** inline code for values in rows and stat lists, comma thousands separators for counts
+  and tokens, plain integers without separators for player and Base Elo (e.g. `` `2134` ``),
+  two decimals for averages and percentages (`f"{rate:.2f}%"`;
   a betting pool's share is the exception: a whole percent in brackets from `pool_shares`, so both players add up
   to 100%, e.g. `2,500 🎟 (15%)`), an arrow from a count to
   its derived rate (`` `12` → `66.67%` ``), the token icon after amounts (`1,250 {TOKEN_EMOJI}`), and
@@ -146,7 +159,7 @@ Leaderboards show `LB_ENTRIES_PER_PAGE` (10) rows. Each row is rank, name, value
 (`RANK_REVERSED_EMOJIS` for Elo Reversed); later ranks use `**#4**`. Derived metrics follow the count with an
 arrow (`` `30` → `2.10⭐ 81.50%` ``), predictions show `` `correct/eligible` → `pct%` ``, and tokens show
 `` `1,250` `` with the token icon plus `· Debt: …` when there is debt. Do not repeat column names on every row.
-Every performance ranking (Hitrate boards, the base leaderboard, `/base list` performance sorts) compares average
+Every Hitrate ranking (including `/base leaderboard metric:Hitrate` and `/base view` performance sorts) compares average
 stars as shown, to two decimals, first; average destruction only breaks a tie (`core/performance.py`).
 
 ## Components
@@ -212,11 +225,12 @@ cancelled. The view shows the current state and redraws after each click.
 
 ### Pagination
 
-Paged results use the primary `◀️️` and `▶️` buttons, disabled at the first and last page, around the
-secondary page-number button where the view supports page jumps (`build_page_button`,
-`build_page_jump_modal`, `parse_page_number`). A one-page history with entries keeps disabled arrows and its
-enabled page-number button. For empty results, show the empty state and remove the pager or show a disabled
-`1/1` with disabled arrows.
+Paged results use primary `◀️️` and `▶️` buttons around an enabled secondary page-number button.
+Disable the back arrow on the first page and the forward arrow on the last. Clicking the count opens
+**Jump to page**. Use `build_page_button`, `build_page_jump_modal` and `parse_page_number`. With one populated
+page, both arrows are disabled and `1/1` stays clickable. With no results, remove the pager or disable all
+three controls. A screen can use a read-only count when a separate control already jumps directly to every
+page, as in Final scouting. Category and filter buttons do not provide that shortcut.
 
 Arrows and refresh controls that keep the current page use the latest result count. If the results shrink,
 move to the nearest available page and use that page for both the content and the controls. Run typed page
@@ -224,9 +238,10 @@ jumps against the results being rendered and report an out-of-range value privat
 message update, send that error as a private follow-up so the original page stays visible. If the original
 target is gone or the user has lost access, show the existing stale-view or permission message.
 
-Navigation edits the originating message with `edit_origin`, after
-`defer(edit_origin=True)` when it reads the database, so a slow read never hits Discord's 3-second limit; a modal jump edits that
-same message, validates the range and rechecks ownership. Keep the selected season or scope consistent.
+Open the modal immediately after checking access. On submission recheck ownership, permissions and expiry.
+Keep the same result set, category, filters and sort. For a database read, call `defer(edit_origin=True)`
+first. A button or select updates the message with `ctx.edit_origin(...)`. A modal submission uses
+`ctx.edit("@original", ...)` because `ModalContext.edit_origin` is a flag. Keep the original visible on errors.
 Test the first, middle and last pages, an empty result set, an old arrow after records are removed, an invalid
 modal jump after the results shrink, and another user's click.
 
@@ -330,6 +345,18 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
   embeds in its thread and the Final channel; result posts, profiles and refund notes leave it out, and a
   player's match page shows no duplicate correction entries. Submitting a Final result also marks the thread's
   match embed Match Ended when no stored scores had already done so.
+- In the match thread, non-participating staff (LVL2) use `/match base assign` to fill missing Helper bases.
+  The attacker is the player who will face the layouts. Choose Player 1, Player 2 or Both (default).
+  Keep the private receipt compact. Start each side with “Bases assigned for” and the player's profile link.
+  Put district names directly below, with Assigned, Already set or Unfilled. Flag incomplete sets and
+  omit the rows when everything was already set. Show **View Bases** only to the authorized host for
+  that attacker or the bot owner. Recheck the caller, thread and staff roles on click. Participants
+  retain the player view even when they are hosts or staff. Never prefill a Helper link in a player's
+  submission form, including links renewed since assignment.
+  Assignment alone never reveals links, starts hosting or reserves a clan slot.
+  Respect pending submissions in the first 12 hours and each Final attacker's scouting window.
+  A stale submission cannot replace a newly assigned base. Final removal follows the same scouting
+  and start locks as submission.
 - Players use `/match base submit` and `/match base view` in their match thread. Final submissions take a link.
   Helpers and managers (LVL2) can open the seven-score modal with `/final match result` in the Final match thread. The private
   preview has Cancel and Confirm. Confirm rechecks role,
@@ -339,12 +366,61 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
 - The base submission outcome sent to the submitter (DM, or the command channel when DMs are closed) ends with a
   **Review ID** field holding the review message ID in inline code. Delivery retries use it to find a notice whose
   send was unconfirmed instead of sending a second one. Retries stop 24 hours after the decision.
-- `/base list` has district, embed-type and "↕️ Sort the bases" selects above its pager, each showing the current
+- `/base leaderboard` ranks layouts in one district and quality. Keep Excellent, Hitrate and public
+  visibility as defaults. Show district, quality and metric selects above the pager. Preserve the selected
+  options on every page and jump. A selection starts at page one. Old messages default to Hitrate.
+  Hitrate requires six defenses. Elo requires six distinct attackers and sorts by descending displayed
+  Base Elo, then more attackers, then internal layout ID. Both metrics use the same compact row format.
+  Hitrate shows defenses and performance (🥇 **Ember** `41` → `1.37⭐ 71.20%`).
+  Elo shows distinct attackers and the plain rating (🥇 **Ember** `41` → `2134`).
+  Use the [shared display scale](base-elo.md#display-scale) for both the board and `/base view`,
+  including provisional ratings before the first defense. Keep the internal estimate out of Discord.
+  Keep the count and value in separate code spans. Omit the middle dot and repeated labels such as
+  “attackers” and “Elo”. The title and metric select identify the ranking.
+  Never show a layout link, layout ID or attacker Elo on this board. Label cached scores with their age.
+- `/base view` opens a selected public base by ID or link at its position in the filtered list. Builders see
+  their own bases. Managers can browse the public catalog. Both sides' layouts in the viewer's unfinished
+  matches are hidden, including renewed links. Private layouts stay in `/base private view`.
+  The district, display and "↕️ Sort the bases" selects sit above the pager, each showing the current
   choice; the `sort` option sets the first order. Sorts: best or worst performance, most or fewest entries,
   recently attacked, newest, and oldest (the default, the only option with a description: `Default`). Picking a
   sort returns to page 1, and the pager keeps it.
   Bases without the sorted value (no entries, or no attack time) come last; ties keep the order bases were added.
-  The Performance section shows Average Stars before Average Destruction.
+  Performance shows one-, two- and three-star rates, then **Hitrate** with average stars and average
+  destruction in one code span (`` `2.61⭐ 95.14%` ``), then Base Elo and Total Entries. Below six
+  distinct attackers add "(provisional)" after the rating. Use `STAR_EMOJI` for rate labels and
+  individual defenses. With no entries show the starting Elo if available, followed by "No defenses so far".
+  Omit Elo when both the starting estimate and valid defenses are missing. Switching between
+  Performance and Defenses checks the displayed link. If the page now holds a different base, respond
+  privately and leave the original message in place. When Defenses spans multiple
+  pages, put its pager directly below the card. It stays on the displayed base. The pager below
+  the three selects navigates bases.
+- `/base review` gives managers a private Components V2 card for 15 minutes. It uses all available history
+  by default. An optional past season sets the cutoff and excludes undated records. The catalog, tiers
+  and availability are current. Filters narrow the report after scoring. Under **Scope**, put the district,
+  tier, optional direction and history window on separate lines. Defaults are All Districts, All Tiers and
+  All History. Under **Suggested Changes**, give unblocked promotions and demotions one line each, omitting
+  zero counts. The category menu lists nonempty categories with counts and returns to Summary.
+  Show the district's current base counts beside the tier names, for example
+  🎖️ **Good** (31) → 🏅 **Great** (36). Refresh the counts after approval. Under **Stats**, show
+  Attacker-adjusted Hitrate and Hitrate Cutoff with ⭐ inside the backticks. Leave the tier name off
+  the cutoff. Keep **Notes** to short bullets for stability or history and any block reason.
+  Show supply warnings only when they block the move.
+  Each district's recent window is the median span of its bases' eight latest distinct verified attackers,
+  rounded up to whole days. A reset does not clear that window. Recommended moves need eight recent attackers
+  and must survive removing each one. With fewer recent attackers, eight distinct attackers across the full
+  history can still qualify a base for Worth Reviewing. This includes legacy and unmatched defenses
+  until the first tracked tier change. After each move, both categories require eight distinct attackers
+  assigned during the current placement. Historical notes count attackers since the tier change.
+  The Defenses button still opens the lifetime log.
+  Historical suggestions are checked independently. Blocked moves show the supply constraint,
+  including any loss of available bases for open slots in ongoing matches.
+  Put **Approve** and **Defenses** directly under the image inside the card. Put the page controls
+  below the card and omit them on Summary. Only the manager who opened the review can
+  approve a current Recommended or Worth Reviewing move. Blocked entries and archived reports are read-only.
+  Approval checks the displayed base and current recommendation again, updates its catalog tier immediately,
+  then shows a receipt and advances within the category or returns to Summary. Page jumps stay in the
+  selected category. Opening details or Defenses checks access again. Keep MongoDB document IDs internal.
 - `/data edit match` opens a private **Edit Ranked Match · 123** (or **Edit Challenge Match**) card. Each player's
   name carries their win or loss emoji and Elo change; Scores and Total follow. "✏️ Edit a score" has one option
   per player and district; "⚙️ Edit the match details" has each player's Elo Change, Match Time and Match Type. Each

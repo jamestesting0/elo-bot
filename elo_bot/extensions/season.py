@@ -1,6 +1,7 @@
 import difflib
 import logging
 import re
+from datetime import datetime
 from hashlib import sha256
 from time import time as unix_time
 from typing import assert_never
@@ -11,83 +12,23 @@ from pymongo.asynchronous.client_session import AsyncClientSession
 from pymongo.errors import DuplicateKeyError, PyMongoError
 from pymongo.read_concern import ReadConcern
 
-from elo_bot.config.presentation import FOOTER_TEXT, LB_ENTRIES_PER_PAGE
-from elo_bot.discord.embeds import embed_color, footer_image
-from elo_bot.config.game import DISTRICT_CHOICES
+from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.ids import GUILD_IDS, LVL1_ROLES
-from elo_bot.config.emojis import IMPORTANT_EMOJI, RANK_EMOJIS, SUCCESS_EMOJI
-from elo_bot.config.emojis import ERROR_EMOJI
 from elo_bot.core.finals import FinalError
+from elo_bot.core.parsing import extract_integer
+from elo_bot.db import Player, PlayerSeasonData, Season
+from elo_bot.discord.interactions import confirm_prompt, reply_privately
+from elo_bot.discord.pagination import InvalidPageError, build_page_jump_modal, parse_page_number
 from elo_bot.features.finals.persistence import transaction
 from elo_bot.features.players.data_boundary import PLAYER_DATA_BOUNDARY, PlayerDataReset
-from elo_bot.db import BaseLayout, Season, Player, DistrictSeasonData, PlayerSeasonData
-from elo_bot.discord.interactions import confirm_prompt, reply_privately
-from elo_bot.discord.pagination import (
-    InvalidPageError, build_offset_pager, build_page_jump_modal, clamp_page_offset, parse_page_number,
-)
 from elo_bot.features.seasons.presentation import stats_controls, stats_embed
+from elo_bot.features.seasons.selection import SeasonWindowRow
 from elo_bot.features.seasons.stats import SeasonStatsError, SeasonWindow, season_windows
 from elo_bot.features.seasons.stats_data import load_season_stats
-import math
-from datetime import datetime
-from elo_bot.core.parsing import extract_integer
-from elo_bot.discord.mentions import mention_user
-from elo_bot.features.bases.layouts.queries import sort_bases
-from elo_bot.features.seasons.selection import SeasonWindowRow
 
 
 _stats_logger = logging.getLogger(__name__)
 
-
-async def construct_season_leaderboard_string(bot, district_data_list, starting_index=0):
-    leaderboard_str = ""
-    # Slice the list
-    current_page_data = district_data_list[starting_index:starting_index + LB_ENTRIES_PER_PAGE]
-
-    for index, data in enumerate(current_page_data):
-        rank_index = starting_index + index
-        if rank_index > 2:
-            emoji = f"**#{rank_index + 1}**"
-        else:
-            emoji = RANK_EMOJIS[rank_index]
-
-        if not data.builder_id:
-            builder_mention = mention_user(None, data.builder_id, mention_type="Builder")
-        else:
-            builder = await bot.fetch_user(data.builder_id)
-            builder_mention = mention_user(builder)
-
-        leaderboard_str += (f"{emoji} {builder_mention} `{data.attacks}` → "
-                            f"`{data.average_stars:.2f}⭐ {data.average_destruction:.2f}%`\n")
-    return leaderboard_str
-
-
-
-SEASON_LB_TITLE = re.compile(r"Season (\d+) Best (?:Performing )?(.+) Bases")
-
-
-def _parse_season_lb_title(title: str) -> tuple[int, str]:
-    """Season number and district; messages posted before the title was shortened say "Best Performing"."""
-    season_num, district = SEASON_LB_TITLE.fullmatch(title.replace("**", "")).groups()
-    return int(season_num), district
-
-
-async def _district_season_data(district: str) -> list[DistrictSeasonData]:
-    """The top ten non-private bases of a district that have recorded attacks."""
-    query = BaseLayout.find(BaseLayout.district == district, BaseLayout.quality != "Private")
-    district_data_list = []
-    for base in (await sort_bases(query))[:10]:
-        entries = len(base.records)
-        if entries > 0:
-            avg_stars = sum(record[1] for record in base.records) / entries
-            avg_destruction = sum(record[2] for record in base.records) / entries
-            district_data_list.append(DistrictSeasonData(
-                builder_id=base.builder_id if base.builder_id else "Unknown",
-                attacks=entries,
-                average_stars=round(avg_stars, 2),
-                average_destruction=round(avg_destruction, 2)
-            ))
-    return district_data_list
 
 class SeasonCommands(ipy.Extension):
     def __init__(self, bot):
@@ -273,7 +214,7 @@ class SeasonCommands(ipy.Extension):
 
             season_number = last_season.season_number + 1 if last_season else 1
             await Season(id=archive_id, season_number=season_number, start=start, end=end,
-                         players=original_ratings, districts={}).insert(session=session)
+                         players=original_ratings).insert(session=session)
             return season_number, None
 
         try:
@@ -326,10 +267,9 @@ class SeasonCommands(ipy.Extension):
         seasons = await Season.find_all().sort("season_number").project(SeasonWindowRow).to_list()
         choices = {}
         leaderboard_type = ctx.kwargs.get("lb_type", "Elo") if str(ctx.command.name) == "leaderboard" else None
-        if str(ctx.command.name) != "season":
-            if leaderboard_type not in {"Elo", "Elo Reversed", "Highest Elo", "Tokens"}:
-                choices["all seasons"] = {"name": "All Seasons", "value": "All Seasons"}
-            choices["current"] = {"name": "Current Season", "value": "Current Season"}
+        if leaderboard_type not in {"Elo", "Elo Reversed", "Highest Elo", "Tokens"}:
+            choices["all seasons"] = {"name": "All Seasons", "value": "All Seasons"}
+        choices["current"] = {"name": "Current Season", "value": "Current Season"}
 
         if leaderboard_type not in {"Highest Elo", "Tokens"}:
             for season in seasons:
@@ -353,172 +293,6 @@ class SeasonCommands(ipy.Extension):
             results.append(choices[str(item)])
 
         await ctx.send(results)
-
-    base_group = base.group(name="base", description="")
-
-    @base_group.subcommand(sub_cmd_name="record", sub_cmd_description="Record the base leaderboards of the season")
-    @ipy.check(ipy.has_any_role(*LVL1_ROLES))
-    @ipy.slash_option(
-        name="district",
-        description="The district to record; leave blank for all districts",
-        opt_type=ipy.OptionType.STRING,
-        choices=DISTRICT_CHOICES,
-    )
-    async def season_base_record(self, ctx: ipy.SlashContext, district: str | None = None):
-        await ctx.defer(ephemeral=True)
-        current_season = await Season.find_all().sort("-season_number").first_or_none()
-        if not current_season:
-            await ctx.send(f"{ERROR_EMOJI} No active season found.", ephemeral=True)
-
-            return
-
-        districts = [district] if district else [choice.value for choice in DISTRICT_CHOICES]
-        for name in districts:
-            current_season.districts[name] = await _district_season_data(name)
-        # One save, so a failure never leaves the season with only some districts recorded.
-        await current_season.save_changes()
-
-        recorded = f"**{district}**" if district else f"all {len(districts)} districts"
-        await ctx.send(f"{SUCCESS_EMOJI} Successfully recorded the base leaderboard for {recorded}.",
-                       ephemeral=True)
-
-    @base_group.subcommand(sub_cmd_name="leaderboard", sub_cmd_description="View the base leaderboards of a season")
-    @ipy.slash_option(
-        name="season",
-        description="The season to check",
-        opt_type=ipy.OptionType.INTEGER,
-        autocomplete=True,
-        min_value=0,
-        required=True
-    )
-    @ipy.slash_option(
-        name="district",
-        description="The district of the base",
-        opt_type=ipy.OptionType.STRING,
-        choices=DISTRICT_CHOICES,
-        required=True
-    )
-    @ipy.slash_option(
-        name="hidden",
-        description="Make the bot response hidden or not",
-        opt_type=ipy.OptionType.BOOLEAN
-    )
-    async def season_base_leaderboard(self, ctx: ipy.SlashContext, season: int, district: str, hidden: bool = False):
-        await ctx.defer(ephemeral=hidden)
-
-        season_doc = await Season.find_one(Season.season_number == season)
-
-        if not season_doc:
-            await ctx.send(f"{ERROR_EMOJI} The season is not valid!", ephemeral=True)
-
-            return
-
-        if district not in season_doc.districts:
-            await ctx.send(f"{ERROR_EMOJI} There is not enough data for this leaderboard.", ephemeral=True)
-
-            return
-
-        district_data_list = season_doc.districts[district]
-
-        # Reconstruct leaderboard string
-        leaderboard_str = await construct_season_leaderboard_string(self.bot, district_data_list)
-
-        start_date = ipy.Timestamp.fromtimestamp(season_doc.start).format(style=ipy.TimestampStyles.LongDateTime)
-        end_date = ipy.Timestamp.fromtimestamp(season_doc.end).format(style=ipy.TimestampStyles.LongDateTime)
-
-        embed = ipy.Embed(
-            title=f"**Season {season_doc.season_number} Best {district} Bases**",
-            description=f"Start: {start_date}\n"
-                        f"End: {end_date}\n\n"
-                        f"{leaderboard_str or 'Not enough data.'}",
-            footer=ipy.EmbedFooter(text=FOOTER_TEXT, icon_url=footer_image()),
-            color=embed_color()
-        )
-
-        components = [build_offset_pager("season_lb", 0, len(district_data_list), LB_ENTRIES_PER_PAGE)]
-
-        await ctx.send(embed=embed, components=components, ephemeral=hidden)
-
-    @ipy.component_callback(re.compile(r"season_lb_right\|.*"))
-    async def season_lb_right_button(self, ctx: ipy.ComponentContext):
-        await self._move_season_base_page(ctx)
-
-    @ipy.component_callback(re.compile(r"season_lb_left\|.*"))
-    async def season_lb_left_button(self, ctx: ipy.ComponentContext):
-        await self._move_season_base_page(ctx)
-
-    async def _move_season_base_page(self, ctx: ipy.ComponentContext) -> None:
-        if str(ctx.message.interaction.user.id) != str(ctx.author.id):
-            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
-            return
-        await ctx.defer(edit_origin=True)
-
-        embed = ctx.message.embeds[0]
-        season_num, district = _parse_season_lb_title(embed.title)
-        _, requested_offset = ctx.custom_id.split("|")
-        season_doc = await Season.find_one(Season.season_number == season_num)
-        if not season_doc:
-            await reply_privately(ctx, f"{ERROR_EMOJI} The season is no longer available.")
-            return
-
-        district_data = season_doc.districts.get(district, [])
-        offset = clamp_page_offset(int(requested_offset), len(district_data), LB_ENTRIES_PER_PAGE)
-        leaderboard = await construct_season_leaderboard_string(self.bot, district_data, offset)
-        header = embed.description.split("\n\n")[0]
-        embed.description = f"{header}\n\n{leaderboard or 'Not enough data.'}"
-        ctx.message.components[0] = build_offset_pager("season_lb", offset, len(district_data), LB_ENTRIES_PER_PAGE)
-        await ctx.edit_origin(embeds=ctx.message.embeds, components=ctx.message.components)
-
-    @ipy.component_callback("season_lb_page")
-    async def season_lb_page_button(self, ctx: ipy.ComponentContext):
-        if str(ctx.message.interaction.user.id) != str(ctx.author.id):
-            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
-                           ephemeral=True)
-            return
-
-        await ctx.send_modal(build_page_jump_modal("season_lb_page_modal"))
-
-    @ipy.modal_callback("season_lb_page_modal")
-    async def season_lb_page_modal(self, ctx: ipy.ModalContext, **response):
-        message = ctx.message
-        if message is None:
-            await ctx.send(f"{ERROR_EMOJI} The paginated message is no longer available.", ephemeral=True)
-            return
-
-        if str(message.interaction.user.id) != str(ctx.author.id):
-            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
-                           ephemeral=True)
-            return
-        await ctx.defer(edit_origin=True)
-
-        season_num, district = _parse_season_lb_title(message.embeds[0].title)
-        season_doc = await Season.find_one(Season.season_number == season_num)
-        if not season_doc:
-            await reply_privately(ctx, f"{ERROR_EMOJI} The season is no longer available.")
-            return
-        if district not in season_doc.districts or not season_doc.districts[district]:
-            await reply_privately(ctx, f"{ERROR_EMOJI} There is not enough data for this leaderboard.")
-            return
-
-        district_data_list = season_doc.districts[district]
-        total_pages = math.ceil(len(district_data_list) / LB_ENTRIES_PER_PAGE)
-        try:
-            page = parse_page_number(response["page"], total_pages)
-        except InvalidPageError as error:
-            await reply_privately(ctx, f"{ERROR_EMOJI} {error}")
-            return
-
-        starting_index = (page - 1) * LB_ENTRIES_PER_PAGE
-        leaderboard = await construct_season_leaderboard_string(
-            self.bot, district_data_list, starting_index
-        )
-        header = message.embeds[0].description.split("\n\n")[0]
-        message.embeds[0].description = f"{header}\n\n{leaderboard}"
-
-        message.components[0] = build_offset_pager(
-            "season_lb", starting_index, len(district_data_list), LB_ENTRIES_PER_PAGE,
-        )
-        await ctx.edit(message, embeds=message.embeds, components=message.components)
 
     @ipy.listen(ipy.events.Startup)
     async def on_start(self):

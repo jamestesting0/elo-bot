@@ -10,10 +10,10 @@ from pymongo.errors import PyMongoError
 
 from elo_bot.config.ids import BASE_SUBMISSION_CHANNEL, COMMAND_CHANNEL
 from elo_bot.db import PendingBaseSubmission
-from elo_bot.db.base_submission_models import SubmissionAcceptance, SubmissionDelivery
+from elo_bot.db.base_submission_models import SubmissionDelivery
 from elo_bot.discord.mentions import mention_user
 from elo_bot.discord.message_edits import MessageEditUnconfirmed, edit_channel_message
-from elo_bot.features.base_submission.models import ResolutionDecision
+from elo_bot.features.base_submission.models import AcceptDecision, ResolutionDecision
 from elo_bot.features.base_submission.presentation import (
     build_resolution_embed,
     build_review_components,
@@ -76,7 +76,7 @@ async def _publish_submission_resolution(
                 raise MessageEditUnconfirmed("Original base review message is unavailable")
     resolution = submission.resolution
     user_ids = {submission.submitter_id, resolution.reviewer_id}
-    builder_id = resolution.builder_id if isinstance(resolution, SubmissionAcceptance) else submission.builder_id
+    builder_id = decision.builder_id if isinstance(decision, AcceptDecision) else submission.builder_id
     if builder_id:
         user_ids.add(builder_id)
     members = await asyncio.gather(*(guild.fetch_member(user_id) for user_id in user_ids))

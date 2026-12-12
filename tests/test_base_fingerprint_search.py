@@ -44,10 +44,14 @@ class TestFingerprintSearch(FingerprintSearchStateMixin, unittest.IsolatedAsynci
         self.assertEqual([b.disabled for b in payload["components"][0].components], [True, False, False])
 
     async def test_slash_search_also_excludes_private_candidates(self):
+        self.bases[0].builder_id = None
         ctx = self.context()
         await self.cog.base_find.callback.func(self.cog, ctx, "Barbarian Camp", SimpleNamespace(url="https://input"))
         self.assertEqual(self.find.await_args.args[2]["quality"], {"$ne": "Private"})
         self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
+        self.assertEqual(ctx.send.await_args.kwargs["embeds"][0].fields[2].value,
+                         "**[❓Unknown Builder](<https://google.com>)**")
+        ctx.guild.fetch_member.assert_not_awaited()
 
     async def test_pages_first_middle_last_and_prune_private_changed_deleted(self):
         session = SearchSession("123", "Barbarian Camp", self.scores, [], message_id="777")

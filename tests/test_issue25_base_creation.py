@@ -103,6 +103,7 @@ class TestIssue25BaseCreation(unittest.IsolatedAsyncioTestCase):
             attachments=[SimpleNamespace(id=300, url="https://cdn.example/base.webp")],
         ))
         self.cog = base_module.BaseCommands(self.bot)
+        self.enterContext(patch("elo_bot.features.bases.layouts.ratings._inputs", return_value=([], [])))
         self.ctx = MagicMock(spec=ipy.ModalContext, defer=AsyncMock(), send=AsyncMock())
         self.ctx.author = SimpleNamespace(id=789)
         self.ctx.guild.id = 456
@@ -125,6 +126,12 @@ class TestIssue25BaseCreation(unittest.IsolatedAsyncioTestCase):
         row = next(iter(self.rows.values()))
         self.assertEqual(row["link"], BASE_LINK)
         self.assertEqual(row["quality"], quality)
+        if quality == "Private":
+            self.assertIsNone(row.get("elo_seed"))
+        else:
+            self.assertEqual(row["elo_seed"]["quality"], quality)
+            self.assertEqual(row["elo_seed"]["rating"], {"Average": 866, "Great": 1011}[quality])
+            self.assertEqual(row["elo_seed"]["version"], 2)
         self.assertEqual(row["builder_id"], builder_id)
         if receipt:
             self.ctx.send.assert_awaited_once()

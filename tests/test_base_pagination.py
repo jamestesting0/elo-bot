@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
 
@@ -23,8 +23,11 @@ class TestBasePagination(unittest.IsolatedAsyncioTestCase):
         self.bot = MagicMock(spec=ipy.Client)
         self.bot.ext = {}
         self.cog = BaseCommands(self.bot)
+        self.cog._base_ratings.load = AsyncMock(return_value=MagicMock(ratings={}))
+        matches = self.enterContext(patch("elo_bot.features.bases.layouts.queries.Match"))
+        matches.find.return_value.to_list = AsyncMock(return_value=[])
 
-    @patch_sites(('elo_bot.extensions.base.manage.construct_base_embed', 'elo_bot.extensions.base.listing.construct_base_embed', 'elo_bot.extensions.base.private.construct_base_embed', 'elo_bot.features.bases.layouts.private.construct_base_embed'))
+    @patch_sites(('elo_bot.extensions.base.listing.construct_base_embed', 'elo_bot.extensions.base.private.construct_base_embed', 'elo_bot.features.bases.layouts.private.construct_base_embed'))
     @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
     async def test_navigation_keeps_enabled_page_button(self, mock_base_layout, mock_construct_embed):
         for direction, source, target in (("right", 0, 1), ("left", 1, 0)):
@@ -62,7 +65,7 @@ class TestBasePagination(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(page_button.disabled)
                 self.assertEqual(components[3].components[0].disabled, target == 0)
                 self.assertEqual(components[3].components[2].disabled, target == 1)
-                mock_construct_embed.assert_called_once_with(bases[target], "Performance", names={})
+                mock_construct_embed.assert_called_once_with(bases[target], "Performance", names={}, rating=None)
 
     async def test_page_button_opens_stateful_modal(self):
         # Given: the original command owner clicks the page-count control
@@ -102,7 +105,7 @@ class TestBasePagination(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
         ctx.send_modal.assert_not_awaited()
 
-    @patch_sites(('elo_bot.extensions.base.manage.construct_base_embed', 'elo_bot.extensions.base.listing.construct_base_embed', 'elo_bot.extensions.base.private.construct_base_embed', 'elo_bot.features.bases.layouts.private.construct_base_embed'))
+    @patch_sites(('elo_bot.extensions.base.listing.construct_base_embed', 'elo_bot.extensions.base.private.construct_base_embed', 'elo_bot.features.bases.layouts.private.construct_base_embed'))
     @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
     async def test_page_modal_jumps_to_last_fresh_page(self, mock_base_layout, mock_construct_embed):
         # Given: the modal submit sees three freshly queried bases
@@ -123,7 +126,7 @@ class TestBasePagination(unittest.IsolatedAsyncioTestCase):
         await self.cog.base_page_modal.callback(ctx, page="3")
 
         # Then: the last base and a terminal 3/3 control replace the original message
-        mock_construct_embed.assert_called_once_with(bases[2], "Performance", names={})
+        mock_construct_embed.assert_called_once_with(bases[2], "Performance", names={}, rating=None)
         query.sort.return_value.skip.assert_called_once_with(2)
         query.sort.return_value.skip.return_value.limit.assert_called_once_with(1)
         self.assertEqual(ctx.edit.await_args.args[0], "@original")

@@ -13,12 +13,15 @@ from elo_bot.extensions.base.search import BaseSearchCommands
 from elo_bot.extensions.base.submissions import BaseSubmissionCommands
 from elo_bot.extensions.base.manage import BaseManagementCommands
 from elo_bot.extensions.base.listing import BaseListCommands
+from elo_bot.extensions.base.review import BaseReviewCommands
+from elo_bot.features.bases.layouts.review_ui import ReviewSession
+from elo_bot.features.bases.layouts.ratings import BaseRatings
 from elo_bot.extensions.base.private import PrivateBaseCommands
 from elo_bot.extensions.base.leaderboard import BaseLeaderboardCommands
 
 
 
-class BaseCommands(BaseExtractionCommands, BaseSearchCommands, BaseSubmissionCommands, BaseManagementCommands, BaseListCommands, PrivateBaseCommands, BaseLeaderboardCommands, ipy.Extension):
+class BaseCommands(BaseExtractionCommands, BaseSearchCommands, BaseSubmissionCommands, BaseManagementCommands, BaseListCommands, BaseReviewCommands, PrivateBaseCommands, BaseLeaderboardCommands, ipy.Extension):
     # Class attributes so interactions.py registers the command and its groups with this extension.
     base = groups.base
     private_group = groups.private_group
@@ -30,6 +33,8 @@ class BaseCommands(BaseExtractionCommands, BaseSearchCommands, BaseSubmissionCom
         self.helper_api_key = HELPER_API_KEY
         self._review_locks: dict[int, anyio.Lock] = {}
         self._similarity = SearchSessions()
+        self._tier_reviews: dict[str, ReviewSession] = {}
+        self._base_ratings = BaseRatings()
         self._review_delivery_lock = anyio.Lock()
         self._review_delivery_cursor: str | None = None
         self._review_refresh_cursor = None

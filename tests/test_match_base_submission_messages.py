@@ -30,7 +30,7 @@ class TestMatchBaseSubmissionMessages(unittest.IsolatedAsyncioTestCase):
             participants=[Participant(user_id="111"), Participant(user_id="222", base_store=self.store)],
         )
         self.match._save_state()
-        database_set = patch.object(Match, "set", new=AsyncMock(return_value=self.match))
+        database_set = patch("elo_bot.extensions.match.bases.update_match", new=AsyncMock(return_value=True))
         self.database_set = database_set.start()
         self.addCleanup(database_set.stop)
         match_model = patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match'))
@@ -78,7 +78,7 @@ class TestMatchBaseSubmissionMessages(unittest.IsolatedAsyncioTestCase):
 
     def assert_bases_saved(self) -> None:
         self.database_set.assert_awaited_once()
-        updates = self.database_set.await_args.args[0]
+        updates = self.database_set.await_args.args[2]["$set"]
         self.assertEqual(set(updates), {"participants.0.bases.0"})
         self.assertEqual(updates["participants.0.bases.0"]["link"], BASE_LINK)
         self.assertEqual(self.match.participants[1].base_store, self.store)
@@ -164,7 +164,7 @@ class TestMatchBaseSubmissionMessages(unittest.IsolatedAsyncioTestCase):
                 self.ctx.custom_id = "submit_bases_modal|TOKEN"
                 events = []
                 self.database_set.side_effect = lambda *_args, event_log=events, **_kwargs: (
-                    event_log.append("save") or self.match
+                    event_log.append("save") or True
                 )
                 message.edit.side_effect = lambda event_log=events, **_kwargs: event_log.append("edit")
 

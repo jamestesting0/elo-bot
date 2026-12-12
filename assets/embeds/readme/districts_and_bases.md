@@ -10,7 +10,7 @@ You can use your own bases when both players have 1100+ Elo.
 - `/match base view`: view submitted bases in the match thread
 - `/match base remove`: remove one or all of your submitted bases
 - `/base private add` with `preset`: automatically submit a base for that district in future matches
-- `/base private list`: manage presets
+- `/base private view`: view your private bases and manage presets
 
 *Submit within 12 hours of match creation. Any district without a submission uses a helper base.*
 

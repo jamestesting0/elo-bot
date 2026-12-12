@@ -55,6 +55,7 @@ class TestResultRetryConsistency(ResultRetryStateMixin, unittest.IsolatedAsyncio
     async def test_correction_retains_original_tiers_without_guessing_legacy(self) -> None:
         old = self.state.records["10"]
         old.players["111"].districts["Barbarian Camp"].base_quality = "Excellent"
+        old.players["111"].districts["Barbarian Camp"].tier_revision = 3
         old.players["222"].districts["Barbarian Camp"].base_quality = "Average"
         self.match["participants"][0]["bases"][0]["base_quality"] = "Good"
         self.match["participants"][1]["bases"][0] = {
@@ -67,6 +68,7 @@ class TestResultRetryConsistency(ResultRetryStateMixin, unittest.IsolatedAsyncio
         await self.cog.resubmit_modal.callback.func(self.cog, ctx, **corrected)
 
         recorded = self.state.records["11"]
+        self.assertEqual(recorded.players["111"].districts["Barbarian Camp"].tier_revision, 3)
         self.assertEqual([s.base_quality for s in recorded.players["111"].districts.values()],
                          ["Excellent", None, None])
         self.assertEqual([s.base_quality for s in recorded.players["222"].districts.values()],
@@ -195,6 +197,7 @@ class TestResultRetryConsistency(ResultRetryStateMixin, unittest.IsolatedAsyncio
         # Made at 1100 vs 1000; since then each played other matches and their Elo is now reversed.
         self.match["participants"][0]["matched_elo"] = 1100
         self.match["participants"][1]["matched_elo"] = 1000
+        self.match["participants"][0]["highest_elo_at_match"] = 1370
         self.state.players["111"]["elo"], self.state.players["222"]["elo"] = 1000, 1100
 
         await self.invoke_record()
@@ -202,6 +205,10 @@ class TestResultRetryConsistency(ResultRetryStateMixin, unittest.IsolatedAsyncio
         # Worked by hand from the formula (K=100, C=400, losses weighted 0.8): points shares of 120/207 and 87/207
         # against expected 0.640 and 0.360 give +19 and -14. Scored from the current or swapped Elo: +45 and -40.
         recorded = self.state.records["11"]
+        self.assertEqual((recorded.players["111"].matched_elo, recorded.players["111"].highest_elo_at_match),
+                         (1100, 1370))
+        self.assertEqual(recorded.players["222"].matched_elo, 1000)
+        self.assertIsNone(recorded.players["222"].highest_elo_at_match)
         self.assertEqual((recorded.players["111"].elo_change, recorded.players["222"].elo_change), (19, -14))
         self.assertEqual([player["elo"] for player in self.state.players.values()], [1019, 1086])
 
@@ -212,6 +219,7 @@ class TestResultRetryConsistency(ResultRetryStateMixin, unittest.IsolatedAsyncio
 
         # A favoured winner gains less than the +33 of an even match.
         change = self.state.records["11"].players["111"].elo_change
+        self.assertIsNone(self.state.records["11"].players["111"].matched_elo)
         self.assertLess(change, 33)
         self.assertEqual(self.state.players["111"]["elo"], 1200 + change)
 
@@ -396,6 +404,11 @@ class TestResultRetryConsistency(ResultRetryStateMixin, unittest.IsolatedAsyncio
     async def test_distinct_resubmissions_replace_the_current_record_and_preserve_older_history(self) -> None:
         # Given: one result has already been intentionally corrected.
         await self.cog._finalize_match_results_locked("TOKEN", RESULTS)
+        original = self.state.records["11"].players["222"].districts["Barbarian Camp"]
+        self.assertEqual(original.layout_id, self.base["_id"])
+        self.assertEqual(self.base["records"][0][4], original.defense_key)
+        unrelated = [*self.base["records"][0][:4], "other:base:0:0"]
+        self.base["records"].append(unrelated)
         ctx = MagicMock(custom_id="resubmit_modal|TOKEN", defer=AsyncMock(), send=AsyncMock(),
                         guild=self.state.bot.fetch_guild.return_value)
         self.state.player_collection.update_one.reset_mock()
@@ -408,4 +421,8 @@ class TestResultRetryConsistency(ResultRetryStateMixin, unittest.IsolatedAsyncio
         self.assertEqual(set(self.state.records), {"10", "13"})
         self.assertEqual([ref.id for ref in self.state.players["111"]["matches"]], ["10", "13"])
         self.assertEqual([player["elo"] for player in self.state.players.values()], [1033, 972])
-        self.assertEqual((len(self.base["records"]), self.helper["points"]), (1, 0.5))
+        current = self.state.records["13"].players["222"].districts["Barbarian Camp"]
+        self.assertEqual(current.defended_at, original.defended_at)
+        self.assertNotEqual(current.defense_key, original.defense_key)
+        self.assertEqual(self.base["records"], [unrelated, ["222", 2, 90, original.defended_at, current.defense_key]])
+        self.assertEqual(self.helper["points"], 0.5)

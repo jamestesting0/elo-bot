@@ -498,7 +498,6 @@ class DataCommands(ipy.Extension):
 
         updated_seasons = 0
         updated_season_player_entries = 0
-        updated_season_builder_entries = 0
         for season in seasons:
             changed = False
             for player_data in season.players:
@@ -506,13 +505,6 @@ class DataCommands(ipy.Extension):
                     player_data.player_id = new_user_id
                     updated_season_player_entries += 1
                     changed = True
-
-            for district_data_list in season.districts.values():
-                for district_data in district_data_list:
-                    if district_data.builder_id == old_user_id:
-                        district_data.builder_id = new_user_id
-                        updated_season_builder_entries += 1
-                        changed = True
 
             if changed:
                 await season.save()
@@ -526,8 +518,7 @@ class DataCommands(ipy.Extension):
             f"`RecordedMatch.players` updated: `{updated_recorded_matches}`\n"
             f"`MatchPlayerStats.opponent` updated: `{updated_opponents}`\n"
             f"`Season` docs updated: `{updated_seasons}`\n"
-            f"`Season.players[].player_id` entries updated: `{updated_season_player_entries}`\n"
-            f"`Season.districts[].builder_id` entries updated: `{updated_season_builder_entries}`",
+            f"`Season.players[].player_id` entries updated: `{updated_season_player_entries}`",
             ephemeral=True
         )
         request_leaderboard_player_reload(self.bot)

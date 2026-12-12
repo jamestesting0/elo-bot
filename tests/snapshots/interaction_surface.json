@@ -642,77 +642,6 @@
    "_application_id": null,
    "_uses_arg": false,
    "auto_defer": "Missing",
-   "autocomplete_callbacks": {
-    "base_link": {
-     "name": "base_autocomplete"
-    }
-   },
-   "callback": {
-    "name": "base_info"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727,
-       1214058812831694858,
-       1219642440831467631
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "BaseCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()",
-    "SlashCommandOption()",
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "base_link": "SlashCommandParameter(name='base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "embed_type": "SlashCommandParameter(name='embed_type', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='Performance', converter=None, _option_name=None)",
-    "hidden": "SlashCommandParameter(name='hidden', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=True, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "base info",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Show detailed information of a base'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='info'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
    "autocomplete_callbacks": {},
    "callback": {
     "name": "base_leaderboard"
@@ -742,11 +671,13 @@
    "options": [
     "SlashCommandOption()",
     "SlashCommandOption()",
+    "SlashCommandOption()",
     "SlashCommandOption()"
    ],
    "parameters": {
     "district": "SlashCommandParameter(name='district', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
     "hidden": "SlashCommandParameter(name='hidden', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=False, converter=None, _option_name=None)",
+    "metric": "SlashCommandParameter(name='metric', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='Hitrate', converter=None, _option_name=None)",
     "quality": "SlashCommandParameter(name='quality', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='Excellent', converter=None, _option_name=None)"
    },
    "post_run_callback": null,
@@ -757,100 +688,8 @@
     888075522536505394,
     1033924790513311756
    ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='The leaderboard of top base builders'>",
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Rank bases by Hitrate or Base Elo'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='leaderboard'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "base_list"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       {
-        "closure": [
-         [
-          1033926947312517252,
-          1033933093633007707,
-          1079148582579470397,
-          1339318723957489727,
-          1214058812831694858,
-          1219642440831467631
-         ]
-        ],
-        "factory": "has_any_role.<locals>.check",
-        "name": "check"
-       },
-       {
-        "closure": [
-         [
-          1279092301825704038,
-          1131862892841533460,
-          418247253807857664
-         ]
-        ],
-        "factory": "has_any_id.<locals>.check",
-        "name": "check"
-       }
-      ]
-     ],
-     "factory": "has_any.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "BaseCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()",
-    "SlashCommandOption()",
-    "SlashCommandOption()",
-    "SlashCommandOption()",
-    "SlashCommandOption()",
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "base_quality": "SlashCommandParameter(name='base_quality', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='Any', converter=None, _option_name=None)",
-    "builder": "SlashCommandParameter(name='builder', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
-    "district": "SlashCommandParameter(name='district', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='Any', converter=None, _option_name=None)",
-    "embed_type": "SlashCommandParameter(name='embed_type', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='Performance', converter=None, _option_name=None)",
-    "hidden": "SlashCommandParameter(name='hidden', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=True, converter=None, _option_name=None)",
-    "sort": "SlashCommandParameter(name='sort', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='oldest', converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "base list",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='List bases of a certain district'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='list'>",
    "type": "SlashCommand"
   },
   {
@@ -911,7 +750,7 @@
    "auto_defer": "Missing",
    "autocomplete_callbacks": {},
    "callback": {
-    "name": "base_private_list"
+    "name": "base_private_view"
    },
    "checks": [],
    "cmd_id": {},
@@ -945,14 +784,14 @@
    },
    "post_run_callback": null,
    "pre_run_callback": null,
-   "resolved": "base private list",
+   "resolved": "base private view",
    "scope": "1033924790513311756",
    "scopes": [
     888075522536505394,
     1033924790513311756
    ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='List your private bases'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='list'>",
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='View your private bases and manage presets'>",
+   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='view'>",
    "type": "SlashCommand"
   },
   {
@@ -1123,6 +962,73 @@
    "auto_defer": "Missing",
    "autocomplete_callbacks": {},
    "callback": {
+    "name": "base_review"
+   },
+   "checks": [
+    {
+     "closure": [
+      [
+       1033926947312517252,
+       1033933093633007707,
+       1079148582579470397,
+       1339318723957489727
+      ]
+     ],
+     "factory": "has_any_role.<locals>.check",
+     "name": "check"
+    }
+   ],
+   "cmd_id": {},
+   "contexts": [
+    "ContextType.GUILD",
+    "ContextType.BOT_DM",
+    "ContextType.PRIVATE_CHANNEL"
+   ],
+   "cooldown": "Missing",
+   "default_member_permissions": null,
+   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
+   "dm_permission": true,
+   "enabled": true,
+   "error_callback": null,
+   "extension": "BaseCommands",
+   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
+   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
+   "integration_types": [
+    "IntegrationType.GUILD_INSTALL"
+   ],
+   "max_concurrency": "Missing",
+   "name": "<LocalisedName: default_locale=english_us, value='base'>",
+   "nsfw": false,
+   "options": [
+    "SlashCommandOption()",
+    "SlashCommandOption()",
+    "SlashCommandOption()",
+    "SlashCommandOption()"
+   ],
+   "parameters": {
+    "direction": "SlashCommandParameter(name='direction', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "district": "SlashCommandParameter(name='district', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "quality": "SlashCommandParameter(name='quality', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "season": "SlashCommandParameter(name='season', type=int | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)"
+   },
+   "post_run_callback": null,
+   "pre_run_callback": null,
+   "resolved": "base review",
+   "scope": "1033924790513311756",
+   "scopes": [
+    888075522536505394,
+    1033924790513311756
+   ],
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Review and approve suggested base tier changes'>",
+   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='review'>",
+   "type": "SlashCommand"
+  },
+  {
+   "_application_id": null,
+   "_uses_arg": false,
+   "auto_defer": "Missing",
+   "autocomplete_callbacks": {},
+   "callback": {
     "name": "base_submit"
    },
    "checks": [
@@ -1205,6 +1111,102 @@
    ],
    "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Submit a base for staff review'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='submit'>",
+   "type": "SlashCommand"
+  },
+  {
+   "_application_id": null,
+   "_uses_arg": false,
+   "auto_defer": "Missing",
+   "autocomplete_callbacks": {
+    "base": {
+     "name": "base_view_autocomplete"
+    }
+   },
+   "callback": {
+    "name": "base_view"
+   },
+   "checks": [
+    {
+     "closure": [
+      [
+       {
+        "closure": [
+         [
+          1033926947312517252,
+          1033933093633007707,
+          1079148582579470397,
+          1339318723957489727,
+          1214058812831694858,
+          1219642440831467631
+         ]
+        ],
+        "factory": "has_any_role.<locals>.check",
+        "name": "check"
+       },
+       {
+        "closure": [
+         [
+          1279092301825704038,
+          1131862892841533460,
+          418247253807857664
+         ]
+        ],
+        "factory": "has_any_id.<locals>.check",
+        "name": "check"
+       }
+      ]
+     ],
+     "factory": "has_any.<locals>.check",
+     "name": "check"
+    }
+   ],
+   "cmd_id": {},
+   "contexts": [
+    "ContextType.GUILD",
+    "ContextType.BOT_DM",
+    "ContextType.PRIVATE_CHANNEL"
+   ],
+   "cooldown": "Missing",
+   "default_member_permissions": null,
+   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
+   "dm_permission": true,
+   "enabled": true,
+   "error_callback": null,
+   "extension": "BaseCommands",
+   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
+   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
+   "integration_types": [
+    "IntegrationType.GUILD_INSTALL"
+   ],
+   "max_concurrency": "Missing",
+   "name": "<LocalisedName: default_locale=english_us, value='base'>",
+   "nsfw": false,
+   "options": [
+    "SlashCommandOption()",
+    "SlashCommandOption()",
+    "SlashCommandOption()",
+    "SlashCommandOption()",
+    "SlashCommandOption()",
+    "SlashCommandOption()"
+   ],
+   "parameters": {
+    "base": "SlashCommandParameter(name='base', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "builder": "SlashCommandParameter(name='builder', type=interactions.models.discord.user.User | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "district": "SlashCommandParameter(name='district', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='Any', converter=None, _option_name=None)",
+    "hidden": "SlashCommandParameter(name='hidden', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=True, converter=None, _option_name=None)",
+    "quality": "SlashCommandParameter(name='quality', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='Any', converter=None, _option_name=None)",
+    "sort": "SlashCommandParameter(name='sort', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='oldest', converter=None, _option_name=None)"
+   },
+   "post_run_callback": null,
+   "pre_run_callback": null,
+   "resolved": "base view",
+   "scope": "1033924790513311756",
+   "scopes": [
+    888075522536505394,
+    1033924790513311756
+   ],
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Browse bases or open one by link or ID'>",
+   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='view'>",
    "type": "SlashCommand"
   },
   {
@@ -3693,119 +3695,6 @@
     888075522536505394
    ],
    "type": "CommandType.MESSAGE"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "season_base_leaderboard"
-   },
-   "checks": [],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "SeasonCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='season'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()",
-    "SlashCommandOption()",
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "district": "SlashCommandParameter(name='district', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "hidden": "SlashCommandParameter(name='hidden', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=False, converter=None, _option_name=None)",
-    "season": "SlashCommandParameter(name='season', type=<class int>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "season base leaderboard",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='View the base leaderboards of a season'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='leaderboard'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "season_base_record"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "SeasonCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='season'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "district": "SlashCommandParameter(name='district', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "season base record",
-   "scope": "1033924790513311756",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Record the base leaderboards of the season'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='record'>",
-   "type": "SlashCommand"
   },
   {
    "_application_id": null,
@@ -5263,77 +5152,6 @@
    "_application_id": null,
    "_uses_arg": false,
    "auto_defer": "Missing",
-   "autocomplete_callbacks": {
-    "base_link": {
-     "name": "base_autocomplete"
-    }
-   },
-   "callback": {
-    "name": "base_info"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727,
-       1214058812831694858,
-       1219642440831467631
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "BaseCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()",
-    "SlashCommandOption()",
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "base_link": "SlashCommandParameter(name='base_link', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "embed_type": "SlashCommandParameter(name='embed_type', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='Performance', converter=None, _option_name=None)",
-    "hidden": "SlashCommandParameter(name='hidden', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=True, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "base info",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Show detailed information of a base'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='info'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
    "autocomplete_callbacks": {},
    "callback": {
     "name": "base_leaderboard"
@@ -5363,11 +5181,13 @@
    "options": [
     "SlashCommandOption()",
     "SlashCommandOption()",
+    "SlashCommandOption()",
     "SlashCommandOption()"
    ],
    "parameters": {
     "district": "SlashCommandParameter(name='district', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
     "hidden": "SlashCommandParameter(name='hidden', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=False, converter=None, _option_name=None)",
+    "metric": "SlashCommandParameter(name='metric', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='Hitrate', converter=None, _option_name=None)",
     "quality": "SlashCommandParameter(name='quality', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='Excellent', converter=None, _option_name=None)"
    },
    "post_run_callback": null,
@@ -5378,100 +5198,8 @@
     888075522536505394,
     1033924790513311756
    ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='The leaderboard of top base builders'>",
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Rank bases by Hitrate or Base Elo'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='leaderboard'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "base_list"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       {
-        "closure": [
-         [
-          1033926947312517252,
-          1033933093633007707,
-          1079148582579470397,
-          1339318723957489727,
-          1214058812831694858,
-          1219642440831467631
-         ]
-        ],
-        "factory": "has_any_role.<locals>.check",
-        "name": "check"
-       },
-       {
-        "closure": [
-         [
-          1279092301825704038,
-          1131862892841533460,
-          418247253807857664
-         ]
-        ],
-        "factory": "has_any_id.<locals>.check",
-        "name": "check"
-       }
-      ]
-     ],
-     "factory": "has_any.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "BaseCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()",
-    "SlashCommandOption()",
-    "SlashCommandOption()",
-    "SlashCommandOption()",
-    "SlashCommandOption()",
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "base_quality": "SlashCommandParameter(name='base_quality', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='Any', converter=None, _option_name=None)",
-    "builder": "SlashCommandParameter(name='builder', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
-    "district": "SlashCommandParameter(name='district', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='Any', converter=None, _option_name=None)",
-    "embed_type": "SlashCommandParameter(name='embed_type', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='Performance', converter=None, _option_name=None)",
-    "hidden": "SlashCommandParameter(name='hidden', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=True, converter=None, _option_name=None)",
-    "sort": "SlashCommandParameter(name='sort', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='oldest', converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "base list",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='List bases of a certain district'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='list'>",
    "type": "SlashCommand"
   },
   {
@@ -5532,7 +5260,7 @@
    "auto_defer": "Missing",
    "autocomplete_callbacks": {},
    "callback": {
-    "name": "base_private_list"
+    "name": "base_private_view"
    },
    "checks": [],
    "cmd_id": {},
@@ -5566,14 +5294,14 @@
    },
    "post_run_callback": null,
    "pre_run_callback": null,
-   "resolved": "base private list",
+   "resolved": "base private view",
    "scope": "888075522536505394",
    "scopes": [
     888075522536505394,
     1033924790513311756
    ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='List your private bases'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='list'>",
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='View your private bases and manage presets'>",
+   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='view'>",
    "type": "SlashCommand"
   },
   {
@@ -5744,6 +5472,73 @@
    "auto_defer": "Missing",
    "autocomplete_callbacks": {},
    "callback": {
+    "name": "base_review"
+   },
+   "checks": [
+    {
+     "closure": [
+      [
+       1033926947312517252,
+       1033933093633007707,
+       1079148582579470397,
+       1339318723957489727
+      ]
+     ],
+     "factory": "has_any_role.<locals>.check",
+     "name": "check"
+    }
+   ],
+   "cmd_id": {},
+   "contexts": [
+    "ContextType.GUILD",
+    "ContextType.BOT_DM",
+    "ContextType.PRIVATE_CHANNEL"
+   ],
+   "cooldown": "Missing",
+   "default_member_permissions": null,
+   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
+   "dm_permission": true,
+   "enabled": true,
+   "error_callback": null,
+   "extension": "BaseCommands",
+   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
+   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
+   "integration_types": [
+    "IntegrationType.GUILD_INSTALL"
+   ],
+   "max_concurrency": "Missing",
+   "name": "<LocalisedName: default_locale=english_us, value='base'>",
+   "nsfw": false,
+   "options": [
+    "SlashCommandOption()",
+    "SlashCommandOption()",
+    "SlashCommandOption()",
+    "SlashCommandOption()"
+   ],
+   "parameters": {
+    "direction": "SlashCommandParameter(name='direction', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "district": "SlashCommandParameter(name='district', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "quality": "SlashCommandParameter(name='quality', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "season": "SlashCommandParameter(name='season', type=int | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)"
+   },
+   "post_run_callback": null,
+   "pre_run_callback": null,
+   "resolved": "base review",
+   "scope": "888075522536505394",
+   "scopes": [
+    888075522536505394,
+    1033924790513311756
+   ],
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Review and approve suggested base tier changes'>",
+   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='review'>",
+   "type": "SlashCommand"
+  },
+  {
+   "_application_id": null,
+   "_uses_arg": false,
+   "auto_defer": "Missing",
+   "autocomplete_callbacks": {},
+   "callback": {
     "name": "base_submit"
    },
    "checks": [
@@ -5826,6 +5621,102 @@
    ],
    "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Submit a base for staff review'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='submit'>",
+   "type": "SlashCommand"
+  },
+  {
+   "_application_id": null,
+   "_uses_arg": false,
+   "auto_defer": "Missing",
+   "autocomplete_callbacks": {
+    "base": {
+     "name": "base_view_autocomplete"
+    }
+   },
+   "callback": {
+    "name": "base_view"
+   },
+   "checks": [
+    {
+     "closure": [
+      [
+       {
+        "closure": [
+         [
+          1033926947312517252,
+          1033933093633007707,
+          1079148582579470397,
+          1339318723957489727,
+          1214058812831694858,
+          1219642440831467631
+         ]
+        ],
+        "factory": "has_any_role.<locals>.check",
+        "name": "check"
+       },
+       {
+        "closure": [
+         [
+          1279092301825704038,
+          1131862892841533460,
+          418247253807857664
+         ]
+        ],
+        "factory": "has_any_id.<locals>.check",
+        "name": "check"
+       }
+      ]
+     ],
+     "factory": "has_any.<locals>.check",
+     "name": "check"
+    }
+   ],
+   "cmd_id": {},
+   "contexts": [
+    "ContextType.GUILD",
+    "ContextType.BOT_DM",
+    "ContextType.PRIVATE_CHANNEL"
+   ],
+   "cooldown": "Missing",
+   "default_member_permissions": null,
+   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
+   "dm_permission": true,
+   "enabled": true,
+   "error_callback": null,
+   "extension": "BaseCommands",
+   "group_description": "<LocalisedDesc: default_locale=english_us, value='No Description Set'>",
+   "group_name": "<LocalisedName: default_locale=english_us, value='None'>",
+   "integration_types": [
+    "IntegrationType.GUILD_INSTALL"
+   ],
+   "max_concurrency": "Missing",
+   "name": "<LocalisedName: default_locale=english_us, value='base'>",
+   "nsfw": false,
+   "options": [
+    "SlashCommandOption()",
+    "SlashCommandOption()",
+    "SlashCommandOption()",
+    "SlashCommandOption()",
+    "SlashCommandOption()",
+    "SlashCommandOption()"
+   ],
+   "parameters": {
+    "base": "SlashCommandParameter(name='base', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "builder": "SlashCommandParameter(name='builder', type=interactions.models.discord.user.User | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)",
+    "district": "SlashCommandParameter(name='district', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='Any', converter=None, _option_name=None)",
+    "hidden": "SlashCommandParameter(name='hidden', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=True, converter=None, _option_name=None)",
+    "quality": "SlashCommandParameter(name='quality', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='Any', converter=None, _option_name=None)",
+    "sort": "SlashCommandParameter(name='sort', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default='oldest', converter=None, _option_name=None)"
+   },
+   "post_run_callback": null,
+   "pre_run_callback": null,
+   "resolved": "base view",
+   "scope": "888075522536505394",
+   "scopes": [
+    888075522536505394,
+    1033924790513311756
+   ],
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Browse bases or open one by link or ID'>",
+   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='view'>",
    "type": "SlashCommand"
   },
   {
@@ -8321,119 +8212,6 @@
    "auto_defer": "Missing",
    "autocomplete_callbacks": {},
    "callback": {
-    "name": "season_base_leaderboard"
-   },
-   "checks": [],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "SeasonCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='season'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()",
-    "SlashCommandOption()",
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "district": "SlashCommandParameter(name='district', type=<class str>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)",
-    "hidden": "SlashCommandParameter(name='hidden', type=<class bool>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=False, converter=None, _option_name=None)",
-    "season": "SlashCommandParameter(name='season', type=<class int>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=Missing, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "season base leaderboard",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='View the base leaderboards of a season'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='leaderboard'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
-    "name": "season_base_record"
-   },
-   "checks": [
-    {
-     "closure": [
-      [
-       1033926947312517252,
-       1033933093633007707,
-       1079148582579470397,
-       1339318723957489727
-      ]
-     ],
-     "factory": "has_any_role.<locals>.check",
-     "name": "check"
-    }
-   ],
-   "cmd_id": {},
-   "contexts": [
-    "ContextType.GUILD",
-    "ContextType.BOT_DM",
-    "ContextType.PRIVATE_CHANNEL"
-   ],
-   "cooldown": "Missing",
-   "default_member_permissions": null,
-   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "dm_permission": true,
-   "enabled": true,
-   "error_callback": null,
-   "extension": "SeasonCommands",
-   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
-   "group_name": "<LocalisedName: default_locale=english_us, value='base'>",
-   "integration_types": [
-    "IntegrationType.GUILD_INSTALL"
-   ],
-   "max_concurrency": "Missing",
-   "name": "<LocalisedName: default_locale=english_us, value='season'>",
-   "nsfw": false,
-   "options": [
-    "SlashCommandOption()"
-   ],
-   "parameters": {
-    "district": "SlashCommandParameter(name='district', type=str | None, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=None, converter=None, _option_name=None)"
-   },
-   "post_run_callback": null,
-   "pre_run_callback": null,
-   "resolved": "season base record",
-   "scope": "888075522536505394",
-   "scopes": [
-    888075522536505394,
-    1033924790513311756
-   ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Record the base leaderboards of the season'>",
-   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='record'>",
-   "type": "SlashCommand"
-  },
-  {
-   "_application_id": null,
-   "_uses_arg": false,
-   "auto_defer": "Missing",
-   "autocomplete_callbacks": {},
-   "callback": {
     "name": "season_reset"
    },
    "checks": [
@@ -9415,6 +9193,67 @@
    ],
    "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Auto-win for a selected player'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='autowin'>",
+   "type": "SlashCommand"
+  },
+  {
+   "_application_id": null,
+   "_uses_arg": false,
+   "auto_defer": "Missing",
+   "autocomplete_callbacks": {},
+   "callback": {
+    "name": "match_base_assign"
+   },
+   "checks": [
+    {
+     "closure": [
+      [
+       1033926947312517252,
+       1033933093633007707,
+       1079148582579470397,
+       1339318723957489727,
+       1214058812831694858
+      ]
+     ],
+     "factory": "has_any_role.<locals>.check",
+     "name": "check"
+    }
+   ],
+   "cmd_id": {},
+   "contexts": [
+    "ContextType.GUILD",
+    "ContextType.BOT_DM",
+    "ContextType.PRIVATE_CHANNEL"
+   ],
+   "cooldown": "Missing",
+   "default_member_permissions": null,
+   "description": "<LocalisedDesc: default_locale=english_us, value='None'>",
+   "dm_permission": true,
+   "enabled": true,
+   "error_callback": null,
+   "extension": "MatchCommands",
+   "group_description": "<LocalisedDesc: default_locale=english_us, value='None'>",
+   "group_name": "<LocalisedName: default_locale=english_us, value='base'>",
+   "integration_types": [
+    "IntegrationType.GUILD_INSTALL"
+   ],
+   "max_concurrency": "Missing",
+   "name": "<LocalisedName: default_locale=english_us, value='match'>",
+   "nsfw": false,
+   "options": [
+    "SlashCommandOption()"
+   ],
+   "parameters": {
+    "attacker": "SlashCommandParameter(name='attacker', type=<class int>, kind=<_ParameterKind.POSITIONAL_OR_KEYWORD: 1>, default=2, converter=None, _option_name=None)"
+   },
+   "post_run_callback": null,
+   "pre_run_callback": null,
+   "resolved": "match base assign",
+   "scope": "0",
+   "scopes": [
+    0
+   ],
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Fill empty match slots with Helper bases'>",
+   "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='assign'>",
    "type": "SlashCommand"
   },
   {
@@ -11680,6 +11519,37 @@
     "_application_id": null,
     "auto_defer": "Missing",
     "callback": {
+     "name": "base_lb_metric"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "BaseCommands",
+    "id": "base_lb_metric",
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::['base_lb_metric']",
+    "nsfw": false,
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
      "name": "base_lb_page_button"
     },
     "checks": [],
@@ -12639,37 +12509,6 @@
      0
     ],
     "type": "ComponentCommand"
-   },
-   {
-    "_application_id": null,
-    "auto_defer": "Missing",
-    "callback": {
-     "name": "season_lb_page_button"
-    },
-    "checks": [],
-    "cmd_id": {},
-    "contexts": [
-     "ContextType.GUILD",
-     "ContextType.BOT_DM",
-     "ContextType.PRIVATE_CHANNEL"
-    ],
-    "cooldown": "Missing",
-    "default_member_permissions": null,
-    "dm_permission": true,
-    "enabled": true,
-    "error_callback": null,
-    "extension": "SeasonCommands",
-    "id": "season_lb_page",
-    "integration_types": [],
-    "max_concurrency": "Missing",
-    "name": "ComponentCallback::['season_lb_page']",
-    "nsfw": false,
-    "post_run_callback": null,
-    "pre_run_callback": null,
-    "scopes": [
-     0
-    ],
-    "type": "ComponentCommand"
    }
   ],
   "regex": [
@@ -12727,9 +12566,9 @@
     "flags": 32,
     "integration_types": [],
     "max_concurrency": "Missing",
-    "name": "ComponentCallback::[re.compile('^base_defense\\\\|[^|]+\\\\|[0-9]+\\\\|(newer|older)$')]",
+    "name": "ComponentCallback::[re.compile('^base_defense\\\\|[^|]+\\\\|[0-9]+\\\\|(newer|older|jump)$')]",
     "nsfw": false,
-    "pattern": "^base_defense\\|[^|]+\\|[0-9]+\\|(newer|older)$",
+    "pattern": "^base_defense\\|[^|]+\\|[0-9]+\\|(newer|older|jump)$",
     "post_run_callback": null,
     "pre_run_callback": null,
     "scopes": [
@@ -13123,6 +12962,102 @@
     "name": "ComponentCallback::[re.compile('^base_similar\\\\|[\\\\w-]+\\\\|(previous|next|page)$')]",
     "nsfw": false,
     "pattern": "^base_similar\\|[\\w-]+\\|(previous|next|page)$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "name": "tier_review_approve"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "BaseCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^tier_approve\\\\|[a-f0-9]{16}\\\\|[01]\\\\|\\\\d+\\\\|[a-f0-9]{24}$')]",
+    "nsfw": false,
+    "pattern": "^tier_approve\\|[a-f0-9]{16}\\|[01]\\|\\d+\\|[a-f0-9]{24}$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "name": "tier_review_category"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "BaseCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^tier_category\\\\|[a-f0-9]{16}$')]",
+    "nsfw": false,
+    "pattern": "^tier_category\\|[a-f0-9]{16}$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "name": "tier_review_page"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "BaseCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^tier_review\\\\|[a-f0-9]{16}\\\\|[0-2]\\\\|(?:jump|\\\\d+\\\\|(?:prev|next|log))$')]",
+    "nsfw": false,
+    "pattern": "^tier_review\\|[a-f0-9]{16}\\|[0-2]\\|(?:jump|\\d+\\|(?:prev|next|log))$",
     "post_run_callback": null,
     "pre_run_callback": null,
     "scopes": [
@@ -14791,6 +14726,38 @@
     "_application_id": null,
     "auto_defer": "Missing",
     "callback": {
+     "name": "assigned_bases_button"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "MatchCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^assigned_bases\\\\|\\\\d+\\\\|[a-f0-9]{24}\\\\|[01]$')]",
+    "nsfw": false,
+    "pattern": "^assigned_bases\\|\\d+\\|[a-f0-9]{24}\\|[01]$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
      "name": "clan_chat_reset_cancel"
     },
     "checks": [
@@ -16119,70 +16086,6 @@
     "name": "ComponentCallback::[re.compile('^queue_matchmaking\\\\|(enable|disable)$')]",
     "nsfw": false,
     "pattern": "^queue_matchmaking\\|(enable|disable)$",
-    "post_run_callback": null,
-    "pre_run_callback": null,
-    "scopes": [
-     0
-    ],
-    "type": "ComponentCommand"
-   },
-   {
-    "_application_id": null,
-    "auto_defer": "Missing",
-    "callback": {
-     "name": "season_lb_left_button"
-    },
-    "checks": [],
-    "cmd_id": {},
-    "contexts": [
-     "ContextType.GUILD",
-     "ContextType.BOT_DM",
-     "ContextType.PRIVATE_CHANNEL"
-    ],
-    "cooldown": "Missing",
-    "default_member_permissions": null,
-    "dm_permission": true,
-    "enabled": true,
-    "error_callback": null,
-    "extension": "SeasonCommands",
-    "flags": 32,
-    "integration_types": [],
-    "max_concurrency": "Missing",
-    "name": "ComponentCallback::[re.compile('season_lb_left\\\\|.*')]",
-    "nsfw": false,
-    "pattern": "season_lb_left\\|.*",
-    "post_run_callback": null,
-    "pre_run_callback": null,
-    "scopes": [
-     0
-    ],
-    "type": "ComponentCommand"
-   },
-   {
-    "_application_id": null,
-    "auto_defer": "Missing",
-    "callback": {
-     "name": "season_lb_right_button"
-    },
-    "checks": [],
-    "cmd_id": {},
-    "contexts": [
-     "ContextType.GUILD",
-     "ContextType.BOT_DM",
-     "ContextType.PRIVATE_CHANNEL"
-    ],
-    "cooldown": "Missing",
-    "default_member_permissions": null,
-    "dm_permission": true,
-    "enabled": true,
-    "error_callback": null,
-    "extension": "SeasonCommands",
-    "flags": 32,
-    "integration_types": [],
-    "max_concurrency": "Missing",
-    "name": "ComponentCallback::[re.compile('season_lb_right\\\\|.*')]",
-    "nsfw": false,
-    "pattern": "season_lb_right\\|.*",
     "post_run_callback": null,
     "pre_run_callback": null,
     "scopes": [
@@ -17845,38 +17748,6 @@
     "_just_ctx": false,
     "auto_defer": "Missing",
     "callback": {
-     "name": "season_lb_page_modal"
-    },
-    "checks": [],
-    "cmd_id": {},
-    "contexts": [
-     "ContextType.GUILD",
-     "ContextType.BOT_DM",
-     "ContextType.PRIVATE_CHANNEL"
-    ],
-    "cooldown": "Missing",
-    "default_member_permissions": null,
-    "dm_permission": true,
-    "enabled": true,
-    "error_callback": null,
-    "extension": "SeasonCommands",
-    "id": "season_lb_page_modal",
-    "integration_types": [],
-    "max_concurrency": "Missing",
-    "name": "ModalCallback::['season_lb_page_modal']",
-    "nsfw": false,
-    "post_run_callback": null,
-    "pre_run_callback": null,
-    "scopes": [
-     0
-    ],
-    "type": "ModalCommand"
-   },
-   {
-    "_application_id": null,
-    "_just_ctx": false,
-    "auto_defer": "Missing",
-    "callback": {
      "name": "bug_respond_modal"
     },
     "checks": [],
@@ -17906,6 +17777,39 @@
    }
   ],
   "regex": [
+   {
+    "_application_id": null,
+    "_just_ctx": false,
+    "auto_defer": "Missing",
+    "callback": {
+     "name": "base_defense_modal"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "BaseCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ModalCallback::[re.compile('^base_defense_modal\\\\|[^|]+\\\\|[0-9]+\\\\|jump$')]",
+    "nsfw": false,
+    "pattern": "^base_defense_modal\\|[^|]+\\|[0-9]+\\|jump$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ModalCommand"
+   },
    {
     "_application_id": null,
     "_just_ctx": false,
@@ -17965,6 +17869,39 @@
     "name": "ModalCallback::[re.compile('^base_similar_modal\\\\|[\\\\w-]+\\\\|page$')]",
     "nsfw": false,
     "pattern": "^base_similar_modal\\|[\\w-]+\\|page$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ModalCommand"
+   },
+   {
+    "_application_id": null,
+    "_just_ctx": false,
+    "auto_defer": "Missing",
+    "callback": {
+     "name": "tier_review_modal"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "BaseCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ModalCallback::[re.compile('^tier_review_modal\\\\|[a-f0-9]{16}\\\\|[0-2]\\\\|jump$')]",
+    "nsfw": false,
+    "pattern": "^tier_review_modal\\|[a-f0-9]{16}\\|[0-2]\\|jump$",
     "post_run_callback": null,
     "pre_run_callback": null,
     "scopes": [
@@ -18849,6 +18786,54 @@
       "name": "base",
       "name_localizations": null,
       "options": [
+       {
+        "contexts": [
+         0,
+         1,
+         2
+        ],
+        "description": "Fill empty match slots with Helper bases",
+        "description_localizations": null,
+        "integration_types": [
+         0
+        ],
+        "name": "assign",
+        "name_localizations": null,
+        "options": [
+         {
+          "autocomplete": false,
+          "channel_types": null,
+          "choices": [
+           {
+            "name": "Player 1",
+            "name_localizations": null,
+            "value": 0
+           },
+           {
+            "name": "Player 2",
+            "name_localizations": null,
+            "value": 1
+           },
+           {
+            "name": "Both",
+            "name_localizations": null,
+            "value": 2
+           }
+          ],
+          "description": "Who will attack these bases (default both players)",
+          "description_localizations": null,
+          "max_length": null,
+          "max_value": null,
+          "min_length": null,
+          "min_value": null,
+          "name": "attacker",
+          "name_localizations": null,
+          "required": false,
+          "type": 4
+         }
+        ],
+        "type": 1
+       },
        {
         "contexts": [
          0,
@@ -21645,12 +21630,12 @@
          1,
          2
         ],
-        "description": "List your private bases",
+        "description": "View your private bases and manage presets",
         "description_localizations": null,
         "integration_types": [
          0
         ],
-        "name": "list",
+        "name": "view",
         "name_localizations": null,
         "options": [
          {
@@ -22116,80 +22101,7 @@
        1,
        2
       ],
-      "description": "Show detailed information of a base",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "info",
-      "name_localizations": null,
-      "options": [
-       {
-        "autocomplete": true,
-        "channel_types": null,
-        "choices": [],
-        "description": "The base link",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "base_link",
-        "name_localizations": null,
-        "required": true,
-        "type": 3
-       },
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [
-         {
-          "name": "Performance",
-          "name_localizations": null,
-          "value": "Performance"
-         },
-         {
-          "name": "Defense Log",
-          "name_localizations": null,
-          "value": "Defense Log"
-         }
-        ],
-        "description": "The type of embed to display",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "embed_type",
-        "name_localizations": null,
-        "required": false,
-        "type": 3
-       },
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [],
-        "description": "Make the bot response hidden or not",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "hidden",
-        "name_localizations": null,
-        "required": false,
-        "type": 5
-       }
-      ],
-      "type": 1
-     },
-     {
-      "contexts": [
-       0,
-       1,
-       2
-      ],
-      "description": "The leaderboard of top base builders",
+      "description": "Rank bases by Hitrate or Base Elo",
       "description_localizations": null,
       "integration_types": [
        0
@@ -22247,7 +22159,7 @@
           "value": "Goblin Mines"
          }
         ],
-        "description": "The base is for which district?",
+        "description": "Choose a district",
         "description_localizations": null,
         "max_length": null,
         "max_value": null,
@@ -22297,220 +22209,25 @@
        {
         "autocomplete": false,
         "channel_types": null,
-        "choices": [],
-        "description": "Make the bot response hidden or not",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "hidden",
-        "name_localizations": null,
-        "required": false,
-        "type": 5
-       }
-      ],
-      "type": 1
-     },
-     {
-      "contexts": [
-       0,
-       1,
-       2
-      ],
-      "description": "List bases of a certain district",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "list",
-      "name_localizations": null,
-      "options": [
-       {
-        "autocomplete": false,
-        "channel_types": null,
         "choices": [
          {
-          "name": "Capital Peak",
+          "name": "Hitrate",
           "name_localizations": null,
-          "value": "Capital Peak"
+          "value": "Hitrate"
          },
          {
-          "name": "Wizard Valley",
+          "name": "Elo",
           "name_localizations": null,
-          "value": "Wizard Valley"
-         },
-         {
-          "name": "Barbarian Camp",
-          "name_localizations": null,
-          "value": "Barbarian Camp"
-         },
-         {
-          "name": "Balloon Lagoon",
-          "name_localizations": null,
-          "value": "Balloon Lagoon"
-         },
-         {
-          "name": "Builder's Workshop",
-          "name_localizations": null,
-          "value": "Builder's Workshop"
-         },
-         {
-          "name": "Dragon Cliffs",
-          "name_localizations": null,
-          "value": "Dragon Cliffs"
-         },
-         {
-          "name": "Golem Quarry",
-          "name_localizations": null,
-          "value": "Golem Quarry"
-         },
-         {
-          "name": "Skeleton Park",
-          "name_localizations": null,
-          "value": "Skeleton Park"
-         },
-         {
-          "name": "Goblin Mines",
-          "name_localizations": null,
-          "value": "Goblin Mines"
+          "value": "Elo"
          }
         ],
-        "description": "The base is for which district?",
+        "description": "Rank by Hitrate (default) or Base Elo",
         "description_localizations": null,
         "max_length": null,
         "max_value": null,
         "min_length": null,
         "min_value": null,
-        "name": "district",
-        "name_localizations": null,
-        "required": false,
-        "type": 3
-       },
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [
-         {
-          "name": "Performance",
-          "name_localizations": null,
-          "value": "Performance"
-         },
-         {
-          "name": "Defense Log",
-          "name_localizations": null,
-          "value": "Defense Log"
-         }
-        ],
-        "description": "The type of embed to display",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "embed_type",
-        "name_localizations": null,
-        "required": false,
-        "type": 3
-       },
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [
-         {
-          "name": "Average",
-          "name_localizations": null,
-          "value": "Average"
-         },
-         {
-          "name": "Good",
-          "name_localizations": null,
-          "value": "Good"
-         },
-         {
-          "name": "Great",
-          "name_localizations": null,
-          "value": "Great"
-         },
-         {
-          "name": "Excellent",
-          "name_localizations": null,
-          "value": "Excellent"
-         }
-        ],
-        "description": "The quality of the base",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "base_quality",
-        "name_localizations": null,
-        "required": false,
-        "type": 3
-       },
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [],
-        "description": "The builder of the base",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "builder",
-        "name_localizations": null,
-        "required": false,
-        "type": 6
-       },
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [
-         {
-          "name": "Best Performance First",
-          "name_localizations": null,
-          "value": "best"
-         },
-         {
-          "name": "Worst Performance First",
-          "name_localizations": null,
-          "value": "worst"
-         },
-         {
-          "name": "Most Entries First",
-          "name_localizations": null,
-          "value": "most"
-         },
-         {
-          "name": "Fewest Entries First",
-          "name_localizations": null,
-          "value": "fewest"
-         },
-         {
-          "name": "Recently Attacked First",
-          "name_localizations": null,
-          "value": "recent"
-         },
-         {
-          "name": "Newest First",
-          "name_localizations": null,
-          "value": "newest"
-         },
-         {
-          "name": "Oldest First",
-          "name_localizations": null,
-          "value": "oldest"
-         }
-        ],
-        "description": "The order of the bases",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "sort",
+        "name": "metric",
         "name_localizations": null,
         "required": false,
         "type": 3
@@ -22605,6 +22322,161 @@
         "min_length": null,
         "min_value": null,
         "name": "new_base_link",
+        "name_localizations": null,
+        "required": false,
+        "type": 3
+       }
+      ],
+      "type": 1
+     },
+     {
+      "contexts": [
+       0,
+       1,
+       2
+      ],
+      "description": "Review and approve suggested base tier changes",
+      "description_localizations": null,
+      "integration_types": [
+       0
+      ],
+      "name": "review",
+      "name_localizations": null,
+      "options": [
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [
+         {
+          "name": "Capital Peak",
+          "name_localizations": null,
+          "value": "Capital Peak"
+         },
+         {
+          "name": "Wizard Valley",
+          "name_localizations": null,
+          "value": "Wizard Valley"
+         },
+         {
+          "name": "Barbarian Camp",
+          "name_localizations": null,
+          "value": "Barbarian Camp"
+         },
+         {
+          "name": "Balloon Lagoon",
+          "name_localizations": null,
+          "value": "Balloon Lagoon"
+         },
+         {
+          "name": "Builder's Workshop",
+          "name_localizations": null,
+          "value": "Builder's Workshop"
+         },
+         {
+          "name": "Dragon Cliffs",
+          "name_localizations": null,
+          "value": "Dragon Cliffs"
+         },
+         {
+          "name": "Golem Quarry",
+          "name_localizations": null,
+          "value": "Golem Quarry"
+         },
+         {
+          "name": "Skeleton Park",
+          "name_localizations": null,
+          "value": "Skeleton Park"
+         },
+         {
+          "name": "Goblin Mines",
+          "name_localizations": null,
+          "value": "Goblin Mines"
+         }
+        ],
+        "description": "Filter by district",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "district",
+        "name_localizations": null,
+        "required": false,
+        "type": 3
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [
+         {
+          "name": "Average",
+          "name_localizations": null,
+          "value": "Average"
+         },
+         {
+          "name": "Good",
+          "name_localizations": null,
+          "value": "Good"
+         },
+         {
+          "name": "Great",
+          "name_localizations": null,
+          "value": "Great"
+         },
+         {
+          "name": "Excellent",
+          "name_localizations": null,
+          "value": "Excellent"
+         }
+        ],
+        "description": "Filter by current base quality",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "quality",
+        "name_localizations": null,
+        "required": false,
+        "type": 3
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [],
+        "description": "Limit dated results to the end of a past season (default: all time)",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": 1,
+        "name": "season",
+        "name_localizations": null,
+        "required": false,
+        "type": 4
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [
+         {
+          "name": "Promotions",
+          "name_localizations": null,
+          "value": "Promotions"
+         },
+         {
+          "name": "Demotions",
+          "name_localizations": null,
+          "value": "Demotions"
+         }
+        ],
+        "description": "Show promotions or demotions",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "direction",
         "name_localizations": null,
         "required": false,
         "type": 3
@@ -22721,6 +22593,216 @@
         "name_localizations": null,
         "required": false,
         "type": 3
+       }
+      ],
+      "type": 1
+     },
+     {
+      "contexts": [
+       0,
+       1,
+       2
+      ],
+      "description": "Browse bases or open one by link or ID",
+      "description_localizations": null,
+      "integration_types": [
+       0
+      ],
+      "name": "view",
+      "name_localizations": null,
+      "options": [
+       {
+        "autocomplete": true,
+        "channel_types": null,
+        "choices": [],
+        "description": "Choose a base or paste its link or ID",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "base",
+        "name_localizations": null,
+        "required": false,
+        "type": 3
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [
+         {
+          "name": "Capital Peak",
+          "name_localizations": null,
+          "value": "Capital Peak"
+         },
+         {
+          "name": "Wizard Valley",
+          "name_localizations": null,
+          "value": "Wizard Valley"
+         },
+         {
+          "name": "Barbarian Camp",
+          "name_localizations": null,
+          "value": "Barbarian Camp"
+         },
+         {
+          "name": "Balloon Lagoon",
+          "name_localizations": null,
+          "value": "Balloon Lagoon"
+         },
+         {
+          "name": "Builder's Workshop",
+          "name_localizations": null,
+          "value": "Builder's Workshop"
+         },
+         {
+          "name": "Dragon Cliffs",
+          "name_localizations": null,
+          "value": "Dragon Cliffs"
+         },
+         {
+          "name": "Golem Quarry",
+          "name_localizations": null,
+          "value": "Golem Quarry"
+         },
+         {
+          "name": "Skeleton Park",
+          "name_localizations": null,
+          "value": "Skeleton Park"
+         },
+         {
+          "name": "Goblin Mines",
+          "name_localizations": null,
+          "value": "Goblin Mines"
+         }
+        ],
+        "description": "Filter by district",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "district",
+        "name_localizations": null,
+        "required": false,
+        "type": 3
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [
+         {
+          "name": "Average",
+          "name_localizations": null,
+          "value": "Average"
+         },
+         {
+          "name": "Good",
+          "name_localizations": null,
+          "value": "Good"
+         },
+         {
+          "name": "Great",
+          "name_localizations": null,
+          "value": "Great"
+         },
+         {
+          "name": "Excellent",
+          "name_localizations": null,
+          "value": "Excellent"
+         }
+        ],
+        "description": "The quality of the base",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "quality",
+        "name_localizations": null,
+        "required": false,
+        "type": 3
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [],
+        "description": "The builder of the base",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "builder",
+        "name_localizations": null,
+        "required": false,
+        "type": 6
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [
+         {
+          "name": "Best Performance First",
+          "name_localizations": null,
+          "value": "best"
+         },
+         {
+          "name": "Worst Performance First",
+          "name_localizations": null,
+          "value": "worst"
+         },
+         {
+          "name": "Most Entries First",
+          "name_localizations": null,
+          "value": "most"
+         },
+         {
+          "name": "Fewest Entries First",
+          "name_localizations": null,
+          "value": "fewest"
+         },
+         {
+          "name": "Recently Attacked First",
+          "name_localizations": null,
+          "value": "recent"
+         },
+         {
+          "name": "Newest First",
+          "name_localizations": null,
+          "value": "newest"
+         },
+         {
+          "name": "Oldest First",
+          "name_localizations": null,
+          "value": "oldest"
+         }
+        ],
+        "description": "The order of the bases",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "sort",
+        "name_localizations": null,
+        "required": false,
+        "type": 3
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [],
+        "description": "Make the bot response hidden or not",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "hidden",
+        "name_localizations": null,
+        "required": false,
+        "type": 5
        }
       ],
       "type": 1
@@ -24989,201 +25071,6 @@
     "name_localizations": null,
     "nsfw": false,
     "options": [
-     {
-      "description": "None",
-      "description_localizations": null,
-      "name": "base",
-      "name_localizations": null,
-      "options": [
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "View the base leaderboards of a season",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "leaderboard",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": true,
-          "channel_types": null,
-          "choices": [],
-          "description": "The season to check",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": 0,
-          "name": "season",
-          "name_localizations": null,
-          "required": true,
-          "type": 4
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [
-           {
-            "name": "Capital Peak",
-            "name_localizations": null,
-            "value": "Capital Peak"
-           },
-           {
-            "name": "Wizard Valley",
-            "name_localizations": null,
-            "value": "Wizard Valley"
-           },
-           {
-            "name": "Barbarian Camp",
-            "name_localizations": null,
-            "value": "Barbarian Camp"
-           },
-           {
-            "name": "Balloon Lagoon",
-            "name_localizations": null,
-            "value": "Balloon Lagoon"
-           },
-           {
-            "name": "Builder's Workshop",
-            "name_localizations": null,
-            "value": "Builder's Workshop"
-           },
-           {
-            "name": "Dragon Cliffs",
-            "name_localizations": null,
-            "value": "Dragon Cliffs"
-           },
-           {
-            "name": "Golem Quarry",
-            "name_localizations": null,
-            "value": "Golem Quarry"
-           },
-           {
-            "name": "Skeleton Park",
-            "name_localizations": null,
-            "value": "Skeleton Park"
-           },
-           {
-            "name": "Goblin Mines",
-            "name_localizations": null,
-            "value": "Goblin Mines"
-           }
-          ],
-          "description": "The district of the base",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "district",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "Make the bot response hidden or not",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "hidden",
-          "name_localizations": null,
-          "required": false,
-          "type": 5
-         }
-        ],
-        "type": 1
-       },
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Record the base leaderboards of the season",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "record",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [
-           {
-            "name": "Capital Peak",
-            "name_localizations": null,
-            "value": "Capital Peak"
-           },
-           {
-            "name": "Wizard Valley",
-            "name_localizations": null,
-            "value": "Wizard Valley"
-           },
-           {
-            "name": "Barbarian Camp",
-            "name_localizations": null,
-            "value": "Barbarian Camp"
-           },
-           {
-            "name": "Balloon Lagoon",
-            "name_localizations": null,
-            "value": "Balloon Lagoon"
-           },
-           {
-            "name": "Builder's Workshop",
-            "name_localizations": null,
-            "value": "Builder's Workshop"
-           },
-           {
-            "name": "Dragon Cliffs",
-            "name_localizations": null,
-            "value": "Dragon Cliffs"
-           },
-           {
-            "name": "Golem Quarry",
-            "name_localizations": null,
-            "value": "Golem Quarry"
-           },
-           {
-            "name": "Skeleton Park",
-            "name_localizations": null,
-            "value": "Skeleton Park"
-           },
-           {
-            "name": "Goblin Mines",
-            "name_localizations": null,
-            "value": "Goblin Mines"
-           }
-          ],
-          "description": "The district to record; leave blank for all districts",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "district",
-          "name_localizations": null,
-          "required": false,
-          "type": 3
-         }
-        ],
-        "type": 1
-       }
-      ],
-      "type": 2
-     },
      {
       "contexts": [
        0,
@@ -26197,12 +26084,12 @@
          1,
          2
         ],
-        "description": "List your private bases",
+        "description": "View your private bases and manage presets",
         "description_localizations": null,
         "integration_types": [
          0
         ],
-        "name": "list",
+        "name": "view",
         "name_localizations": null,
         "options": [
          {
@@ -26668,80 +26555,7 @@
        1,
        2
       ],
-      "description": "Show detailed information of a base",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "info",
-      "name_localizations": null,
-      "options": [
-       {
-        "autocomplete": true,
-        "channel_types": null,
-        "choices": [],
-        "description": "The base link",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "base_link",
-        "name_localizations": null,
-        "required": true,
-        "type": 3
-       },
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [
-         {
-          "name": "Performance",
-          "name_localizations": null,
-          "value": "Performance"
-         },
-         {
-          "name": "Defense Log",
-          "name_localizations": null,
-          "value": "Defense Log"
-         }
-        ],
-        "description": "The type of embed to display",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "embed_type",
-        "name_localizations": null,
-        "required": false,
-        "type": 3
-       },
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [],
-        "description": "Make the bot response hidden or not",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "hidden",
-        "name_localizations": null,
-        "required": false,
-        "type": 5
-       }
-      ],
-      "type": 1
-     },
-     {
-      "contexts": [
-       0,
-       1,
-       2
-      ],
-      "description": "The leaderboard of top base builders",
+      "description": "Rank bases by Hitrate or Base Elo",
       "description_localizations": null,
       "integration_types": [
        0
@@ -26799,7 +26613,7 @@
           "value": "Goblin Mines"
          }
         ],
-        "description": "The base is for which district?",
+        "description": "Choose a district",
         "description_localizations": null,
         "max_length": null,
         "max_value": null,
@@ -26849,220 +26663,25 @@
        {
         "autocomplete": false,
         "channel_types": null,
-        "choices": [],
-        "description": "Make the bot response hidden or not",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "hidden",
-        "name_localizations": null,
-        "required": false,
-        "type": 5
-       }
-      ],
-      "type": 1
-     },
-     {
-      "contexts": [
-       0,
-       1,
-       2
-      ],
-      "description": "List bases of a certain district",
-      "description_localizations": null,
-      "integration_types": [
-       0
-      ],
-      "name": "list",
-      "name_localizations": null,
-      "options": [
-       {
-        "autocomplete": false,
-        "channel_types": null,
         "choices": [
          {
-          "name": "Capital Peak",
+          "name": "Hitrate",
           "name_localizations": null,
-          "value": "Capital Peak"
+          "value": "Hitrate"
          },
          {
-          "name": "Wizard Valley",
+          "name": "Elo",
           "name_localizations": null,
-          "value": "Wizard Valley"
-         },
-         {
-          "name": "Barbarian Camp",
-          "name_localizations": null,
-          "value": "Barbarian Camp"
-         },
-         {
-          "name": "Balloon Lagoon",
-          "name_localizations": null,
-          "value": "Balloon Lagoon"
-         },
-         {
-          "name": "Builder's Workshop",
-          "name_localizations": null,
-          "value": "Builder's Workshop"
-         },
-         {
-          "name": "Dragon Cliffs",
-          "name_localizations": null,
-          "value": "Dragon Cliffs"
-         },
-         {
-          "name": "Golem Quarry",
-          "name_localizations": null,
-          "value": "Golem Quarry"
-         },
-         {
-          "name": "Skeleton Park",
-          "name_localizations": null,
-          "value": "Skeleton Park"
-         },
-         {
-          "name": "Goblin Mines",
-          "name_localizations": null,
-          "value": "Goblin Mines"
+          "value": "Elo"
          }
         ],
-        "description": "The base is for which district?",
+        "description": "Rank by Hitrate (default) or Base Elo",
         "description_localizations": null,
         "max_length": null,
         "max_value": null,
         "min_length": null,
         "min_value": null,
-        "name": "district",
-        "name_localizations": null,
-        "required": false,
-        "type": 3
-       },
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [
-         {
-          "name": "Performance",
-          "name_localizations": null,
-          "value": "Performance"
-         },
-         {
-          "name": "Defense Log",
-          "name_localizations": null,
-          "value": "Defense Log"
-         }
-        ],
-        "description": "The type of embed to display",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "embed_type",
-        "name_localizations": null,
-        "required": false,
-        "type": 3
-       },
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [
-         {
-          "name": "Average",
-          "name_localizations": null,
-          "value": "Average"
-         },
-         {
-          "name": "Good",
-          "name_localizations": null,
-          "value": "Good"
-         },
-         {
-          "name": "Great",
-          "name_localizations": null,
-          "value": "Great"
-         },
-         {
-          "name": "Excellent",
-          "name_localizations": null,
-          "value": "Excellent"
-         }
-        ],
-        "description": "The quality of the base",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "base_quality",
-        "name_localizations": null,
-        "required": false,
-        "type": 3
-       },
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [],
-        "description": "The builder of the base",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "builder",
-        "name_localizations": null,
-        "required": false,
-        "type": 6
-       },
-       {
-        "autocomplete": false,
-        "channel_types": null,
-        "choices": [
-         {
-          "name": "Best Performance First",
-          "name_localizations": null,
-          "value": "best"
-         },
-         {
-          "name": "Worst Performance First",
-          "name_localizations": null,
-          "value": "worst"
-         },
-         {
-          "name": "Most Entries First",
-          "name_localizations": null,
-          "value": "most"
-         },
-         {
-          "name": "Fewest Entries First",
-          "name_localizations": null,
-          "value": "fewest"
-         },
-         {
-          "name": "Recently Attacked First",
-          "name_localizations": null,
-          "value": "recent"
-         },
-         {
-          "name": "Newest First",
-          "name_localizations": null,
-          "value": "newest"
-         },
-         {
-          "name": "Oldest First",
-          "name_localizations": null,
-          "value": "oldest"
-         }
-        ],
-        "description": "The order of the bases",
-        "description_localizations": null,
-        "max_length": null,
-        "max_value": null,
-        "min_length": null,
-        "min_value": null,
-        "name": "sort",
+        "name": "metric",
         "name_localizations": null,
         "required": false,
         "type": 3
@@ -27157,6 +26776,161 @@
         "min_length": null,
         "min_value": null,
         "name": "new_base_link",
+        "name_localizations": null,
+        "required": false,
+        "type": 3
+       }
+      ],
+      "type": 1
+     },
+     {
+      "contexts": [
+       0,
+       1,
+       2
+      ],
+      "description": "Review and approve suggested base tier changes",
+      "description_localizations": null,
+      "integration_types": [
+       0
+      ],
+      "name": "review",
+      "name_localizations": null,
+      "options": [
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [
+         {
+          "name": "Capital Peak",
+          "name_localizations": null,
+          "value": "Capital Peak"
+         },
+         {
+          "name": "Wizard Valley",
+          "name_localizations": null,
+          "value": "Wizard Valley"
+         },
+         {
+          "name": "Barbarian Camp",
+          "name_localizations": null,
+          "value": "Barbarian Camp"
+         },
+         {
+          "name": "Balloon Lagoon",
+          "name_localizations": null,
+          "value": "Balloon Lagoon"
+         },
+         {
+          "name": "Builder's Workshop",
+          "name_localizations": null,
+          "value": "Builder's Workshop"
+         },
+         {
+          "name": "Dragon Cliffs",
+          "name_localizations": null,
+          "value": "Dragon Cliffs"
+         },
+         {
+          "name": "Golem Quarry",
+          "name_localizations": null,
+          "value": "Golem Quarry"
+         },
+         {
+          "name": "Skeleton Park",
+          "name_localizations": null,
+          "value": "Skeleton Park"
+         },
+         {
+          "name": "Goblin Mines",
+          "name_localizations": null,
+          "value": "Goblin Mines"
+         }
+        ],
+        "description": "Filter by district",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "district",
+        "name_localizations": null,
+        "required": false,
+        "type": 3
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [
+         {
+          "name": "Average",
+          "name_localizations": null,
+          "value": "Average"
+         },
+         {
+          "name": "Good",
+          "name_localizations": null,
+          "value": "Good"
+         },
+         {
+          "name": "Great",
+          "name_localizations": null,
+          "value": "Great"
+         },
+         {
+          "name": "Excellent",
+          "name_localizations": null,
+          "value": "Excellent"
+         }
+        ],
+        "description": "Filter by current base quality",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "quality",
+        "name_localizations": null,
+        "required": false,
+        "type": 3
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [],
+        "description": "Limit dated results to the end of a past season (default: all time)",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": 1,
+        "name": "season",
+        "name_localizations": null,
+        "required": false,
+        "type": 4
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [
+         {
+          "name": "Promotions",
+          "name_localizations": null,
+          "value": "Promotions"
+         },
+         {
+          "name": "Demotions",
+          "name_localizations": null,
+          "value": "Demotions"
+         }
+        ],
+        "description": "Show promotions or demotions",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "direction",
         "name_localizations": null,
         "required": false,
         "type": 3
@@ -27273,6 +27047,216 @@
         "name_localizations": null,
         "required": false,
         "type": 3
+       }
+      ],
+      "type": 1
+     },
+     {
+      "contexts": [
+       0,
+       1,
+       2
+      ],
+      "description": "Browse bases or open one by link or ID",
+      "description_localizations": null,
+      "integration_types": [
+       0
+      ],
+      "name": "view",
+      "name_localizations": null,
+      "options": [
+       {
+        "autocomplete": true,
+        "channel_types": null,
+        "choices": [],
+        "description": "Choose a base or paste its link or ID",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "base",
+        "name_localizations": null,
+        "required": false,
+        "type": 3
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [
+         {
+          "name": "Capital Peak",
+          "name_localizations": null,
+          "value": "Capital Peak"
+         },
+         {
+          "name": "Wizard Valley",
+          "name_localizations": null,
+          "value": "Wizard Valley"
+         },
+         {
+          "name": "Barbarian Camp",
+          "name_localizations": null,
+          "value": "Barbarian Camp"
+         },
+         {
+          "name": "Balloon Lagoon",
+          "name_localizations": null,
+          "value": "Balloon Lagoon"
+         },
+         {
+          "name": "Builder's Workshop",
+          "name_localizations": null,
+          "value": "Builder's Workshop"
+         },
+         {
+          "name": "Dragon Cliffs",
+          "name_localizations": null,
+          "value": "Dragon Cliffs"
+         },
+         {
+          "name": "Golem Quarry",
+          "name_localizations": null,
+          "value": "Golem Quarry"
+         },
+         {
+          "name": "Skeleton Park",
+          "name_localizations": null,
+          "value": "Skeleton Park"
+         },
+         {
+          "name": "Goblin Mines",
+          "name_localizations": null,
+          "value": "Goblin Mines"
+         }
+        ],
+        "description": "Filter by district",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "district",
+        "name_localizations": null,
+        "required": false,
+        "type": 3
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [
+         {
+          "name": "Average",
+          "name_localizations": null,
+          "value": "Average"
+         },
+         {
+          "name": "Good",
+          "name_localizations": null,
+          "value": "Good"
+         },
+         {
+          "name": "Great",
+          "name_localizations": null,
+          "value": "Great"
+         },
+         {
+          "name": "Excellent",
+          "name_localizations": null,
+          "value": "Excellent"
+         }
+        ],
+        "description": "The quality of the base",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "quality",
+        "name_localizations": null,
+        "required": false,
+        "type": 3
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [],
+        "description": "The builder of the base",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "builder",
+        "name_localizations": null,
+        "required": false,
+        "type": 6
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [
+         {
+          "name": "Best Performance First",
+          "name_localizations": null,
+          "value": "best"
+         },
+         {
+          "name": "Worst Performance First",
+          "name_localizations": null,
+          "value": "worst"
+         },
+         {
+          "name": "Most Entries First",
+          "name_localizations": null,
+          "value": "most"
+         },
+         {
+          "name": "Fewest Entries First",
+          "name_localizations": null,
+          "value": "fewest"
+         },
+         {
+          "name": "Recently Attacked First",
+          "name_localizations": null,
+          "value": "recent"
+         },
+         {
+          "name": "Newest First",
+          "name_localizations": null,
+          "value": "newest"
+         },
+         {
+          "name": "Oldest First",
+          "name_localizations": null,
+          "value": "oldest"
+         }
+        ],
+        "description": "The order of the bases",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "sort",
+        "name_localizations": null,
+        "required": false,
+        "type": 3
+       },
+       {
+        "autocomplete": false,
+        "channel_types": null,
+        "choices": [],
+        "description": "Make the bot response hidden or not",
+        "description_localizations": null,
+        "max_length": null,
+        "max_value": null,
+        "min_length": null,
+        "min_value": null,
+        "name": "hidden",
+        "name_localizations": null,
+        "required": false,
+        "type": 5
        }
       ],
       "type": 1
@@ -29541,201 +29525,6 @@
     "name_localizations": null,
     "nsfw": false,
     "options": [
-     {
-      "description": "None",
-      "description_localizations": null,
-      "name": "base",
-      "name_localizations": null,
-      "options": [
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "View the base leaderboards of a season",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "leaderboard",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": true,
-          "channel_types": null,
-          "choices": [],
-          "description": "The season to check",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": 0,
-          "name": "season",
-          "name_localizations": null,
-          "required": true,
-          "type": 4
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [
-           {
-            "name": "Capital Peak",
-            "name_localizations": null,
-            "value": "Capital Peak"
-           },
-           {
-            "name": "Wizard Valley",
-            "name_localizations": null,
-            "value": "Wizard Valley"
-           },
-           {
-            "name": "Barbarian Camp",
-            "name_localizations": null,
-            "value": "Barbarian Camp"
-           },
-           {
-            "name": "Balloon Lagoon",
-            "name_localizations": null,
-            "value": "Balloon Lagoon"
-           },
-           {
-            "name": "Builder's Workshop",
-            "name_localizations": null,
-            "value": "Builder's Workshop"
-           },
-           {
-            "name": "Dragon Cliffs",
-            "name_localizations": null,
-            "value": "Dragon Cliffs"
-           },
-           {
-            "name": "Golem Quarry",
-            "name_localizations": null,
-            "value": "Golem Quarry"
-           },
-           {
-            "name": "Skeleton Park",
-            "name_localizations": null,
-            "value": "Skeleton Park"
-           },
-           {
-            "name": "Goblin Mines",
-            "name_localizations": null,
-            "value": "Goblin Mines"
-           }
-          ],
-          "description": "The district of the base",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "district",
-          "name_localizations": null,
-          "required": true,
-          "type": 3
-         },
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [],
-          "description": "Make the bot response hidden or not",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "hidden",
-          "name_localizations": null,
-          "required": false,
-          "type": 5
-         }
-        ],
-        "type": 1
-       },
-       {
-        "contexts": [
-         0,
-         1,
-         2
-        ],
-        "description": "Record the base leaderboards of the season",
-        "description_localizations": null,
-        "integration_types": [
-         0
-        ],
-        "name": "record",
-        "name_localizations": null,
-        "options": [
-         {
-          "autocomplete": false,
-          "channel_types": null,
-          "choices": [
-           {
-            "name": "Capital Peak",
-            "name_localizations": null,
-            "value": "Capital Peak"
-           },
-           {
-            "name": "Wizard Valley",
-            "name_localizations": null,
-            "value": "Wizard Valley"
-           },
-           {
-            "name": "Barbarian Camp",
-            "name_localizations": null,
-            "value": "Barbarian Camp"
-           },
-           {
-            "name": "Balloon Lagoon",
-            "name_localizations": null,
-            "value": "Balloon Lagoon"
-           },
-           {
-            "name": "Builder's Workshop",
-            "name_localizations": null,
-            "value": "Builder's Workshop"
-           },
-           {
-            "name": "Dragon Cliffs",
-            "name_localizations": null,
-            "value": "Dragon Cliffs"
-           },
-           {
-            "name": "Golem Quarry",
-            "name_localizations": null,
-            "value": "Golem Quarry"
-           },
-           {
-            "name": "Skeleton Park",
-            "name_localizations": null,
-            "value": "Skeleton Park"
-           },
-           {
-            "name": "Goblin Mines",
-            "name_localizations": null,
-            "value": "Goblin Mines"
-           }
-          ],
-          "description": "The district to record; leave blank for all districts",
-          "description_localizations": null,
-          "max_length": null,
-          "max_value": null,
-          "min_length": null,
-          "min_value": null,
-          "name": "district",
-          "name_localizations": null,
-          "required": false,
-          "type": 3
-         }
-        ],
-        "type": 1
-       }
-      ],
-      "type": 2
-     },
      {
       "contexts": [
        0,

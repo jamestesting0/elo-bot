@@ -2,7 +2,7 @@ import os
 import sys
 import unittest
 from functools import partial
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import anyio
 import interactions as ipy
@@ -30,6 +30,7 @@ class TestBaseSubmissionCommands(unittest.IsolatedAsyncioTestCase):
         self.bot.fetch_channel = AsyncMock()
         self.bot.fetch_user = AsyncMock()
         self.cog = self.module.BaseCommands(self.bot)
+        self.enterContext(patch("elo_bot.features.bases.layouts.ratings._inputs", return_value=([], [])))
         self.enterContext(patch_family(
             BASE_MODULE_FAMILY, "BaseLayout", MagicMock(find_one=AsyncMock(return_value=None)),
         ))
@@ -239,6 +240,7 @@ class TestBaseSubmissionCommands(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self._field(notification, "Moderator Note"), "Verified in FCs")
         self.assertEqual(notification.images[0].url, "https://cdn.example/review.webp")
         resolved = review.edit.await_args.kwargs
+        self.assertEqual(self._field(resolved["embed"], "Builder"), "**[Member 456](<https://discordapp.com/users/456>)**")
         self.assertIn("Accepted by **[Member 789](<https://discordapp.com/users/789>)**",
                       self._field(resolved["embed"], "Review Status"))
         self.assertTrue(all(button.disabled for button in resolved["components"].components))
@@ -271,8 +273,10 @@ class TestBaseSubmissionCommands(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(base_layout.call_args.kwargs["builder_id"], expected)
                 created.insert.assert_awaited_once()
                 self.assertEqual(self.pending.resolution.phase, "accepted")
-                if expected is not None:
-                    resolved = ctx.message.edit.await_args.kwargs["embed"]
+                resolved = ctx.message.edit.await_args.kwargs["embed"]
+                if expected is None:
+                    self.assertEqual(self._field(resolved, "Builder"), "**[❓Unknown Builder](<https://google.com>)**")
+                else:
                     self.assertEqual(self._field(resolved, "Builder"),
                                      "**[Member 999](<https://discordapp.com/users/999>)**")
 

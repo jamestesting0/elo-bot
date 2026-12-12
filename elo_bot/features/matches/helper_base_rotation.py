@@ -1,4 +1,5 @@
 import random
+from collections.abc import Awaitable, Callable
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
@@ -11,7 +12,7 @@ from pymongo.errors import DuplicateKeyError
 from elo_bot.core.finals import FinalError, is_final_match
 from elo_bot.db import BaseLayout, BaseLink, Match
 from elo_bot.db.match_models import HelperBaseAssignment
-from elo_bot.db.player_models import HelperBasePool
+from elo_bot.db.player_models import HelperBasePool, TierChange
 from elo_bot.features.finals.persistence import transaction
 from elo_bot.features.matches.base_history import attack_time, final_base_history, helper_assignment
 from elo_bot.features.matches.base_selection import district_base_quality
@@ -25,6 +26,7 @@ class _Layout(BaseModel):
     link: str
     image_url: str
     quality: str
+    tier_history: list[TierChange] = Field(default_factory=list)
     records: list = Field(default_factory=list)
     builder_id: str | None = None
     previous_links: list[str] = Field(default_factory=list)
@@ -68,10 +70,10 @@ class _NewPoolRace(RuntimeError):
     pass
 
 
-async def _history(user_id: str, session: AsyncClientSession) -> _History:
+def occupied_bases(user_id: str, matches: list[Match]) -> tuple[set[PydanticObjectId], set[str]]:
     occupied_ids: set[PydanticObjectId] = set()
     occupied_links: set[str] = set()
-    for match in await Match.find({"participants.user_id": user_id}, session=session).to_list():
+    for match in matches:
         defender = next((i for i, p in enumerate(match.participants) if p.user_id != user_id), None)
         if defender is not None:
             for index, base in enumerate(match.participants[defender].bases):
@@ -79,24 +81,34 @@ async def _history(user_id: str, session: AsyncClientSession) -> _History:
                     occupied_links.add(base.link)
                     if assignment := helper_assignment(match, defender, index):
                         occupied_ids.add(assignment.layout_id)
+    return occupied_ids, occupied_links
+
+
+async def _history(user_id: str, session: AsyncClientSession) -> _History:
+    matches = await Match.find({"participants.user_id": user_id}, session=session).to_list()
+    occupied_ids, occupied_links = occupied_bases(user_id, matches)
     final_hits, _ = await final_base_history(user_id, session=session)
     return _History(user_id, occupied_ids, occupied_links, final_hits)
 
 
-def _candidates(layouts: list[_Layout], match: Match, defender: int, history: _History) -> list[_Candidate]:
+def eligible_normal_bases[T](
+        layouts: list[T], match: Match, defender: int, occupied_ids: set[PydanticObjectId], occupied_links: set[str],
+) -> list[T]:
     attacker = 1 - defender
     opposite_bases = match.participants[attacker].bases
-    excluded_links = history.occupied_links | {base.link for base in opposite_bases if base}
-    excluded_ids = history.occupied_ids | {
+    excluded_links = occupied_links | {base.link for base in opposite_bases if base}
+    excluded_ids = occupied_ids | {
         assignment.layout_id for index in range(len(opposite_bases))
         if (assignment := helper_assignment(match, attacker, index)) is not None
     }
+    return [layout for layout in layouts if layout.builder_id != match.participants[attacker].user_id
+            and layout.id not in excluded_ids and excluded_links.isdisjoint((layout.link, *layout.previous_links))]
+
+
+def _candidates(layouts: list[_Layout], match: Match, defender: int, history: _History) -> list[_Candidate]:
     candidates = []
-    for layout in layouts:
+    for layout in eligible_normal_bases(layouts, match, defender, history.occupied_ids, history.occupied_links):
         links = (layout.link, *layout.previous_links)
-        if (layout.builder_id == history.user_id or layout.id in excluded_ids
-                or not excluded_links.isdisjoint(links)):
-            continue
         last_seen = max(layout.normal_helper_handoffs.get(history.user_id, UNSEEN),
                         *(history.final_hits.get(link, UNSEEN) for link in links))
         last_defense = 0.0
@@ -154,7 +166,7 @@ def _pick_district(slots: list[_Slot], turns: dict[str, int]) -> list[_Pick]:
     ), default=[])
 
 
-async def _draw(
+async def draw_normal_bases(
         current: Match, defenders: tuple[int, ...], session: AsyncClientSession, qualities: tuple[str, str],
 ) -> Match:
     now = datetime.now().timestamp()
@@ -197,7 +209,8 @@ async def _commit(match: Match, picks: list[_Pick], now: float, session: AsyncCl
         layout = pick.candidate.layout
         side, slot = pick.slot.defender, pick.slot.index
         base = BaseLink(link=layout.link, image=layout.image_url, base_quality=layout.quality)
-        assignment = HelperBaseAssignment(layout_id=layout.id, link=layout.link, assigned_at=now)
+        assignment = HelperBaseAssignment(layout_id=layout.id, link=layout.link, assigned_at=now,
+                                          tier_revision=len(layout.tier_history))
         key = f"{side}:{slot}"
         slot_path = f"participants.{side}.bases.{slot}"
         assignments[slot_path] = base.model_dump()
@@ -240,11 +253,15 @@ async def rotate_helper_bases(match: Match, defenders: tuple[int, ...], qualitie
             raise FinalError("The match changed before its bases could be selected. Try again.")
         if current.result_operation or current.recorded_match_id or current.is_autowin:
             return current
-        return await _draw(current, defenders, session, qualities)
+        return await draw_normal_bases(current, defenders, session, qualities)
 
-    try:
-        selected = await transaction(draw)
-    except _NewPoolRace:
-        selected = await transaction(draw)
+    selected = await run_pool_draw(draw)
     selected._save_state()
     return selected
+
+
+async def run_pool_draw[T](draw: Callable[[AsyncClientSession], Awaitable[T]]) -> T:
+    try:
+        return await transaction(draw)
+    except _NewPoolRace:
+        return await transaction(draw)

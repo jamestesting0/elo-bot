@@ -7,10 +7,11 @@ import interactions as ipy
 
 from elo_bot.config.game import HOST_CLAN_OPTIONS
 from elo_bot.config.presentation import FOOTER_TEXT
-from elo_bot.db import Match, Participant
+from elo_bot.db import BaseLink, Match, Participant
 from elo_bot.discord.embeds import embed_color, footer_image
 from elo_bot.discord.mentions import mention_user
 from elo_bot.features.hosting.start_ui import start_components
+from elo_bot.features.matches.base_assignment import BaseAssignment, assignment_receipt
 from elo_bot.features.matches.messages import mark_match_message_ended
 from tests._visual import screen
 
@@ -44,4 +45,22 @@ def war_side_ended() -> dict:
                   **shown)
 
 
-SCREENS = {"match_war_side_ended": war_side_ended}
+def assigned_bases(state: str) -> dict:
+    base = BaseLink(link="https://example.test/hidden", image="image")
+    match = Match.model_construct(
+        id="000000000000000000000001", token="VISUAL", hosts=[HOST_ID, HOST_ID],
+        final_districts=["Barbarian Camp", "Golem Quarry", "Dragon Cliffs"],
+        participants=[Participant(user_id=PLAYER_ID, bases=[base] * 3),
+                      Participant(user_id=OPPONENT_ID, bases=[base, base, None if state == "partial" else base])])
+    before = {0: (False, True, False)}
+    if state == "both":
+        before[1] = (False, False, False)
+    if state == "existing":
+        before[0] = (True, True, True)
+    receipt = assignment_receipt(BaseAssignment(match, before), {0: "James", 1: "Aurora"}, HOST_ID, HOST_ID)
+    return screen(f"Helper assignment · {state}", "/match base assign", **receipt)
+
+
+SCREENS = {"match_war_side_ended": war_side_ended,
+           **{f"match_assign_{state}": lambda state=state: assigned_bases(state)
+              for state in ("complete", "partial", "existing", "both")}}

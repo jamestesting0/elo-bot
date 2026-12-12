@@ -52,7 +52,6 @@ class TestMatchBasePermissions(unittest.IsolatedAsyncioTestCase):
             ),
             Participant(user_id="222"),
         ]
-        match.save_changes = AsyncMock()
         match.id = "MATCH"
         match.host_clans = [None, None]
         # `/match base remove` writes through a guarded update.
@@ -111,7 +110,7 @@ class TestMatchBasePermissions(unittest.IsolatedAsyncioTestCase):
         self.assertIn("helper", ctx.send.await_args.args[0].lower())
         self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
         self.bot.fetch_channel.assert_not_awaited()
-        match.save_changes.assert_not_awaited()
+        match.get_pymongo_collection.return_value.update_one.assert_not_awaited()
 
     async def test_submit_button_prefills_non_helper_base(self) -> None:
         # Given: a recorded base has no non-Private entry in the Helper bank.
@@ -167,7 +166,9 @@ class TestMatchBasePermissions(unittest.IsolatedAsyncioTestCase):
             await self.cog.submit_bases_modal.callback.func(self.cog, ctx, **{"Dragon Cliffs": "", "Balloon Lagoon": new_link})
 
         # Then: the correct slot is updated, the empty field clears, and the Helper base survives intact.
-        match.save_changes.assert_awaited_once()
+        write = match.get_pymongo_collection.return_value.update_one
+        write.assert_awaited_once()
+        self.assertEqual(set(write.await_args.args[1]["$set"]), {"participants.0.bases.1", "participants.0.bases.2"})
         self.assertIs(match.participants[0].bases[0], original_base)
         self.assertEqual(match.participants[0].bases[1].link, new_link)
         self.assertIsNone(match.participants[0].bases[2])
@@ -185,7 +186,7 @@ class TestMatchBasePermissions(unittest.IsolatedAsyncioTestCase):
                 with patch_sites(('elo_bot.features.hosting.live.live_start.Match', 'elo_bot.features.hosting.war.war_start.Match', 'elo_bot.features.base_store.match_adapters.Match', 'elo_bot.extensions.match.lifecycle.Match', 'elo_bot.extensions.match.bases.Match', 'elo_bot.extensions.match.base_store.Match', 'elo_bot.extensions.match.results.Match', 'elo_bot.extensions.match.result_store.Match', 'elo_bot.extensions.match.hosting.Match', 'elo_bot.extensions.match.settings.Match', 'elo_bot.extensions.match.dashboards.Match', 'elo_bot.features.queue.state.Match', 'elo_bot.features.matches.occupancy.Match', 'elo_bot.features.matches.resources.Match', 'elo_bot.features.matches.lifecycle.Match', 'elo_bot.features.matches.attack_bases.Match', 'elo_bot.features.results.recording.Match')) as match_model:
                     match_model.find_one = AsyncMock(return_value=match)
                     await self.cog.submit_bases_modal.callback.func(self.cog, ctx, **{"Balloon Lagoon": link})
-                match.save_changes.assert_not_awaited()
+                match.get_pymongo_collection.return_value.update_one.assert_not_awaited()
                 self.assertIn("does not look like", ctx.send.await_args.args[0])
 
     async def test_submit_modal_accepts_recorded_helper_base_without_rechecking_it(self) -> None:
@@ -219,8 +220,7 @@ class TestMatchBasePermissions(unittest.IsolatedAsyncioTestCase):
                 **{"Barbarian Camp": BASE_LINK, "Balloon Lagoon": "", "Dragon Cliffs": ""},
             )
 
-        # Then: the unchanged recorded link is persisted without querying Helper ownership.
-        match.save_changes.assert_awaited_once()
+        match.get_pymongo_collection.return_value.update_one.assert_not_awaited()
         base_layout_model.find_one.assert_not_awaited()
         self.assertEqual(match.participants[0].bases[0].link, BASE_LINK)
 
@@ -248,7 +248,7 @@ class TestMatchBasePermissions(unittest.IsolatedAsyncioTestCase):
             )
 
         # Then: Helper ownership is checked and the new link is rejected.
-        match.save_changes.assert_not_awaited()
+        match.get_pymongo_collection.return_value.update_one.assert_not_awaited()
         base_layout_model.find_one.assert_awaited_once()
         self.assertIn("helper", ctx.send.await_args.args[0].lower())
         self.assertIn("Barbarian Camp", ctx.send.await_args.args[0])
@@ -289,7 +289,7 @@ class TestMatchBasePermissions(unittest.IsolatedAsyncioTestCase):
             )
 
         # Then: only helper-bank ownership is blocked.
-        match.save_changes.assert_awaited_once()
+        match.get_pymongo_collection.return_value.update_one.assert_awaited_once()
         self.assertEqual(match.participants[0].bases[0].link, BASE_LINK)
 
     async def remove(self, ctx: MagicMock, match: MagicMock, *, override_valid: bool = False, **options) -> str:

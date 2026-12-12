@@ -23,7 +23,7 @@ def member_usernames(members: dict[str, Member | None]) -> dict[str, str]:
             if isinstance(username := getattr(member, "username", None), str) and username}
 
 
-def mention_user(user: User | Member | None, user_id: int | str = 0,
+def mention_user(user: User | Member | None, user_id: int | str | None = 0,
                  mention_type: Literal["Player", "Builder", "Unknown Builder", "Helper"] = "Player",
                  *, include_wishlist_tab: bool = False, display_name: str | None = None) -> str:
     if display_name is not None:
@@ -35,8 +35,10 @@ def mention_user(user: User | Member | None, user_id: int | str = 0,
     if display_name is None:
         if mention_type == "Player":
             display_name = "❌Invalid Player"
-        elif mention_type == "Builder":
+        elif mention_type in ("Builder", "Unknown Builder"):
             display_name = "❓Unknown Builder"
+            if not user_id or user_id == "0":
+                return f"**[{display_name}](<https://google.com>)**"
         else:
             display_name = "❌Invalid Helper"
 

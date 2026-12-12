@@ -1,6 +1,6 @@
 import unittest
 from functools import partial
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
 
@@ -19,6 +19,7 @@ class TestBaseSubmissionModalDispatch(unittest.IsolatedAsyncioTestCase):
         self.bot.ext = {}
         self.bot.fetch_user = AsyncMock()
         self.cog = self.module.BaseCommands(self.bot)
+        self.enterContext(patch("elo_bot.features.bases.layouts.ratings._inputs", return_value=([], [])))
 
         self.review_message = MagicMock(spec=ipy.Message)
         self.review_message.id = 9001
@@ -204,6 +205,7 @@ class TestBaseSubmissionModalDispatch(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(base_layout.call_args.kwargs["quality"], "Excellent")
+        self.assertEqual(base_layout.call_args.kwargs["elo_seed"].quality, "Excellent")
         self.assertEqual(base_layout.call_args.kwargs["builder_id"], builder_id)
         notification = submitter.send.await_args.kwargs["embed"]
         self.assertEqual(next(field.value for field in notification.fields if field.name == "Moderator Note"),

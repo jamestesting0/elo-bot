@@ -9,6 +9,7 @@ from pathlib import Path
 import aiohttp
 import interactions as ipy
 from pymongo import ReturnDocument
+from pymongo.errors import PyMongoError
 import validators
 from beanie import PydanticObjectId
 from interactions import utils
@@ -37,15 +38,17 @@ from elo_bot.config.presentation import (
 )
 from elo_bot.discord.embeds import embed_color, footer_image
 from elo_bot.db import BaseLayout, BaseLink, EloFinal, Match, OverrideCode, Participant
+from elo_bot.discord.interactions import payload_roles
 from elo_bot.discord.mentions import mention_user
 from elo_bot.extensions.match.groups import base_group
-from elo_bot.core.finals import FINAL_DISTRICTS, is_final_match
+from elo_bot.core.finals import FINAL_DISTRICTS, FinalError, is_final_match
 from elo_bot.core.links import format_base_link
 from elo_bot.features.base_submission.parsing import parse_base_district
-from elo_bot.features.finals.scout_images import store_scout_image
+from elo_bot.features.finals.scout_images import request_scout_views, store_scout_image
 from elo_bot.features.finals.scout_ui import scout_forward_text, scout_opening_text, scout_panel
 from elo_bot.features.finals.scouting import FINAL_BASES_LOCKED, scheduled_scout_opens_at, scout_opens_at
 from elo_bot.features.matches.attack_bases import assign_bases
+from elo_bot.features.matches.base_assignment import assign_for_attackers, assignment_receipt, may_view_assignment
 from elo_bot.features.matches.base_history import HelperBaseHandoff
 from elo_bot.features.matches.messages import (
     match_message_embeds,
@@ -57,27 +60,36 @@ from elo_bot.features.matches.thread_messages import (
 from elo_bot.core.match_results import is_match_finished
 from elo_bot.integrations.files import discard_file
 from elo_bot.integrations.http import download_file
-from elo_bot.features.matches.controls import check_current_match, update_match
+from elo_bot.features.matches.controls import check_current_match, is_non_player_staff, update_match
 from elo_bot.features.matches.timing import hosting_started
 
 
 class MatchBaseCommands:
-    async def _save_match_bases(self, ctx, match, player, *, district: int | None = None) -> bool:
-        if not is_final_match(match):
-            await match.save_changes()
+    @staticmethod
+    async def _is_helper_base(base: BaseLink) -> bool:
+        return bool(base.base_quality or await BaseLayout.find_one(
+            {"$or": [{"link": base.link}, {"previous_links": base.link}]}, BaseLayout.quality != "Private",
+        ))
+
+    @staticmethod
+    async def _save_match_bases(ctx, match: Match, player: int, previous: dict[int, str | None]) -> bool:
+        if not previous:
             return True
-        if not await check_current_match(ctx, match):
-            return False
-        field = f"participants.{player}.bases"
-        bases = match.participants[player].bases
-        if district is None:
-            changes = {field: [base.model_dump() if base else None for base in bases]}
-        else:
-            base = bases[district]
-            changes = {f"{field}.{district}": base.model_dump() if base else None}
-        if not await update_match(match, {"_id": match.id, "final_base_page_revision": match.final_base_page_revision},
-                                  {"$set": changes, "$inc": {"final_base_page_revision": 1}}):
-            await ctx.send(f"{ERROR_EMOJI} The match changed. Your bases were not changed.", ephemeral=True)
+        participant = match.participants[player]
+        query = {"_id": match.id, f"participants.{player}.user_id": participant.user_id,
+                 "final_districts": match.final_districts}
+        changes = {}
+        for index, link in previous.items():
+            path = f"participants.{player}.bases.{index}"
+            query[f"{path}.link"] = link if link is not None else {"$exists": False}
+            base = participant.bases[index]
+            changes[path] = base.model_dump() if base else None
+        update = {"$set": changes}
+        if is_final_match(match):
+            query["final_base_page_revision"] = match.final_base_page_revision
+            update["$inc"] = {"final_base_page_revision": 1}
+        if not await update_match(match, query, update):
+            await ctx.send(f"{ERROR_EMOJI} The match changed. Your bases were not saved.", ephemeral=True)
             return False
         return True
 
@@ -106,7 +118,11 @@ class MatchBaseCommands:
         query.update({f"{field}.{index}.link": link for index, link in removed.items()})
         update = {"$set": {f"{field}.{index}": None for index in removed}}
         if is_final_match(match):
+            if MatchBaseCommands._final_bases_locked(match, opponent):
+                return False
             query["final_base_page_revision"] = match.final_base_page_revision
+            query[f"scheduled_times.{opponent}"] = match.scheduled_times[opponent]
+            query[f"final_started_times.{opponent}"] = None
             update["$inc"] = {"final_base_page_revision": 1}
         return await update_match(match, query, update)
 
@@ -203,10 +219,7 @@ class MatchBaseCommands:
         modal = ipy.Modal(title="Base Submission", custom_id=f"submit_bases_modal|{token}")
         for i, district in enumerate(match.final_districts):
             base_data = participant.bases[i]
-            if base_data and await BaseLayout.find_one(
-                BaseLayout.link == base_data.link,
-                BaseLayout.quality != "Private",
-            ):
+            if base_data and await self._is_helper_base(base_data):
                 continue
             modal.add_components(
                 ipy.ParagraphText(
@@ -252,14 +265,19 @@ class MatchBaseCommands:
             await ctx.send(f"{ERROR_EMOJI} You are not part of this match.", ephemeral=True)
             return
 
-        # validate and update submitted bases
+        previous = {}
         for index, expected_district in enumerate(match.final_districts):
             if expected_district not in response:
                 continue
             base_link = response[expected_district]
             recorded_base = participant.bases[index]
-            if recorded_base and recorded_base.link == base_link:
+            if (recorded_base.link if recorded_base else "") == base_link:
                 continue
+            if recorded_base and await self._is_helper_base(recorded_base):
+                await ctx.send(f"{ERROR_EMOJI} A Helper base was assigned for **{expected_district}**. "
+                               "Reopen the submission form.", ephemeral=True)
+                return
+            previous[index] = recorded_base.link if recorded_base else None
             if not base_link:
                 participant.bases[index] = None
                 continue
@@ -296,8 +314,8 @@ class MatchBaseCommands:
             # save base
             participant.bases[index] = BaseLink(link=base_link, image=UNAVAILABLE_IMAGE)
 
-        # persist match update
-        await match.save_changes()
+        if not await self._save_match_bases(ctx, match, match.participants.index(participant), previous):
+            return
 
         async with match_message_lock(match.thread):
             # update pinned match embed
@@ -412,6 +430,12 @@ class MatchBaseCommands:
         p: Participant = match.participants[p_idx]  # the player whose bases will be removed
         o: Participant = match.participants[o_idx]  # opponent, who attacks these bases
 
+        if is_final_match(match) and self._final_bases_locked(match, o_idx):
+            await ctx.send(f"{ERROR_EMOJI} {FINAL_BASES_LOCKED}", ephemeral=True)
+            return
+        if is_final_match(match) and match.final_started_times[o_idx] is not None:
+            await ctx.send(f"{ERROR_EMOJI} You cannot remove bases after the match has started.", ephemeral=True)
+            return
         if hosting_started(match, o_idx) if match.is_war else hosting_started(match):
             await ctx.send(f"{ERROR_EMOJI} You cannot remove bases after the match has started.", ephemeral=True)
             return
@@ -467,6 +491,71 @@ class MatchBaseCommands:
         else:
             await ctx.send(f"{SUCCESS_EMOJI} You have successfully removed <@{p.user_id}>'s base for **{district}**",
                            ephemeral=True)
+
+    @base_group.subcommand(sub_cmd_name="assign", sub_cmd_description="Fill empty match slots with Helper bases")
+    @ipy.check(ipy.has_any_role(*LVL2_ROLES))
+    @ipy.slash_option(
+        name="attacker", description="Who will attack these bases (default both players)",
+        opt_type=ipy.OptionType.INTEGER,
+        choices=[ipy.SlashCommandChoice(name="Player 1", value=0),
+                 ipy.SlashCommandChoice(name="Player 2", value=1),
+                 ipy.SlashCommandChoice(name="Both", value=2)],
+    )
+    async def match_base_assign(self, ctx: ipy.SlashContext, attacker: int = 2):
+        await ctx.defer(ephemeral=True)
+        match = await Match.find_one(Match.thread == str(ctx.channel.id))
+        if not match or len(match.participants) != 2 or attacker not in (0, 1, 2):
+            await ctx.send(f"{ERROR_EMOJI} Use this command in a 1v1 match thread.", ephemeral=True)
+            return
+        if not is_non_player_staff(match, ctx.author):
+            await ctx.send(f"{ERROR_EMOJI} Only staff outside this match can assign bases.", ephemeral=True)
+            return
+        if not await check_current_match(ctx, match):
+            return
+        sides = (0, 1) if attacker == 2 else (attacker,)
+        names = {}
+        for side in sides:
+            member = await ctx.guild.fetch_member(match.participants[side].user_id)
+            names[side] = member.display_name if member else f"Player {side + 1}"
+        try:
+            result = await assign_for_attackers(match, sides, ctx.channel.created_at.timestamp())
+        except FinalError as error:
+            await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
+            return
+        except PyMongoError:
+            await ctx.send(f"{ERROR_EMOJI} Could not verify the assignment. Run `/match base assign` again.",
+                           ephemeral=True)
+            return
+        if is_final_match(result.match):
+            for side in sides:
+                if result.added(side):
+                    request_scout_views(self.bot, result.match.id, 1 - side)
+        await ctx.send(**assignment_receipt(result, names, str(ctx.author.id), str(self.bot.owner.id)))
+
+    @ipy.component_callback(re.compile(r"^assigned_bases\|\d+\|[a-f0-9]{24}\|[01]$"))
+    async def assigned_bases_button(self, ctx: ipy.ComponentContext):
+        await ctx.defer(ephemeral=True)
+        _, actor, match_id, side = ctx.custom_id.split("|")
+        if actor != str(ctx.author.id):
+            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.", ephemeral=True)
+            return
+        match = await Match.get(PydanticObjectId(match_id))
+        attacker = int(side)
+        roles = payload_roles(ctx)
+        if (not match or match.thread != str(ctx.channel.id) or len(match.participants) != 2
+                or (roles is not None and roles.isdisjoint(LVL2_ROLES))
+                or not is_non_player_staff(match, ctx.author)
+                or not may_view_assignment(match, attacker, actor, str(self.bot.owner.id))):
+            await ctx.send(f"{ERROR_EMOJI} These bases are no longer available to you.", ephemeral=True)
+            return
+        if not await check_current_match(ctx, match):
+            return
+        if is_final_match(match):
+            opens = scout_opens_at(match, attacker)
+            if opens is None or time.time() < opens:
+                await ctx.send(f"{ERROR_EMOJI} Scouting is not open for this player.", ephemeral=True)
+                return
+        await self._send_match_bases(ctx, match, 1 - attacker)
 
     @base_group.subcommand(sub_cmd_name="set", sub_cmd_description="Set bases for the match")
     @ipy.check(ipy.has_any_role(*LVL2_ROLES))
@@ -582,7 +671,7 @@ class MatchBaseCommands:
 
         # write into the document and persist
         p.bases[d_idx] = BaseLink(link=base_link, image=base_image_url)
-        if not await self._save_match_bases(ctx, match, p_idx, district=d_idx):
+        if not await self._save_match_bases(ctx, match, p_idx, {d_idx: None}):
             return
 
         await ctx.send(
@@ -710,8 +799,7 @@ class MatchBaseCommands:
         # prevent duplicate submission for this district
         author_participant = match.participants[author_index]
         previous_base = author_participant.bases[d_idx]
-        if is_final_match(match) and previous_base and await BaseLayout.find_one(
-                BaseLayout.link == previous_base.link, BaseLayout.quality != "Private"):
+        if is_final_match(match) and previous_base and await self._is_helper_base(previous_base):
             await ctx.send(f"{ERROR_EMOJI} The **{district}** base is a Helper base and cannot be replaced.", ephemeral=True)
             return
         if not is_final_match(match) and author_participant.bases and len(author_participant.bases) > d_idx and author_participant.bases[d_idx]:
@@ -761,8 +849,8 @@ class MatchBaseCommands:
             if not saved:
                 await ctx.send(f"{ERROR_EMOJI} The match changed. Your base was not saved.", ephemeral=True)
                 return
-        else:
-            await match.save_changes()
+        elif not await self._save_match_bases(ctx, match, author_index, {d_idx: None}):
+            return
 
         async with match_message_lock(ctx.channel.id):
             # edit the pinned match message to inform helpers (unchanged behavior)
@@ -951,6 +1039,9 @@ class MatchBaseCommands:
             )
             return
 
+        await self._send_match_bases(ctx, match, player)
+
+    async def _send_match_bases(self, ctx: ipy.SlashContext | ipy.ComponentContext, match: Match, player: int):
         # permission: only players, hosts, or bot owner
         participant_ids = [p.user_id for p in match.participants]
         viewer_is_player = str(ctx.author.id) in participant_ids
@@ -962,8 +1053,7 @@ class MatchBaseCommands:
                            ephemeral=True)
             return
 
-        # if the viewer is a player, force 'player' to their own index (keeps legacy behavior)
-        if viewer_is_player and str(ctx.author.id) != str(self.bot.owner.id):
+        if viewer_is_player:
             player = participant_ids.index(str(ctx.author.id))
 
         # resolve which participant to display
@@ -979,7 +1069,7 @@ class MatchBaseCommands:
             BaseLayout.quality != "Private"
         ).to_list()
         helper_links = {link for doc in helper_docs for link in (doc.link, *doc.previous_links)}
-        hide_helper_bases = viewer_is_player and not viewer_is_host and str(ctx.author.id) != str(self.bot.owner.id)
+        hide_helper_bases = viewer_is_player
 
         embeds = []
         index = -1

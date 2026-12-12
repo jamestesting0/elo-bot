@@ -113,15 +113,18 @@ async def accept_challenge(match: Match, now: datetime) -> None:
             if use is None or use.state != "reserved" or use.target != match.token:
                 raise FinalError(CODE_UNAVAILABLE)
         players = Player.get_pymongo_collection()
-        sender = await players.find_one({"user_id": sender_id}, {"last_challenged": 1, "elo": 1}, session=session)
-        recipient = await players.find_one({"user_id": recipient_id}, {"elo": 1}, session=session)
+        ratings = {"elo": 1, "highest_elo": 1}
+        sender = await players.find_one({"user_id": sender_id}, {**ratings, "last_challenged": 1}, session=session)
+        recipient = await players.find_one({"user_id": recipient_id}, ratings, session=session)
 
         query = {"_id": match.id, "participants.1.user_id": recipient_id, "participants.1.confirmed": False}
         if use is not None:
             query["token_challenge_use"] = use.id
         confirmation = {"participants.1.confirmed": True,
                         "participants.0.matched_elo": sender["elo"] if sender else None,
-                        "participants.1.matched_elo": recipient["elo"] if recipient else None}
+                        "participants.1.matched_elo": recipient["elo"] if recipient else None,
+                        "participants.0.highest_elo_at_match": sender.get("highest_elo") if sender else None,
+                        "participants.1.highest_elo_at_match": recipient.get("highest_elo") if recipient else None}
         if match.confirmation_tracking:
             confirmation |= {"participants.1.confirmed_at": now.timestamp(),
                              "participants.1.confirmation_method": "manual"}

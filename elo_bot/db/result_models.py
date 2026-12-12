@@ -22,6 +22,7 @@ class MatchResultOperation(BaseModel):
     key: str
     response: dict[str, str]
     created_at: float
+    layout_ids: dict[str, PydanticObjectId] | None = None
     previous_record: ResultRecordSnapshot | None = None
     base_rollbacks: list[ResultBaseRollback] = Field(default_factory=list)
     record: ResultRecordSnapshot | None = None

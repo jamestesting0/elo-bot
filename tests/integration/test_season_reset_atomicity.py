@@ -40,6 +40,8 @@ class TestSeasonResetAtomicity(FinalMongoCase):
             return
         self.assertEqual(len(seasons), 1)
         season = seasons[0]
+        archive = await Season.get_pymongo_collection().find_one({"_id": season.id})
+        self.assertNotIn("districts", archive)
         self.assertEqual((season.season_number, season.start, season.end), (1, 1, 2))
         self.assertEqual({p.player_id: p.elo for p in season.players}, {"111": 1400, "222": 1400})
 

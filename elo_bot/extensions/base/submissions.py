@@ -134,9 +134,7 @@ class BaseSubmissionCommands:
                 submitter_id=str(ctx.author.id),
                 submitter_display=mention_user(ctx.author),
                 builder_id=str(builder.id) if builder else None,
-                builder_display=mention_user(
-                    builder, builder.id if builder else 0, mention_type="Builder",
-                ),
+                builder_display=mention_user(builder, mention_type="Builder"),
                 district=district,
                 proposed_quality=base_quality,
                 reason=reason,
@@ -344,6 +342,7 @@ class BaseSubmissionCommands:
                                 await BaseLayout(
                                     id=resolution.base_id, district=submission.district, link=submission.link,
                                     image_url=submission.image_url, records=[], quality=resolution.quality,
+                                    elo_seed=await self._base_ratings.seed(resolution.quality),
                                     normal_helper_onboarding=True,
                                     expiration_date=resolution.expiration_date,
                                     builder_id=resolution.accepted_builder_id,
@@ -390,7 +389,7 @@ class BaseSubmissionCommands:
     ) -> None:
         match submission.resolution:
             case SubmissionAcceptance(phase="accepted") as resolution:
-                decision = AcceptDecision(resolution.quality, resolution.note, resolution.builder_id)
+                decision = AcceptDecision(resolution.quality, resolution.note, resolution.accepted_builder_id)
                 status = "accepted"
             case SubmissionRejection() as resolution:
                 decision = RejectDecision(resolution.reason)
@@ -435,7 +434,7 @@ class BaseSubmissionCommands:
                         continue
                     match current.resolution:
                         case SubmissionAcceptance(phase="accepted") as accepted:
-                            decision = AcceptDecision(accepted.quality, accepted.note, accepted.builder_id)
+                            decision = AcceptDecision(accepted.quality, accepted.note, accepted.accepted_builder_id)
                         case SubmissionRejection() as rejected:
                             decision = RejectDecision(rejected.reason)
                         case _:

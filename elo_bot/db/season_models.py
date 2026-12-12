@@ -9,13 +9,6 @@ from elo_bot.core.finals import FinalState, NodeState, Outcome, PredictionState
 from .player_models import MatchPlayerStats
 
 
-class DistrictSeasonData(BaseModel):
-    builder_id: str
-    attacks: int
-    average_stars: float
-    average_destruction: float
-
-
 class PlayerSeasonData(BaseModel):
     player_id: str
     elo: int
@@ -26,7 +19,6 @@ class Season(Document):
     start: int
     end: int
     players: List[PlayerSeasonData] = Field(default_factory=dict)
-    districts: Dict[str, List[DistrictSeasonData]] = Field(default_factory=dict)
 
     class Settings:
         name = "seasons"
@@ -172,4 +164,4 @@ class EloFinal(Document):
         ]
 
 
-__all__ = ["DistrictSeasonData", "PlayerSeasonData", "Season", "EloFinalMatch", "EloFinal"]
+__all__ = ["PlayerSeasonData", "Season", "EloFinalMatch", "EloFinal"]

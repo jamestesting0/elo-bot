@@ -1,4 +1,4 @@
-"""End-to-end coverage for /base list district and embed-type selects.
+"""End-to-end coverage for /base view district and embed-type selects.
 
 Ways this flow can fail (written before the cog change):
 1. The initial list has no district or embed-type select rows.
@@ -30,6 +30,7 @@ import interactions as ipy
 from interactions.models.discord.message import process_message_payload
 
 from elo_bot.extensions.base import BaseCommands
+from elo_bot.config.emojis import STAR_EMOJI
 from elo_bot.config.game import DISTRICT_CHOICES
 from elo_bot.features.bases.layouts.queries import _one_listed_base
 from tests._contexts import track_acknowledgement
@@ -110,6 +111,9 @@ class _ListQuery:
         results.sort(key=lambda base: base.id, reverse=self._newest_first)
         return results
 
+    async def first_or_none(self):
+        return next(iter(self._matching()), None)
+
     async def count(self):
         return len(self._matching())
 
@@ -163,6 +167,7 @@ EXPECTED_ORDERS = {
 
 
 def _install_store(mock_base_layout, bases):
+    mock_base_layout.id = _Field("id")
     mock_base_layout.quality = _Field("quality")
     mock_base_layout.district = _Field("district")
     mock_base_layout.builder_id = _Field("builder_id")
@@ -239,6 +244,9 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         self.bot.ext = {}
         self.bot.user = MagicMock(id=BOT_ID)
         self.cog = BaseCommands(self.bot)
+        self.cog._base_ratings.load = AsyncMock(return_value=SimpleNamespace(ratings={}))
+        matches = self.enterContext(patch("elo_bot.features.bases.layouts.queries.Match"))
+        matches.find.return_value.to_list = AsyncMock(return_value=[])
         self.bases = [
             _base(1, "Barbarian Camp", "Excellent", "111"),
             _base(2, "Barbarian Camp", "Excellent", "111"),
@@ -260,7 +268,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
     async def test_old_arrow_clamps_after_filtered_bases_are_removed(self, layouts):
         bases = self.bases[:2]
         _install_store(layouts, bases)
-        await self.cog.base_list.callback.func(
+        await self.cog.base_view.callback.func(
             self.cog, self._slash_ctx(), district="Barbarian Camp", builder=self.builder, sort="best",
         )
         right_id = self._row(3).components[2].custom_id
@@ -347,7 +355,8 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         return track_acknowledgement(ctx)
 
     def _row(self, index):
-        rows = [row for row in _component_rows(self.message.components) if isinstance(row, ipy.ActionRow)]
+        rows = [row for row in _component_rows(self.message.components) if isinstance(row, ipy.ActionRow)
+                and not row.components[0].custom_id.startswith("base_defense|")]
         self.assertIsInstance(self.message.components, list)
         self.assertEqual(len(rows), 4)
         return rows[index]
@@ -380,7 +389,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(
             self.publications[-1]["option_labels"],
-            ["All Districts", *(choice.value for choice in DISTRICT_CHOICES), "Performance", "Defense Log",
+            ["All Districts", *(choice.value for choice in DISTRICT_CHOICES), "Performance", "Defenses",
              *SORT_LABELS],
         )
         # Each select shows the current choice, and only the default sort has a description.
@@ -429,11 +438,10 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
 
         # When: the owner lists Excellent bases and then switches district, page,
         # embed type, and back to Any before a stranger and an empty district act.
-        await self.cog.base_list.callback(
+        await self.cog.base_view.callback(
             ctx,
             district="Any",
-            embed_type="Performance",
-            base_quality="Excellent",
+            quality="Excellent",
             builder=self.builder,
             hidden=True,
         )
@@ -476,7 +484,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(converted["flags"] & ipy.MessageFlags.IS_COMPONENTS_V2)
         self._assert_selects(
             district="Barbarian Camp", embed_type="Defense Log", quality="Excellent",
-            builder_id="111", page=2, total=2, field="**Defense Log**",
+            builder_id="111", page=2, total=2, field="**Defenses**",
         )
 
         any_ctx = self._component_ctx(
@@ -489,7 +497,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         any_ctx.edit_origin.assert_awaited()
         self._assert_selects(
             district="Any", embed_type="Defense Log", quality="Excellent",
-            builder_id="111", page=1, total=3, field="**Defense Log**",
+            builder_id="111", page=1, total=3, field="**Defenses**",
         )
         self.assertEqual(self._card().components[0].content.splitlines()[0], "## Barbarian Camp Base")
 
@@ -498,7 +506,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         await self.cog.base_page_modal.callback(modal_ctx, page="3")
         self._assert_selects(
             district="Any", embed_type="Defense Log", quality="Excellent",
-            builder_id="111", page=3, total=3, field="**Defense Log**",
+            builder_id="111", page=3, total=3, field="**Defenses**",
         )
         self.assertEqual(self._card().components[0].content.splitlines()[0], "## Wizard Valley Base")
 
@@ -521,7 +529,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(_snapshot_message(self.message), before_reject)
         self._assert_selects(
             district="Any", embed_type="Defense Log", quality="Excellent",
-            builder_id="111", page=3, total=3, field="**Defense Log**",
+            builder_id="111", page=3, total=3, field="**Defenses**",
         )
 
         # The selects show what changed, so only refusals reply.
@@ -543,6 +551,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         )
         self.assertFalse(self.message.embeds)
         self.assertFalse(any(isinstance(item, ipy.ActionRow) for item in self._card().components))
+        self.assertEqual(len(self.message.components), 5)
 
     @patch_sites(('elo_bot.features.bases.layouts.queries.BaseLayout',))
     async def test_each_sort_orders_every_page(self, mock_base_layout):
@@ -564,11 +573,12 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
                 "total": 6, "field": "**Performance**"}
 
         # When: the owner lists Barbarian Camp bases best first and turns the page.
-        await self.cog.base_list.callback.func(self.cog, self._slash_ctx(), district="Barbarian Camp", sort="best")
+        await self.cog.base_view.callback.func(self.cog, self._slash_ctx(), district="Barbarian Camp", sort="best")
         self._assert_selects(**page, page=1, sort="best")
         self.assertEqual(self._shown_base_id(), 2)
-        self.assertIn("⭐⭐⭐ Rate: `0.00%`\nAverage Stars: `1.00`\nAverage Destruction: `50.00%`",
-                      self.message.embeds[0].fields[-1].value)
+        performance = self.message.embeds[0].fields[-1].value
+        self.assertIn(f"{str(STAR_EMOJI) * 3} Rate: `0.00%`", performance)
+        self.assertIn("Hitrate: `1.00⭐ 50.00%`", performance)
         right = self._component_ctx(custom_id=self._row(3).components[2].custom_id)
         await self.cog.base_right_button.callback.func(self.cog, right)
 
@@ -626,7 +636,9 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         listed_bases = [first, second]
         _install_store(mock_base_layout, listed_bases)
         slash_ctx = self._slash_ctx()
-        await self.cog.base_list.callback.func(self.cog, slash_ctx, embed_type="Defense Log")
+        await self.cog.base_view.callback.func(self.cog, slash_ctx)
+        select = self._component_ctx(custom_id="base_list_embed_type_select", values=["Defense Log"])
+        await self.cog.base_list_embed_type_select.callback.func(self.cog, select)
         self.assertTrue(slash_ctx.send.await_args.kwargs["ephemeral"])
         self.assertFalse(any(isinstance(item, ipy.ActionRow) for item in self._card().components))
         ctx = self._component_ctx(custom_id=self._row(3).components[2].custom_id)
@@ -640,21 +652,32 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
 
         self._assert_selects(
             district="Any", embed_type="Defense Log", quality="Any",
-            builder_id="Any", page=2, total=2, field="**Defense Log**",
+            builder_id="Any", page=2, total=2, field="**Defenses**",
         )
         expected = [
             f"**[{attacker_names[attacker_ids[i]]}](<https://discordapp.com/users/{attacker_ids[i]}>)**"
-            " → 2⭐ 89.0%" + (f" <t:{1700000000 + i}:R>" if i != 9 else "")
+            f" → 2{STAR_EMOJI} 89.0%" + (f" <t:{1700000000 + i}:R>" if i != 9 else "")
             for i in range(9, -1, -1)
         ]
         card = self._card()
         header = card.components[0].content
-        log, defense_pager = card.components[3:5]
-        self.assertEqual(log.content.splitlines(), ["**Defense Log**", *expected[:7]])
+        self.assertFalse(any(isinstance(item, ipy.ActionRow) for item in card.components))
+        log, defense_pager = card.components[3], self.message.components[1]
+        self.assertEqual(log.content.splitlines(), ["**Defenses**", *expected[:7]])
         newer, page, older = defense_pager.components
         self.assertEqual(page.label, "1/2")
         self.assertTrue(newer.disabled)
         self.assertFalse(older.disabled)
+        self.assertFalse(page.disabled)
+        jump = self._component_ctx(custom_id=page.custom_id)
+        await self.cog.base_defense_page.callback.func(self.cog, jump)
+        modal = self._modal_ctx(jump.send_modal.await_args.args[0].custom_id)
+        modal.guild.fetch_member = ctx.guild.fetch_member
+        await self.cog.base_defense_modal.callback.func(self.cog, modal, page="2")
+        self.assertEqual(modal.edit.await_args.args, ("@original",))
+        self.assertEqual(self._card().components[3].content.splitlines(), ["**Defenses**", *expected[7:]])
+        self.assertEqual(self._row(3).components[1].label, "2/2")
+        self.assertEqual(self._card().components[0].content, header)
 
         stranger = self._component_ctx(custom_id=older.custom_id, author_id=OTHER_USER_ID)
         await self.cog.base_defense_page.callback.func(self.cog, stranger)
@@ -668,8 +691,8 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         card = self._card()
         self.assertEqual(card.components[0].content, header)
         self.assertEqual(self._row(3).components[1].label, "2/2")
-        log, defense_pager = card.components[3:5]
-        self.assertEqual(log.content.splitlines(), ["**Defense Log**", *expected[7:]])
+        log, defense_pager = card.components[3], self.message.components[1]
+        self.assertEqual(log.content.splitlines(), ["**Defenses**", *expected[7:]])
         newer, page, older = defense_pager.components
         self.assertEqual(page.label, "2/2")
         self.assertFalse(newer.disabled)
@@ -678,9 +701,16 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         newer_ctx = self._component_ctx(custom_id=newer.custom_id)
         newer_ctx.guild.fetch_member = ctx.guild.fetch_member
         await self.cog.base_defense_page.callback.func(self.cog, newer_ctx)
-        self.assertEqual(self._card().components[3].content.splitlines(), ["**Defense Log**", *expected[:7]])
+        self.assertEqual(self._card().components[3].content.splitlines(), ["**Defenses**", *expected[:7]])
 
         listed_bases[1] = self.bases[2]
+        stale_modal = self._modal_ctx(modal.custom_id)
+        stale_modal.client = MagicMock()
+        stale_modal.client.http.post_followup = AsyncMock()
+        stale_modal.token = "offline"
+        await self.cog.base_defense_modal.callback.func(self.cog, stale_modal, page="2")
+        stale_modal.edit.assert_not_awaited()
+        self.assertIn("no longer on this page", stale_modal.client.http.post_followup.await_args.args[0]["content"])
         stale = self._component_ctx(custom_id=older_ctx.custom_id)
         stale.client = MagicMock()
         stale.client.http.post_followup = AsyncMock()

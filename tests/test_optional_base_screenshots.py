@@ -60,6 +60,7 @@ class TestOptionalBaseScreenshots(unittest.IsolatedAsyncioTestCase):
         self.review_channel = MagicMock(send=AsyncMock(return_value=self.review))
         self.bot.fetch_channel = AsyncMock(return_value=self.review_channel)
         self.cog = base_module.BaseCommands(self.bot)
+        self.enterContext(patch("elo_bot.features.bases.layouts.ratings._inputs", return_value=([], [])))
         self.ctx = MagicMock(
             spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock(side_effect=self.respond),
             edit=AsyncMock(side_effect=self.edit_progress),

@@ -122,6 +122,10 @@ def _scout_forward(outcome: str) -> dict:
         async def download(url, filename):
             if outcome == "download":
                 return False
+            if outcome == "oversized":
+                with open(filename, "wb") as file:
+                    file.truncate(20 * 1024 * 1024 + 1)
+                return True
             Path(filename).write_bytes(Path("assets/images/unavailable.png").read_bytes())
             return True
 
@@ -130,6 +134,8 @@ def _scout_forward(outcome: str) -> dict:
                 raise ipy.errors.Forbidden(MagicMock(status=403, reason="Forbidden"))
             if outcome == "upload":
                 raise ipy.errors.HTTPException(MagicMock(status=500, reason="Server Error"))
+            if outcome == "rejected_size":
+                raise ipy.errors.HTTPException(MagicMock(status=413, reason="Too large"))
             uploads = [ipy.File(BytesIO(Path(file.file).read_bytes()), file_name=file.file_name)
                        for file in kwargs.get("files", [])]
             dm["screen"] = screen("Scout images", "Final scout Forward DM", content=args[0], files=uploads,
@@ -147,7 +153,8 @@ def _scout_forward(outcome: str) -> dict:
             await getattr(callback, "func", callback)(cog, ctx)
         if outcome == "success":
             return dm["screen"]
-        title = {"forbidden": "DM unavailable", "download": "Download failed", "upload": "Upload failed"}[outcome]
+        title = {"forbidden": "DM unavailable", "download": "Download failed", "upload": "Upload failed",
+                 "oversized": "Image too large", "rejected_size": "Upload too large"}[outcome]
         return screen(title,
                       "Final scout Forward (ephemeral)", call=ctx.send.await_args)
 
@@ -163,4 +170,6 @@ SCREENS = {
     "final_scout_forward_forbidden": lambda: _scout_forward("forbidden"),
     "final_scout_forward_download_failed": lambda: _scout_forward("download"),
     "final_scout_forward_upload_failed": lambda: _scout_forward("upload"),
+    "final_scout_forward_oversized": lambda: _scout_forward("oversized"),
+    "final_scout_forward_rejected_size": lambda: _scout_forward("rejected_size"),
 }

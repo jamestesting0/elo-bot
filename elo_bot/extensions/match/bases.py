@@ -902,7 +902,6 @@ class MatchBaseCommands:
         try:
             with tempfile.TemporaryDirectory() as directory:
                 files = []
-                embeds = []
                 for district, base in zip(FINAL_DISTRICTS, match.participants[1 - attacker].bases, strict=False):
                     filename = re.sub(r"[^a-z0-9_]", "", district.replace(" ", "_").lower())
                     path = Path(directory) / f"{filename}.webp"
@@ -910,16 +909,23 @@ class MatchBaseCommands:
                         await ctx.send(f"{ERROR_EMOJI} Scout images could not be downloaded. Try again.",
                                        ephemeral=True)
                         return
+                    if path.stat().st_size > 20 * 1024 * 1024:
+                        await ctx.send(f"{ERROR_EMOJI} The {district} scout image is too large to send. Notify a host.",
+                                       ephemeral=True)
+                        return
                     files.append(ipy.File(str(path)))
-                    embed = ipy.Embed(title=f"**{district}**", color=embed_color())
-                    embed.set_image(url=f"attachment://{path.name}")
-                    embeds.append(embed)
-                await ctx.author.send(text, files=files, embeds=embeds, allowed_mentions=ipy.AllowedMentions.none())
+                districts = "\n".join(f"{index}. {district}" for index, district in enumerate(FINAL_DISTRICTS, 1))
+                await ctx.author.send(f"{text}\n{districts}", files=files, allowed_mentions=ipy.AllowedMentions.none())
         except ipy.errors.Forbidden:
             await ctx.send(f"{ERROR_EMOJI} Could not send the scout images. Send a DM to Elo Bot and try again.",
                            ephemeral=True)
             return
-        except (aiohttp.ClientError, TimeoutError, OSError, ipy.errors.HTTPException):
+        except ipy.errors.HTTPException as error:
+            message = ("Discord rejected the scout images as too large. Notify a host."
+                       if error.status == 413 else "Scout images could not be sent. Try again.")
+            await ctx.send(f"{ERROR_EMOJI} {message}", ephemeral=True)
+            return
+        except (aiohttp.ClientError, TimeoutError, OSError):
             await ctx.send(f"{ERROR_EMOJI} Scout images could not be sent. Try again.", ephemeral=True)
             return
         await ctx.send(f"{SUCCESS_EMOJI} The scout images are sent to your DMs.", ephemeral=True)

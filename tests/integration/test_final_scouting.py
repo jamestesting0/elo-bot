@@ -448,7 +448,8 @@ class TestFinalScouting(FinalUICase):
         await self.source.set({"participants.1.bases.6.scout_view": True})
         sent = await self.forward(panel, user=int(self.players[0]))
         opponent = (await final_for_view()).player_nicknames[self.players[1]]
-        self.assertEqual(sent.author.send.await_args.args[0], f"**Match against {opponent}** in <#777>")
+        self.assertTrue(sent.author.send.await_args.args[0].startswith(f"**Match against {opponent}** in <#777>"))
+        self.assertNotIn("embeds", sent.author.send.await_args.kwargs)
         self.assertEqual([data for _, data in sent.uploads], [url.encode() for url in images])
         self.assertEqual([name for name, _ in sent.uploads],
                          [district.replace("'", "").replace(" ", "_").lower() + ".webp"

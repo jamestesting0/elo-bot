@@ -8,7 +8,7 @@ from elo_bot.discord import runtime
 from elo_bot.config.emojis import ERROR_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.ids import GUILD_IDS, LVL1_ROLES
 from elo_bot.db import StickyMessage
-from elo_bot.features.embeds.static import static_embed
+from elo_bot.features.embeds.static import send_static_embed
 
 STICKY_WEBHOOK_NAME = "Elo Sticky"
 
@@ -126,8 +126,7 @@ async def sticky(ctx: ipy.SlashContext, message: str) -> None:
 async def post_embed_sticky(channel, embed_type: str, bot: ipy.Client) -> None:
     channel_id = str(channel.id)
     async with sticky_channel_lock(channel_id):
-        embed, components, file = await static_embed(embed_type, bot)
-        sent = await channel.send(embed=embed, components=components, file=file)
+        sent = await send_static_embed(channel, embed_type, bot)
         _bot_sticky_posts.add((channel_id, str(sent.id)))
         try:
             document = StickyMessage(id=str(sent.id), channel_id=channel_id, message_id=str(sent.id),
@@ -179,8 +178,7 @@ async def on_sticky_message(event: ipy.events.MessageCreate) -> None:
                 continue
 
             if sticky.embed_type:
-                embed, components, file = await static_embed(sticky.embed_type, event.bot)
-                sent = await channel.send(embed=embed, components=components, file=file)
+                sent = await send_static_embed(channel, sticky.embed_type, event.bot)
                 webhook_id = None
             else:
                 if webhook is None:

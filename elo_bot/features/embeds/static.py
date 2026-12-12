@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 import logging
+import re
 
 import anyio
 import interactions as ipy
@@ -18,32 +19,36 @@ STATIC_EMBED_TYPES = ("Elo Information", "Elo Final")
 INFORMATION_TITLE = "**Clan Capital Elo System**"
 
 
-async def static_embed(embed_type: str, bot: ipy.Client) -> tuple[ipy.Embed, list[ipy.ActionRow], ipy.File | None]:
-    """Build preset /embed posts for initial publication and sticky reposts."""
+async def send_static_embed(channel, embed_type: str, bot: ipy.Client) -> ipy.Message:
     match embed_type:
         case "Elo Information":
-            return await elo_information(bot)
+            embed, controls, file = await elo_information(bot)
         case "Elo Final":
             embed, controls = elo_final()
-            return embed, controls, None
-    raise ValueError(f"Unknown static embed: {embed_type}")
+            file = None
+        case _:
+            raise ValueError(f"Unknown static embed: {embed_type}")
+    return await channel.send(embed=embed, components=controls, file=file)
 
 
-def season_dates(calendar: SeasonCalendar) -> str:
-    return "\n".join(
-        f"**{label}** · <t:{int(moment.timestamp())}:D> · <t:{int(moment.timestamp())}:R>"
-        for label, moment in (
-            ("Elo Final", calendar.final_selection),
-            ("Season End", calendar.season_ends),
-        )
-    )
+def information_description(text: str, calendar: SeasonCalendar) -> str:
+    missing = []
+    for label, moment in (("Elo Final", calendar.final_selection), ("Season End", calendar.season_ends)):
+        stamp = int(moment.timestamp())
+        line = f"**{label}** · <t:{stamp}:D> · <t:{stamp}:R>"
+        text, count = re.subn(rf"^\*\*{label}\*\* · <t:\d+:D> · <t:\d+:R>$", line, text, count=1, flags=re.MULTILINE)
+        if not count:
+            missing.append(line)
+    if missing and "{season_dates}" not in text:
+        text = "{season_dates}\n\n" + text
+    return text.replace("{season_dates}", "\n".join(missing))
 
 
 async def elo_information(bot: ipy.Client) -> tuple[ipy.Embed, list[ipy.ActionRow], ipy.File | None]:
     calendar = await ongoing_season_calendar(datetime.now(UTC))
     with open("assets/embeds/information.md", encoding="utf-8") as source:
         information = source.read()
-    description = render_emoji_markup(information.format(season_dates=season_dates(calendar)))
+    description = information_description(render_emoji_markup(information), calendar)
     embed = ipy.Embed(
         title=INFORMATION_TITLE,
         description=description,

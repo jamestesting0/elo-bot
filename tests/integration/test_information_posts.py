@@ -75,6 +75,36 @@ class TestInformationPosts(FinalMongoCase):
         moved.edit.assert_awaited_once()
         self.channel.send.assert_not_awaited()
 
+    async def test_publication_tracks_regular_and_sticky_copies_separately_and_skips_final(self):
+        self.channel.send.side_effect = [SimpleNamespace(id=n) for n in (101, 102, 103, 104)]
+        with patch("elo_bot.features.sticky.commands._bot_sticky_posts", set()):
+            await self.posts.publish(self.channel, "Elo Information", sticky=False)
+            await self.posts.publish(self.channel, "Elo Information", sticky=True)
+            await self.posts.publish(self.channel, "Elo Information", sticky=False)
+            await self.posts.publish(self.channel, "Elo Final", sticky=False)
+        self.assertEqual(self.channel.send.await_count, 4)
+        self.assertEqual((await ServerState.current()).elo_information_posts,
+                         [DiscordMessageRef(channel=42, message=n) for n in (101, 103)])
+        sticky, = await StickyMessage.for_channel("42")
+        self.assertEqual((sticky.message_id, sticky.embed_type), ("102", "Elo Information"))
+
+    async def test_refresh_changes_only_the_dates_even_if_the_surrounding_copy_changes(self):
+        for number, heading in enumerate(("Hall of Fame", "Past Champions"), start=101):
+            with self.subTest(heading=heading):
+                message = self.message(number)
+                original = (
+                    "Season update\n**Elo Final** · <t:100:D> · <t:100:R>\n"
+                    "**Season End** · <t:200:D> · <t:200:R>\n\n"
+                    f"Registration opens soon.\n\n**{heading}**\nWinner"
+                )
+                message.embeds[0].description = original
+                await ServerState.track_information(DiscordMessageRef(channel=42, message=number))
+                self.assertTrue(await self.posts.refresh(force=True))
+                selection = int(datetime(2026, 11, 23, 7, tzinfo=UTC).timestamp())
+                end = int(datetime(2026, 12, 7, 7, tzinfo=UTC).timestamp())
+                expected = original.replace("<t:100:", f"<t:{selection}:").replace("<t:200:", f"<t:{end}:")
+                self.assertEqual(message.embeds[0].description, expected)
+
     async def test_final_start_freezes_the_schedule_and_cancellation_reopens_it(self):
         message = self.message(111)
         await ServerState.track_information(DiscordMessageRef(channel=42, message=111))

@@ -129,6 +129,10 @@ revision, and lifetime records remain available for Elo and Defenses. No backfil
 
 ## Elo Information
 
+Initial posts and sticky reposts use `send_static_embed`. Elo Information uses the same date formatter
+on publication and refresh. Refresh replaces the two schedule lines in the posted text, preserving
+custom notes, section headings and artwork.
+
 Ordinary Elo Information posts register their channel and message IDs in the server singleton's
 `elo_information_posts` list. Existing records default to an empty list. On main, if the information
 channel has no tracked copy, the bot adopts its latest matching post among the last 100 messages.

@@ -24,9 +24,8 @@ from elo_bot.features.embeds.clan_availability import (
     clan_availability_controls, clan_availability_entries, set_clan_availability_entries,
 )
 from elo_bot.features.embeds.information import InformationPosts
-from elo_bot.features.embeds.static import STATIC_EMBED_TYPES, static_embed
+from elo_bot.features.embeds.static import STATIC_EMBED_TYPES
 from elo_bot.features.embeds.readme import README_SECTIONS, readme_page
-from elo_bot.features.sticky.commands import post_embed_sticky
 
 
 class EmbedCommands(ipy.Extension):
@@ -93,17 +92,11 @@ class EmbedCommands(ipy.Extension):
     async def embed(self, ctx: ipy.SlashContext, embed_type: str, sticky: bool = False):
         await ctx.defer(ephemeral=True)
 
-        if embed_type == "Elo Information":
-            if not await self.information.publish(ctx.channel, sticky=sticky):
+        if embed_type in STATIC_EMBED_TYPES:
+            if not await self.information.publish(ctx.channel, embed_type, sticky=sticky):
                 await ctx.send(f"{IMPORTANT_EMOJI} Elo Information was posted, but automatic date updates "
                                "could not be confirmed.", ephemeral=True)
                 return
-        elif embed_type in STATIC_EMBED_TYPES:
-            if sticky:
-                await post_embed_sticky(ctx.channel, embed_type, self.bot)
-            else:
-                embed, components, file = await static_embed(embed_type, self.bot)
-                await ctx.channel.send(embed=embed, components=components, file=file)
 
         elif sticky:
             await ctx.send(f"{ERROR_EMOJI} Only Elo Information and Elo Final can be sticky.", ephemeral=True)

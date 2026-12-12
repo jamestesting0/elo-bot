@@ -48,18 +48,18 @@ class ServerState(Document):
     elo_information_posts: list[DiscordMessageRef] = Field(default_factory=list)
 
     @classmethod
-    async def track_information(cls, ref: DiscordMessageRef) -> None:
-        result = await cls.get_pymongo_collection().update_one(
-            {"_id": SERVER_STATE_ID}, {"$addToSet": {"elo_information_posts": ref.model_dump()}},
-        )
+    async def _update_state(cls, update: dict) -> None:
+        result = await cls.get_pymongo_collection().update_one({"_id": SERVER_STATE_ID}, update)
         if not result.matched_count:
             raise RuntimeError("Migrated server state is missing")  # noqa: GENERIC_ERR_OK
 
     @classmethod
+    async def track_information(cls, ref: DiscordMessageRef) -> None:
+        await cls._update_state({"$addToSet": {"elo_information_posts": ref.model_dump()}})
+
+    @classmethod
     async def forget_information(cls, ref: DiscordMessageRef) -> None:
-        await cls.get_pymongo_collection().update_one(
-            {"_id": SERVER_STATE_ID}, {"$pull": {"elo_information_posts": ref.model_dump()}},
-        )
+        await cls._update_state({"$pull": {"elo_information_posts": ref.model_dump()}})
 
     @classmethod
     async def current(cls) -> "ServerState":
@@ -70,12 +70,7 @@ class ServerState(Document):
 
     @classmethod
     async def update_fields(cls, **values: object) -> None:  # noqa: OBJECT_OK
-        result = await cls.get_pymongo_collection().update_one(
-            {"_id": SERVER_STATE_ID},
-            {"$set": values},
-        )
-        if result.matched_count == 0:
-            raise RuntimeError("Migrated server state is missing")  # noqa: GENERIC_ERR_OK
+        await cls._update_state({"$set": values})
 
     @classmethod
     async def set_queue_disabled(cls, disabled: bool) -> bool:

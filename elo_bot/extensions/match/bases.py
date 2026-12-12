@@ -914,8 +914,7 @@ class MatchBaseCommands:
                                        ephemeral=True)
                         return
                     files.append(ipy.File(str(path)))
-                districts = "\n".join(f"{index}. {district}" for index, district in enumerate(FINAL_DISTRICTS, 1))
-                await ctx.author.send(f"{text}\n{districts}", files=files, allowed_mentions=ipy.AllowedMentions.none())
+                await ctx.author.send(text, files=files, allowed_mentions=ipy.AllowedMentions.none())
         except ipy.errors.Forbidden:
             await ctx.send(f"{ERROR_EMOJI} Could not send the scout images. Send a DM to Elo Bot and try again.",
                            ephemeral=True)

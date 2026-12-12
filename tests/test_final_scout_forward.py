@@ -158,7 +158,6 @@ class TestFinalScoutForward(MatchCommandsCase):
         downloaded = []
         uploaded = []
         embeds = []
-        messages = []
 
         async def download(url, filename):
             downloaded.append(Path(filename))
@@ -168,7 +167,6 @@ class TestFinalScoutForward(MatchCommandsCase):
         async def send(*args, **kwargs):
             uploaded.extend((file.file_name, Path(file.file).read_bytes()) for file in kwargs.get("files", []))
             embeds.extend(kwargs.get("embeds", []))
-            messages.append(args[0])
 
         ctx.author.send.side_effect = send
         with (patch("elo_bot.extensions.match.bases.Match.get", AsyncMock(return_value=match)),
@@ -183,7 +181,6 @@ class TestFinalScoutForward(MatchCommandsCase):
         for district, (filename, _) in zip(FINAL_DISTRICTS, uploaded, strict=True):
             self.assertIn(district.replace(" ", "_").replace("'", "").lower(), filename.lower())
         self.assertEqual(embeds, [])
-        self.assertTrue(all(district in messages[0] for district in FINAL_DISTRICTS))
         self.assertTrue(all(not path.exists() for path in downloaded))
 
     async def test_forward_does_not_disclose_links_when_dms_are_forbidden(self):

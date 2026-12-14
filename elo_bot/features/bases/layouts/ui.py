@@ -180,9 +180,9 @@ def _defense_log_line(record: list | tuple, names: dict[str, str]) -> str:
     return line
 
 
-def _base_details_embed(base: BaseLayout, names: dict[str, str]) -> ipy.Embed:
-    builder = base.builder_id
-    quality = base.quality
+def _base_details_embed(base: BaseLayout, names: dict[str, str], *, inline_details: bool) -> ipy.Embed:
+    builder = names[base.builder_id] if base.builder_id else mention_user(None, mention_type="Builder")
+    quality = f"{BASE_QUALITY_EMOJIS[base.quality]} {base.quality}"
 
     expiration_ts = ipy.Timestamp.fromtimestamp(base.expiration_date)
     expiration_ts = expiration_ts.format(style=ipy.TimestampStyles.RelativeTime)
@@ -191,20 +191,15 @@ def _base_details_embed(base: BaseLayout, names: dict[str, str]) -> ipy.Embed:
         title=f"**{base.district} Base**",
         description=f"{format_base_link(base.link)}\n"
                     f"*Expires {expiration_ts}*",
-        fields=[
-            ipy.EmbedField(
-                name="**Base Builder**",
-                value=names[builder] if builder else mention_user(None, mention_type="Builder")
-            ),
-            ipy.EmbedField(
-                name="**Base Quality**",
-                value=f"{BASE_QUALITY_EMOJIS[quality]} {quality}"
-            )
-        ],
         footer=ipy.EmbedFooter(text=FOOTER_TEXT, icon_url=footer_image()),
         color=embed_color()
     )
 
+    if inline_details:
+        embed.description += f"\nBy: {builder} · {quality}"
+    else:
+        embed.add_field(name="**Base Builder**", value=builder)
+        embed.add_field(name="**Base Quality**", value=quality)
     embed.set_image(base.image_url)
     return embed
 
@@ -212,7 +207,7 @@ def _base_details_embed(base: BaseLayout, names: dict[str, str]) -> ipy.Embed:
 def construct_base_embed(
         base: BaseLayout, embed_type: str = "Performance", *, names: dict[str, str], rating: BaseRating | None = None,
 ) -> ipy.Embed:
-    embed = _base_details_embed(base, names)
+    embed = _base_details_embed(base, names, inline_details=embed_type == "View")
 
     if embed_type in ("Performance", "View"):
         entries = len(base.records)

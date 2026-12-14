@@ -31,7 +31,7 @@ from interactions.models.discord.message import process_message_payload
 from pymongo.errors import PyMongoError
 
 from elo_bot.extensions.base import BaseCommands
-from elo_bot.config.emojis import STAR_EMOJI
+from elo_bot.config.emojis import BASE_QUALITY_EMOJIS, STAR_EMOJI
 from elo_bot.config.game import DISTRICT_CHOICES
 from elo_bot.features.bases.layouts.queries import _one_listed_base
 from tests._contexts import track_acknowledgement
@@ -429,8 +429,8 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(page_button.label, f"{page}/{total}")
         self.assertEqual(left.disabled, page == 1)
         self.assertEqual(right.disabled, page == total)
-        self.assertTrue(self._card().components[3].content.startswith("**Performance**\n"))
-        self.assertTrue(self._card().components[4].content.startswith("**Defenses**\n"))
+        self.assertTrue(self._card().components[1].content.startswith("**Performance**\n"))
+        self.assertTrue(self._card().components[2].content.startswith("**Defenses**\n"))
         published_ids = {
             item["custom_id"]
             for row in self.publications[-1]["rows"]
@@ -545,7 +545,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         _install_store(mock_base_layout, [base])
         self.cog._base_ratings.load.side_effect = PyMongoError()
         await self.cog.base_view.callback.func(self.cog, self._slash_ctx())
-        self.assertEqual(self._card().components[3].content.splitlines(), [
+        self.assertEqual(self._card().components[1].content.splitlines(), [
             "**Performance**", "2 entries", "**Hitrate** `1.50★ 80.00%`",
             "1★ `50.00%` · 2★ `50.00%` · 3★ `0.00%`", "Elo is temporarily unavailable.",
         ])
@@ -565,7 +565,12 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(self._shown_base_id(), 4)
         self.assertEqual(self._row(2).components[1].label, "2/6")
-        self.assertEqual(self._card().components[3].content.splitlines(), [
+        header = self._card().components[0].content
+        self.assertIn(bases[3].link, header)
+        self.assertIn("*Expires <t:2000000000:R>*", header)
+        self.assertIn(f"By: **[Member 111](<https://discordapp.com/users/111>)** · "
+                      f"{BASE_QUALITY_EMOJIS['Excellent']} Excellent", header.splitlines())
+        self.assertEqual(self._card().components[1].content.splitlines(), [
             "**Performance**",
             "**Elo** `1,100` · 1 entry",
             "**Hitrate** `1.00★ 70.00%`",
@@ -604,7 +609,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         await self.cog.base_view.callback.func(self.cog, self._slash_ctx(), district="Barbarian Camp", sort="best")
         self._assert_selects(**page, page=1, sort="best")
         self.assertEqual(self._shown_base_id(), 2)
-        performance = self._card().components[3].content
+        performance = self._card().components[1].content
         self.assertIn("3★ `0.00%`", performance)
         self.assertIn("**Hitrate** `1.00★ 50.00%`", performance)
         right = self._component_ctx(custom_id=self._row(2).components[2].custom_id)
@@ -665,7 +670,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         _install_store(mock_base_layout, listed_bases)
         slash_ctx = self._slash_ctx()
         await self.cog.base_view.callback.func(self.cog, slash_ctx)
-        self.assertIn("**Performance**", self._card().components[3].content)
+        self.assertIn("**Performance**", self._card().components[1].content)
         self.assertTrue(slash_ctx.send.await_args.kwargs["ephemeral"])
         self.assertFalse(any(isinstance(item, ipy.ActionRow) for item in self._card().components))
         ctx = self._component_ctx(custom_id=self._row(2).components[2].custom_id)
@@ -687,17 +692,17 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         ]
         card = self._card()
         header = card.components[0].content
-        self.assertIsInstance(card.components[5], ipy.ActionRow)
-        self.assertIsInstance(card.components[6], ipy.MediaGalleryComponent)
+        self.assertIsInstance(card.components[3], ipy.ActionRow)
+        self.assertIsInstance(card.components[4], ipy.MediaGalleryComponent)
         self.assertEqual(len(self.message.components), 4)
-        performance = card.components[3].content
+        performance = card.components[1].content
         self.assertIn("10 entries", performance)
         self.assertEqual(performance.splitlines()[-1], "1★ `0.00%` · 2★ `100.00%` · 3★ `0.00%`")
         self.assertLessEqual(sum(1 + len(row.components) for row in self.message.components)
-                             + len(card.components[5].components), 40)
+                             + len(card.components[3].components), 40)
         self.assertLessEqual(sum(len(item.content) for item in card.components
                                  if isinstance(item, ipy.TextDisplayComponent)), 4000)
-        log, defense_pager = card.components[4:6]
+        log, defense_pager = card.components[2:4]
         self.assertEqual(log.content.splitlines(), ["**Defenses**", *expected[:5]])
         newer, page, older = defense_pager.components
         self.assertEqual(page.label, "1/2")
@@ -710,8 +715,8 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         modal.guild.fetch_member = ctx.guild.fetch_member
         await self.cog.base_defense_modal.callback.func(self.cog, modal, page="2")
         self.assertEqual(modal.edit.await_args.args, ("@original",))
-        self.assertEqual(self._card().components[3].content, performance)
-        self.assertEqual(self._card().components[4].content.splitlines(), ["**Defenses**", *expected[5:]])
+        self.assertEqual(self._card().components[1].content, performance)
+        self.assertEqual(self._card().components[2].content.splitlines(), ["**Defenses**", *expected[5:]])
         self.assertEqual(self._row(2).components[1].label, "2/2")
         self.assertEqual(self._card().components[0].content, header)
 
@@ -727,7 +732,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         card = self._card()
         self.assertEqual(card.components[0].content, header)
         self.assertEqual(self._row(2).components[1].label, "2/2")
-        log, defense_pager = card.components[4:6]
+        log, defense_pager = card.components[2:4]
         self.assertEqual(log.content.splitlines(), ["**Defenses**", *expected[5:]])
         newer, page, older = defense_pager.components
         self.assertEqual(page.label, "2/2")
@@ -737,19 +742,19 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         newer_ctx = self._component_ctx(custom_id=newer.custom_id)
         newer_ctx.guild.fetch_member = ctx.guild.fetch_member
         await self.cog.base_defense_page.callback.func(self.cog, newer_ctx)
-        self.assertEqual(self._card().components[4].content.splitlines(), ["**Defenses**", *expected[:5]])
+        self.assertEqual(self._card().components[2].content.splitlines(), ["**Defenses**", *expected[:5]])
 
         await self.cog.base_defense_page.callback.func(self.cog, older_ctx)
-        self.assertEqual(self._card().components[5].components[1].label, "2/2")
+        self.assertEqual(self._card().components[3].components[1].label, "2/2")
         first.records = []
         left = self._component_ctx(custom_id=self._row(2).components[0].custom_id)
         await self.cog.base_left_button.callback.func(self.cog, left)
-        self.assertIn("No defenses so far", self._card().components[3].content)
+        self.assertIn("No defenses so far", self._card().components[1].content)
         self.assertEqual(len(self.message.components), 4)
         right = self._component_ctx(custom_id=self._row(2).components[2].custom_id)
         right.guild.fetch_member = ctx.guild.fetch_member
         await self.cog.base_right_button.callback.func(self.cog, right)
-        self.assertEqual(self._card().components[4].content.splitlines(), ["**Defenses**", *expected[:5]])
+        self.assertEqual(self._card().components[2].content.splitlines(), ["**Defenses**", *expected[:5]])
 
         listed_bases[1] = self.bases[2]
         stale_modal = self._modal_ctx(modal.custom_id)

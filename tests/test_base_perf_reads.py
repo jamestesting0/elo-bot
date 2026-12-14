@@ -52,7 +52,7 @@ class TestBaseReadPerformance(unittest.IsolatedAsyncioTestCase):
 
     def test_list_sort_reads_only_computed_fields_not_records(self):
         self.assertEqual(get_projection(BaseListRow),
-                         {"_id": 1, "entries": 1, "stars": 1, "destruction": 1, "latest_attack": 1})
+                         {"_id": 1, "entries": 1, "seed": 1, "stars": 1, "destruction": 1, "latest_attack": 1})
 
     def test_season_window_projection_omits_snapshots(self):
         self.assertEqual(get_projection(SeasonWindowRow), {"_id": 0, "season_number": 1, "start": 1, "end": 1})

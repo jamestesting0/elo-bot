@@ -448,7 +448,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
 
         # When: the owner lists Excellent bases and then switches district, page,
         # embed type, and back to Any before a stranger and an empty district act.
-        await self.cog.base_view.callback(
+        await self.cog.base_view.callback.func(self.cog,
             ctx,
             district="Any",
             quality="Excellent",
@@ -465,7 +465,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
             custom_id=self._row(0).components[0].custom_id,
             values=["Barbarian Camp"],
         )
-        await self.cog.base_list_district_select.callback(district_ctx)
+        await self.cog.base_list_district_select.callback.func(self.cog, district_ctx)
         self._assert_selects(
             district="Barbarian Camp", embed_type="Performance", quality="Excellent",
             builder_id="111", page=1, total=2, field="**Performance**",
@@ -475,7 +475,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         district_ctx.edit_origin.assert_awaited()
 
         right_ctx = self._component_ctx(custom_id=self._row(3).components[2].custom_id)
-        await self.cog.base_right_button.callback(right_ctx)
+        await self.cog.base_right_button.callback.func(self.cog, right_ctx)
         self._assert_selects(
             district="Barbarian Camp", embed_type="Performance", quality="Excellent",
             builder_id="111", page=2, total=2, field="**Performance**",
@@ -485,7 +485,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
             custom_id=self._row(1).components[0].custom_id,
             values=["Defense Log"],
         )
-        await self.cog.base_list_embed_type_select.callback(embed_ctx)
+        await self.cog.base_list_embed_type_select.callback.func(self.cog, embed_ctx)
         embed_ctx.defer.assert_awaited_once_with(edit_origin=True)
         embed_ctx.edit.assert_not_awaited()
         embed_ctx.edit_origin.assert_awaited()
@@ -501,7 +501,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
             custom_id=self._row(0).components[0].custom_id,
             values=["Any"],
         )
-        await self.cog.base_list_district_select.callback(any_ctx)
+        await self.cog.base_list_district_select.callback.func(self.cog, any_ctx)
         any_ctx.defer.assert_awaited_once_with(edit_origin=True)
         any_ctx.edit.assert_not_awaited()
         any_ctx.edit_origin.assert_awaited()
@@ -513,7 +513,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
 
         page_id = self._row(3).components[1].custom_id
         modal_ctx = self._modal_ctx(page_id.replace("base_page|", "base_page_modal|", 1))
-        await self.cog.base_page_modal.callback(modal_ctx, page="3")
+        await self.cog.base_page_modal.callback.func(self.cog, modal_ctx, page="3")
         self._assert_selects(
             district="Any", embed_type="Defense Log", quality="Excellent",
             builder_id="111", page=3, total=3, field="**Defenses**",
@@ -526,7 +526,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
             values=["Capital Peak"],
             author_id=OTHER_USER_ID,
         )
-        await self.cog.base_list_district_select.callback(stranger_ctx)
+        await self.cog.base_list_district_select.callback.func(self.cog, stranger_ctx)
         stranger_ctx.edit_origin.assert_not_awaited()
         self.assertEqual(_snapshot_message(self.message), before_reject)
 
@@ -534,7 +534,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
             custom_id=self._row(0).components[0].custom_id,
             values=["Goblin Mines"],
         )
-        await self.cog.base_list_district_select.callback(empty_ctx)
+        await self.cog.base_list_district_select.callback.func(self.cog, empty_ctx)
         empty_ctx.edit_origin.assert_not_awaited()
         self.assertEqual(_snapshot_message(self.message), before_reject)
         self._assert_selects(

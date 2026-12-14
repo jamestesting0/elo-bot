@@ -1,6 +1,8 @@
 import asyncio
+import logging
 import time
 import unittest
+from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -20,6 +22,15 @@ from tests._base_search_fixture import FingerprintSearchStateMixin
 from tests._patch_sites import patch_sites
 
 class TestFingerprintSearch(FingerprintSearchStateMixin, unittest.IsolatedAsyncioTestCase):
+    @contextmanager
+    def assert_no_refresh_warnings(self):
+        # Refresh logs directly to root. asyncio's slow-task diagnostics propagate
+        # to root handlers too, but originate on a different logger.
+        with patch.object(logging.root, "handle", wraps=logging.root.handle) as handle:
+            yield
+        self.assertEqual([record.getMessage() for (record,), _ in handle.call_args_list
+                          if record.levelno >= logging.WARNING], [])
+
     async def test_saved_review_source_read_only_and_exact_button(self):
         row = build_review_components()
         self.assertEqual([button.label for button in row.components], ["Accept", "Reject", "Find Similar"])
@@ -202,9 +213,10 @@ class TestFingerprintSearch(FingerprintSearchStateMixin, unittest.IsolatedAsynci
         self.bot.fetch_channel = AsyncMock(return_value=SimpleNamespace(fetch_message=AsyncMock(return_value=message)))
         callback = self.cog.refresh_similarity_buttons.callback
         callback = getattr(callback, "func", callback)
-        with patch.object(PendingBaseSubmission, "find", return_value=query), self.assertNoLogs(level="WARNING"):
+        with patch.object(PendingBaseSubmission, "find", return_value=query), self.assert_no_refresh_warnings():
             await callback(self.cog)
             await callback(self.cog)
+        self.assertEqual(self.bot.fetch_channel.return_value.fetch_message.await_count, 2)
         message.edit.assert_not_awaited()
         self.assertIsNone(self.pending.resolution)
         self.assertFalse(self.cog._review_locks)
@@ -306,7 +318,7 @@ class TestFingerprintSearch(FingerprintSearchStateMixin, unittest.IsolatedAsynci
                     other = self.pending.model_copy(update={"id": "9002"})
                     query.sort.return_value.limit.return_value.to_list.return_value = [self.pending, other]
                     PendingBaseSubmission.get.return_value = other
-                    with self.assertNoLogs(level="WARNING"):
+                    with self.assert_no_refresh_warnings():
                         await callback(self.cog)
                     message.edit.assert_awaited_once()
                     self.assertIsNone(other.resolution)
@@ -314,7 +326,7 @@ class TestFingerprintSearch(FingerprintSearchStateMixin, unittest.IsolatedAsynci
                     PendingBaseSubmission.get.return_value = self.pending
                     message.edit.reset_mock()
                     clock.monotonic.return_value = started + 3600
-                    with self.assertNoLogs(level="WARNING"):
+                    with self.assert_no_refresh_warnings():
                         await callback(self.cog)
                     message.edit.assert_awaited_once()
                     self.assertEqual(len(message.edit.await_args.kwargs["components"].components), 3)

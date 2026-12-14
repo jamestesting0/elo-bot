@@ -688,7 +688,7 @@
     888075522536505394,
     1033924790513311756
    ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Rank bases by Hitrate or Base Elo'>",
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Rank bases by Hitrate or Elo'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='leaderboard'>",
    "type": "SlashCommand"
   },
@@ -5198,7 +5198,7 @@
     888075522536505394,
     1033924790513311756
    ],
-   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Rank bases by Hitrate or Base Elo'>",
+   "sub_cmd_description": "<LocalisedDesc: default_locale=english_us, value='Rank bases by Hitrate or Elo'>",
    "sub_cmd_name": "<LocalisedName: default_locale=english_us, value='leaderboard'>",
    "type": "SlashCommand"
   },
@@ -22102,7 +22102,7 @@
        1,
        2
       ],
-      "description": "Rank bases by Hitrate or Base Elo",
+      "description": "Rank bases by Hitrate or Elo",
       "description_localizations": null,
       "integration_types": [
        0
@@ -22222,7 +22222,7 @@
           "value": "Elo"
          }
         ],
-        "description": "Rank by Hitrate (default) or Base Elo",
+        "description": "Rank by Hitrate (default) or Elo",
         "description_localizations": null,
         "max_length": null,
         "max_value": null,
@@ -26566,7 +26566,7 @@
        1,
        2
       ],
-      "description": "Rank bases by Hitrate or Base Elo",
+      "description": "Rank bases by Hitrate or Elo",
       "description_localizations": null,
       "integration_types": [
        0
@@ -26686,7 +26686,7 @@
           "value": "Elo"
          }
         ],
-        "description": "Rank by Hitrate (default) or Base Elo",
+        "description": "Rank by Hitrate (default) or Elo",
         "description_localizations": null,
         "max_length": null,
         "max_value": null,

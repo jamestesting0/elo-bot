@@ -67,9 +67,9 @@ class BaseListCommands:
         if base.records and state.sort not in ELO_SORTS:
             snapshot = await self._list_ratings()
         rating = snapshot.ratings.get(base.id) if snapshot else None
-        embed = construct_base_embed(base, "Performance", names=names, rating=rating)
+        embed = construct_base_embed(base, "View", names=names, rating=rating)
         if base.records and snapshot is None:
-            embed.fields[-1].value += "\nBase Elo is temporarily unavailable."
+            embed.fields[-1].value += "\nElo is temporarily unavailable."
         elif rating and snapshot.stale:
             embed.fields[-1].value += f"\nCached rating from <t:{snapshot.built_at}:R>."
         card = base_list_card(embed, base, names, records, page)

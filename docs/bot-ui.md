@@ -393,10 +393,11 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
   recently attacked, newest, and oldest (the default, the only option with a description: `Default`). Picking a
   sort returns to page 1, and the pager keeps it.
   Bases without the sorted value (no entries, or no attack time) come last; ties keep the order bases were added.
-  Performance shows one-, two- and three-star rates, then **Hitrate** with average stars and average
-  destruction in one code span (`` `2.61⭐ 95.14%` ``), then Base Elo and Total Entries. Below six
-  distinct attackers add "(provisional)" after the rating. Use `STAR_EMOJI` for rate labels and
-  individual defenses. With no entries show the starting Elo if available, followed by "No defenses so far".
+  Performance shows **Elo** and the entry count on one line (`` **Elo** `1,542` · 20 entries ``),
+  then **Hitrate** with average stars and destruction (`` `2.61★ 95.14%` ``), then the 1★, 2★ and 3★
+  rates on one line separated by middle dots. Below six distinct attackers add "(provisional)" after the
+  rating. Use `STAR_EMOJI` for individual defenses. With no entries show the starting Elo if available,
+  followed by "No defenses so far".
   Omit Elo when both the starting estimate and valid defenses are missing. Show up to five defenses
   below Performance, newest first. Put the defense pager inside the card directly below the records when more entries
   exist. If the page now holds a different base, respond privately and leave the original message

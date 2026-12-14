@@ -113,7 +113,7 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         # Verify
         query.clone.return_value.find.assert_any_call({"link": base_link})
         mock_construct_embed.assert_called_once_with(
-            mock_base, "Performance", names={"12345": "**[Builder](<https://discordapp.com/users/12345>)**"}, rating=None,
+            mock_base, "View", names={"12345": "**[Builder](<https://discordapp.com/users/12345>)**"}, rating=None,
         )
         self.assertIn(base_link, ctx.send.await_args.kwargs["components"][0].components[0].content)
         self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
@@ -246,7 +246,7 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         # Verify
         mock_base_layout.find.assert_called()
         mock_construct_embed.assert_called_once_with(
-            mock_base, "Performance", names={"12345": "**[Builder](<https://discordapp.com/users/12345>)**"}, rating=None,
+            mock_base, "View", names={"12345": "**[Builder](<https://discordapp.com/users/12345>)**"}, rating=None,
         )
         ctx.send.assert_called_once()
 

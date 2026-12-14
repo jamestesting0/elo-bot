@@ -66,7 +66,7 @@ class TestBasePagination(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(page_button.disabled)
                 self.assertEqual(components[3].components[0].disabled, target == 0)
                 self.assertEqual(components[3].components[2].disabled, target == 1)
-                mock_construct_embed.assert_called_once_with(bases[target], "Performance", names={}, rating=None)
+                mock_construct_embed.assert_called_once_with(bases[target], "View", names={}, rating=None)
 
     async def test_page_button_opens_stateful_modal(self):
         # Given: the original command owner clicks the page-count control
@@ -128,7 +128,7 @@ class TestBasePagination(unittest.IsolatedAsyncioTestCase):
         await self.cog.base_page_modal.callback(ctx, page="3")
 
         # Then: the last base and a terminal 3/3 control replace the original message
-        mock_construct_embed.assert_called_once_with(bases[2], "Performance", names={}, rating=None)
+        mock_construct_embed.assert_called_once_with(bases[2], "View", names={}, rating=None)
         query.sort.return_value.skip.assert_called_once_with(2)
         query.sort.return_value.skip.return_value.limit.assert_called_once_with(1)
         self.assertEqual(ctx.edit.await_args.args[0], "@original")

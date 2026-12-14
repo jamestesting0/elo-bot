@@ -73,7 +73,7 @@ async def _check_owner(ctx: ipy.ComponentContext | ipy.ModalContext) -> bool:
 class BaseLeaderboardCommands:
     base = groups.base
 
-    @base.subcommand(sub_cmd_name="leaderboard", sub_cmd_description="Rank bases by Hitrate or Base Elo")
+    @base.subcommand(sub_cmd_name="leaderboard", sub_cmd_description="Rank bases by Hitrate or Elo")
     @ipy.slash_option(
         name="district",
         description="Choose a district",
@@ -89,7 +89,7 @@ class BaseLeaderboardCommands:
         required=False
     )
     @ipy.slash_option(
-        name="metric", description="Rank by Hitrate (default) or Base Elo", opt_type=ipy.OptionType.STRING,
+        name="metric", description="Rank by Hitrate (default) or Elo", opt_type=ipy.OptionType.STRING,
         choices=[ipy.SlashCommandChoice(name=value, value=value) for value in _METRICS],
     )
     @ipy.slash_option(
@@ -112,7 +112,7 @@ class BaseLeaderboardCommands:
                 snapshot = await self._base_ratings.load()
             except PyMongoError:
                 bases = []
-                empty = "Base Elo is temporarily unavailable. Try again or select Hitrate."
+                empty = "Elo is temporarily unavailable. Try again or select Hitrate."
             else:
                 bases = snapshot.leaderboard(district, quality)
                 empty = f"No bases have {MIN_RANKED_BASE_DEFENSES} distinct attackers yet."

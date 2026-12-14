@@ -214,23 +214,33 @@ def construct_base_embed(
 ) -> ipy.Embed:
     embed = _base_details_embed(base, names)
 
-    if embed_type == "Performance":
+    if embed_type in ("Performance", "View"):
         entries = len(base.records)
         if not entries:
             value = "No defenses so far"
             if base.elo_seed:
-                value = f"Base Elo: `{display_base_elo(base.elo_seed.rating)}` (provisional)\n{value}"
+                seed = display_base_elo(base.elo_seed.rating)
+                label = f"**Elo** `{seed:,}`" if embed_type == "View" else f"Base Elo: `{seed}`"
+                value = f"{label} (provisional)\n{value}"
             embed.add_field(name="**Performance**", value=value)
             return embed
         counts = Counter(record[1] for record in base.records)
         stars, destruction = base_performance(base.records)
-        rates = [f"{str(STAR_EMOJI) * n} Rate: `{counts[n] * 100 / entries:.2f}%`" for n in (1, 2, 3)]
-        rates.append(f"Hitrate: `{stars:.2f}⭐ {destruction:.2f}%`")
-        if rating:
-            suffix = " (provisional)" if rating.provisional else ""
-            rates.append(f"Base Elo: `{rating.elo}`{suffix}")
-        rates.append(f"Total Entries: `{entries}`")
-        embed.add_field(name="**Performance**", value="\n".join(rates))
+        rates = [f"`{counts[n] * 100 / entries:.2f}%`" for n in (1, 2, 3)]
+        if embed_type == "View":
+            summary = "1 entry" if entries == 1 else f"{entries:,} entries"
+            if rating:
+                suffix = " (provisional)" if rating.provisional else ""
+                summary = f"**Elo** `{rating.elo:,}`{suffix} · {summary}"
+            rows = [
+                summary,
+                f"**Hitrate** `{stars:.2f}★ {destruction:.2f}%`",
+                " · ".join(f"{n}★ {rate}" for n, rate in enumerate(rates, 1)),
+            ]
+        else:
+            rows = [f"{str(STAR_EMOJI) * n} Rate: {rate}" for n, rate in enumerate(rates, 1)]
+            rows.extend([f"Hitrate: `{stars:.2f}⭐ {destruction:.2f}%`", f"Total Entries: `{entries}`"])
+        embed.add_field(name="**Performance**", value="\n".join(rows))
 
     if embed_type == "Defense Log":
         log = ""

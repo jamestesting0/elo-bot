@@ -28,6 +28,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
 from interactions.models.discord.message import process_message_payload
+from pymongo.errors import PyMongoError
 
 from elo_bot.extensions.base import BaseCommands
 from elo_bot.config.emojis import STAR_EMOJI
@@ -539,6 +540,19 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.message.components), 4)
 
     @patch_sites(('elo_bot.features.bases.layouts.queries.BaseLayout',))
+    async def test_unavailable_elo_keeps_performance_and_offers_hitrate(self, mock_base_layout):
+        base = _sorting_bases()[2]
+        _install_store(mock_base_layout, [base])
+        self.cog._base_ratings.load.side_effect = PyMongoError()
+        await self.cog.base_view.callback.func(self.cog, self._slash_ctx())
+        self.assertEqual(self._card().components[3].content.splitlines(), [
+            "**Performance**", "2 entries", "**Hitrate** `1.50★ 80.00%`",
+            "1★ `50.00%` · 2★ `50.00%` · 3★ `0.00%`", "Elo is temporarily unavailable.",
+        ])
+        board, _ = await self.cog._leaderboard_page(base.district, base.quality, "Elo")
+        self.assertEqual(board.description, "Elo is temporarily unavailable. Try again or select Hitrate.")
+
+    @patch_sites(('elo_bot.features.bases.layouts.queries.BaseLayout',))
     async def test_elo_sort_uses_displayed_values_for_lookup_and_paging(self, mock_base_layout):
         bases = _sorting_bases()
         bases[0].elo_seed = SimpleNamespace(rating=866)
@@ -551,7 +565,12 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(self._shown_base_id(), 4)
         self.assertEqual(self._row(2).components[1].label, "2/6")
-        self.assertIn("Base Elo: `1100`", self._card().components[3].content)
+        self.assertEqual(self._card().components[3].content.splitlines(), [
+            "**Performance**",
+            "**Elo** `1,100` · 1 entry",
+            "**Hitrate** `1.00★ 70.00%`",
+            "1★ `100.00%` · 2★ `0.00%` · 3★ `0.00%`",
+        ])
         self.cog._base_ratings.load.assert_awaited_once()
         # Unrated bases 5 and 6 follow performance order after the four rated bases.
         for sort, expected in [("elo_lo", [3, 1, 2, 4, 6, 5]), ("elo_hi", [2, 4, 1, 3, 5, 6])]:
@@ -586,8 +605,8 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         self._assert_selects(**page, page=1, sort="best")
         self.assertEqual(self._shown_base_id(), 2)
         performance = self._card().components[3].content
-        self.assertIn(f"{str(STAR_EMOJI) * 3} Rate: `0.00%`", performance)
-        self.assertIn("Hitrate: `1.00⭐ 50.00%`", performance)
+        self.assertIn("3★ `0.00%`", performance)
+        self.assertIn("**Hitrate** `1.00★ 50.00%`", performance)
         right = self._component_ctx(custom_id=self._row(2).components[2].custom_id)
         await self.cog.base_right_button.callback.func(self.cog, right)
 
@@ -672,7 +691,8 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(card.components[6], ipy.MediaGalleryComponent)
         self.assertEqual(len(self.message.components), 4)
         performance = card.components[3].content
-        self.assertIn("Total Entries: `10`", performance)
+        self.assertIn("10 entries", performance)
+        self.assertEqual(performance.splitlines()[-1], "1★ `0.00%` · 2★ `100.00%` · 3★ `0.00%`")
         self.assertLessEqual(sum(1 + len(row.components) for row in self.message.components)
                              + len(card.components[5].components), 40)
         self.assertLessEqual(sum(len(item.content) for item in card.components

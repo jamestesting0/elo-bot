@@ -21,7 +21,7 @@ from elo_bot.discord.pagination import (
 )
 from elo_bot.extensions.base.groups import BASE_QUALITY_CHOICES
 from elo_bot.features.bases.layouts.list_view import (
-    BaseListPayload, BaseListState, base_list_components, defense_page_count, defense_records,
+    BaseListPayload, BaseListState, base_list_card, defense_page_count, defense_records,
 )
 from elo_bot.features.bases.layouts.queries import (
     DEFAULT_BASE_LIST_SORT, ELO_SORTS, BaseExtractionAutocompleteRow, _one_listed_base, locate_base, visible_bases,
@@ -72,9 +72,9 @@ class BaseListCommands:
             embed.fields[-1].value += "\nBase Elo is temporarily unavailable."
         elif rating and snapshot.stale:
             embed.fields[-1].value += f"\nCached rating from <t:{snapshot.built_at}:R>."
-        components = base_list_components(embed, base, names, records, page)
+        card = base_list_card(embed, base, names, records, page)
 
-        payload: BaseListPayload = {"components": [*components, *rows], "allowed_mentions": ipy.AllowedMentions.none()}
+        payload: BaseListPayload = {"components": [card, *rows], "allowed_mentions": ipy.AllowedMentions.none()}
         if message and message.embeds:
             payload["embeds"] = []
         return payload

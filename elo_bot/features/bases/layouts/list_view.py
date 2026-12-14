@@ -28,22 +28,21 @@ class BaseListPayload(TypedDict, total=False):
     allowed_mentions: ipy.AllowedMentions
 
 
-def base_list_components(
+def base_list_card(
         embed: ipy.Embed, base: BaseLayout, names: dict[str, str], records: list, page: int,
-) -> list[ipy.BaseComponent]:
+) -> ipy.ContainerComponent:
     title = embed.title.removeprefix("**").removesuffix("**")
     header = ipy.TextDisplayComponent(f"## {title}\n{embed.description}")
-    details = [ipy.TextDisplayComponent(f"{field.name}\n{field.value}") for field in embed.fields]
+    details: list[ipy.BaseComponent] = [ipy.TextDisplayComponent(f"{field.name}\n{field.value}") for field in embed.fields]
     if records:
         log = "\n".join(_defense_log_line(record, names) for record in reversed(records))
         details.append(ipy.TextDisplayComponent(f"**Defenses**\n{log}"))
+        pages = defense_page_count(base)
+        if pages > 1:
+            details.append(_defense_page_controls(str(base.id), page, pages))
     image = ipy.MediaGalleryComponent([ipy.MediaGalleryItem(ipy.UnfurledMediaItem(url=base.image_url))])
     footer = ipy.TextDisplayComponent(v2_footer_text())
-    card = ipy.ContainerComponent(header, *details, image, footer, accent_color=embed_color())
-    pages = defense_page_count(base)
-    if pages > 1:
-        return [card, _defense_page_controls(str(base.id), page, pages)]
-    return [card]
+    return ipy.ContainerComponent(header, *details, image, footer, accent_color=embed_color())
 
 
 def _defense_page_controls(base_id: str, page: int, pages: int) -> ipy.ActionRow:

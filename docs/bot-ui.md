@@ -398,7 +398,7 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
   distinct attackers add "(provisional)" after the rating. Use `STAR_EMOJI` for rate labels and
   individual defenses. With no entries show the starting Elo if available, followed by "No defenses so far".
   Omit Elo when both the starting estimate and valid defenses are missing. Show up to five defenses
-  below Performance, newest first. Put the defense pager directly below the card when more entries
+  below Performance, newest first. Put the defense pager inside the card directly below the records when more entries
   exist. If the page now holds a different base, respond privately and leave the original message
   in place. The pager below the two selects navigates bases and resets the log to its newest entries.
 - `/base review` gives managers a private Components V2 card for 15 minutes. It uses all available history

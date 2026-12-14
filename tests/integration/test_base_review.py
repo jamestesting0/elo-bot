@@ -488,7 +488,7 @@ class TestBaseTools(FinalMongoCase):
         toggle = private_reply_context(self.context(ipy.ComponentContext, user=55))
         toggle.message.interaction.user = 55
         toggle.message.components = original["components"]
-        toggle.custom_id = original["components"][1].components[2].custom_id
+        toggle.custom_id = original["components"][0].components[5].components[2].custom_id
         await self.cog.base_defense_page.callback.func(self.cog, toggle)
         toggle.edit_origin.assert_not_awaited()
         self.assertIn("no longer on this page", private_reply(toggle))

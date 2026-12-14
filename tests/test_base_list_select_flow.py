@@ -668,13 +668,16 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         ]
         card = self._card()
         header = card.components[0].content
-        self.assertFalse(any(isinstance(item, ipy.ActionRow) for item in card.components))
+        self.assertIsInstance(card.components[5], ipy.ActionRow)
+        self.assertIsInstance(card.components[6], ipy.MediaGalleryComponent)
+        self.assertEqual(len(self.message.components), 4)
         performance = card.components[3].content
         self.assertIn("Total Entries: `10`", performance)
-        self.assertLessEqual(sum(1 + len(row.components) for row in self.message.components), 40)
+        self.assertLessEqual(sum(1 + len(row.components) for row in self.message.components)
+                             + len(card.components[5].components), 40)
         self.assertLessEqual(sum(len(item.content) for item in card.components
                                  if isinstance(item, ipy.TextDisplayComponent)), 4000)
-        log, defense_pager = card.components[4], self.message.components[1]
+        log, defense_pager = card.components[4:6]
         self.assertEqual(log.content.splitlines(), ["**Defenses**", *expected[:5]])
         newer, page, older = defense_pager.components
         self.assertEqual(page.label, "1/2")
@@ -704,7 +707,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         card = self._card()
         self.assertEqual(card.components[0].content, header)
         self.assertEqual(self._row(2).components[1].label, "2/2")
-        log, defense_pager = card.components[4], self.message.components[1]
+        log, defense_pager = card.components[4:6]
         self.assertEqual(log.content.splitlines(), ["**Defenses**", *expected[5:]])
         newer, page, older = defense_pager.components
         self.assertEqual(page.label, "2/2")
@@ -717,7 +720,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self._card().components[4].content.splitlines(), ["**Defenses**", *expected[:5]])
 
         await self.cog.base_defense_page.callback.func(self.cog, older_ctx)
-        self.assertEqual(self.message.components[1].components[1].label, "2/2")
+        self.assertEqual(self._card().components[5].components[1].label, "2/2")
         first.records = []
         left = self._component_ctx(custom_id=self._row(2).components[0].custom_id)
         await self.cog.base_left_button.callback.func(self.cog, left)

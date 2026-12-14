@@ -364,6 +364,17 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         ctx.edit = AsyncMock(side_effect=self._edit)
         return track_acknowledgement(ctx)
 
+    async def test_review_defenses_opens_combined_card_at_catalog_position(self):
+        base = self.bases[1]
+        ctx = self._component_ctx(custom_id="review")
+        with patch("elo_bot.extensions.base.review.visible_bases"), \
+                patch("elo_bot.extensions.base.review.locate_base", return_value=(base, 1, 2)):
+            await self.cog._review_defenses(ctx, SimpleNamespace(layout=base))
+
+        self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
+        self.assertEqual(self._shown_base_id(), base.id)
+        self._assert_selects(district=base.district, quality=base.quality, builder_id="Any", page=2, total=2)
+
     def _row(self, index):
         rows = [row for row in _component_rows(self.message.components) if isinstance(row, ipy.ActionRow)
                 and not row.components[0].custom_id.startswith("base_defense|")]

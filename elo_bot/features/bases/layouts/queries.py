@@ -61,12 +61,11 @@ def _record_values(position: int) -> dict:
     return {"$map": {"input": "$records", "in": {"$arrayElemAt": ["$$this", position]}}}
 
 
-_LIST_SORT_FIELDS = {"$project": {
+_LIST_SORT_FIELDS = {
     "entries": {"$size": "$records"},
     "stars": {"$avg": _record_values(1)},
     "destruction": {"$avg": _record_values(2)},
-    "latest_attack": {"$max": _record_values(3)},
-}}
+}
 
 
 def _resolve_builder_id(bot: ipy.Client, builder_id: str) -> str | None:
@@ -96,7 +95,9 @@ def _list_order(sort: str, row: BaseListRow, snapshot: RatingSnapshot | None = N
         else:
             rating = snapshot.ratings.get(row.id) if snapshot else None
             elo = rating.elo if rating else None
-        return elo is None, ELO_SORTS[sort] * (elo or 0), row.id
+        if elo is not None:
+            return 0, ELO_SORTS[sort] * elo, row.id
+        return 1, _list_order("best" if sort == "elo_hi" else "worst", row)
     if sort in ("best", "worst"):
         if not row.entries:
             return 1, 0.0, 0.0, row.id
@@ -114,10 +115,12 @@ def _list_order(sort: str, row: BaseListRow, snapshot: RatingSnapshot | None = N
 
 
 async def _ranked_rows(query: FindMany[BaseLayout], sort: str, snapshot: RatingSnapshot | None) -> list[BaseListRow]:
-    fields = _LIST_SORT_FIELDS
+    fields = dict(_LIST_SORT_FIELDS)
     if sort in ELO_SORTS:
-        fields = {"$project": {"entries": {"$size": "$records"}, "seed": "$elo_seed.rating"}}
-    rows = await query.aggregate([fields], projection_model=BaseListRow).to_list()
+        fields["seed"] = "$elo_seed.rating"
+    elif sort == "recent":
+        fields["latest_attack"] = {"$max": _record_values(3)}
+    rows = await query.aggregate([{"$project": fields}], projection_model=BaseListRow).to_list()
     rows.sort(key=lambda row: _list_order(sort, row, snapshot))
     return rows
 

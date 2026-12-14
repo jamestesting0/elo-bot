@@ -578,7 +578,8 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self._row(3).components[1].label, "2/6")
         self.assertIn("Base Elo: `1100`", self.message.embeds[0].fields[-1].value)
         self.cog._base_ratings.load.assert_awaited_once()
-        for sort, expected in [("elo_lo", [3, 1, 2, 4, 5, 6]), ("elo_hi", [2, 4, 1, 3, 5, 6])]:
+        # Unrated bases 5 and 6 follow performance order after the four rated bases.
+        for sort, expected in [("elo_lo", [3, 1, 2, 4, 6, 5]), ("elo_hi", [2, 4, 1, 3, 5, 6])]:
             select = self._component_ctx(custom_id="base_list_sort_select", values=[sort])
             await self.cog.base_list_sort_select.callback.func(self.cog, select)
             for index, base_id in enumerate(expected):

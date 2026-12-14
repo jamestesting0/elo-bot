@@ -33,6 +33,7 @@ class TestBasePagination(unittest.IsolatedAsyncioTestCase):
         for direction, source, target in (("right", 0, 1), ("left", 1, 0)):
             with self.subTest(direction=direction):
                 mock_construct_embed.reset_mock()
+                mock_construct_embed.return_value = ipy.Embed(title="Base")
                 bases = [MagicMock(), MagicMock()]
                 for base in bases:
                     base.builder_id = None
@@ -56,8 +57,8 @@ class TestBasePagination(unittest.IsolatedAsyncioTestCase):
                 ctx.edit_origin.assert_awaited_once()
                 components = ctx.edit_origin.await_args.kwargs["components"]
                 self.assertEqual(len(components), 4)
-                self.assertEqual(components[0].components[0].custom_id, "base_list_district_select")
-                self.assertEqual(components[1].components[0].custom_id, "base_list_embed_type_select")
+                self.assertIsInstance(components[0], ipy.ContainerComponent)
+                self.assertEqual(components[1].components[0].custom_id, "base_list_district_select")
                 self.assertEqual(components[2].components[0].custom_id, "base_list_sort_select")
                 page_button = components[3].components[1]
                 self.assertEqual(page_button.label, f"{target + 1}/2")
@@ -109,6 +110,7 @@ class TestBasePagination(unittest.IsolatedAsyncioTestCase):
     @patch_sites(('elo_bot.extensions.base.extraction.BaseLayout', 'elo_bot.extensions.base.submissions.BaseLayout', 'elo_bot.extensions.base.manage.BaseLayout', 'elo_bot.extensions.base.private.BaseLayout', 'elo_bot.extensions.base.leaderboard.BaseLayout', 'elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout', 'elo_bot.features.bases.layouts.private.BaseLayout'))
     async def test_page_modal_jumps_to_last_fresh_page(self, mock_base_layout, mock_construct_embed):
         # Given: the modal submit sees three freshly queried bases
+        mock_construct_embed.return_value = ipy.Embed(title="Base")
         bases = [MagicMock(), MagicMock(), MagicMock()]
         for base in bases:
             base.builder_id = None
@@ -132,7 +134,8 @@ class TestBasePagination(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ctx.edit.await_args.args[0], "@original")
         components = ctx.edit.await_args.kwargs["components"]
         self.assertEqual(len(components), 4)
-        self.assertEqual(components[0].components[0].custom_id, "base_list_district_select")
+        self.assertIsInstance(components[0], ipy.ContainerComponent)
+        self.assertEqual(components[1].components[0].custom_id, "base_list_district_select")
         page_button = components[3].components[1]
         self.assertEqual(page_button.label, "3/3")
         self.assertFalse(page_button.disabled)

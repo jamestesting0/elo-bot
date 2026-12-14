@@ -104,7 +104,7 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         query.count = AsyncMock(return_value=1)
         mock_base.id = PydanticObjectId()
 
-        mock_embed = MagicMock()
+        mock_embed = ipy.Embed(title="Base", description=base_link)
         mock_construct_embed.return_value = mock_embed
 
         # Execute
@@ -115,7 +115,7 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         mock_construct_embed.assert_called_once_with(
             mock_base, "Performance", names={"12345": "**[Builder](<https://discordapp.com/users/12345>)**"}, rating=None,
         )
-        self.assertIs(ctx.send.await_args.kwargs["embed"], mock_embed)
+        self.assertIn(base_link, ctx.send.await_args.kwargs["components"][0].components[0].content)
         self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
 
     @patch_sites(('elo_bot.extensions.base.submissions.validators.url', 'elo_bot.extensions.base.manage.validators.url', 'elo_bot.extensions.base.private.validators.url'))
@@ -235,7 +235,7 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
             return_value=[mock_base]
         )
 
-        mock_embed = MagicMock()
+        mock_embed = ipy.Embed(title="Base")
         mock_construct_embed.return_value = mock_embed
 
         # Execute
@@ -250,13 +250,13 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         )
         ctx.send.assert_called_once()
 
-        # Check components (district select, embed-type select, sort select, pagination)
+        # Check the combined card, district and sort selects, and pagination.
         call_args = ctx.send.call_args
         self.assertIn("components", call_args.kwargs)
         components = call_args.kwargs["components"]
         self.assertEqual(len(components), 4)
-        self.assertEqual(components[0].components[0].custom_id, "base_list_district_select")
-        self.assertEqual(components[1].components[0].custom_id, "base_list_embed_type_select")
+        self.assertIsInstance(components[0], ipy.ContainerComponent)
+        self.assertEqual(components[1].components[0].custom_id, "base_list_district_select")
         self.assertEqual(components[2].components[0].custom_id, "base_list_sort_select")
         page_number_button = components[3].components[1]
         self.assertEqual(page_number_button.style, ipy.ButtonStyle.SECONDARY)
@@ -282,7 +282,7 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         base = MagicMock()
         base.builder_id = None
         query.sort.return_value.skip.return_value.limit.return_value.to_list = AsyncMock(return_value=[base])
-        mock_construct_embed.return_value = MagicMock()
+        mock_construct_embed.return_value = ipy.Embed(title="Base")
 
         # When: the public base list is filtered by Elo Bot.
         await self.cog.base_view.callback.func(

@@ -474,22 +474,20 @@ class TestBaseTools(FinalMongoCase):
             pool = await HelperBasePool.get(f"Dragon Cliffs:{tier}")
             self.assertEqual((pool.picks, pool.review_revision), (0, 1))
 
-    async def test_view_toggle_does_not_follow_the_index_after_another_manager_approves(self):
+    async def test_defense_pager_does_not_follow_the_index_after_another_manager_approves(self):
         bases = await self.approval_catalog()
         view = self.context(user=55)
         await self.cog.base_view.callback.func(self.cog, view, quality="Good", base=bases[0].link)
         original = view.send.await_args.kwargs
-        self.assertIn(bases[0].link, original["embed"].description)
+        self.assertIn(bases[0].link, original["components"][0].components[0].content)
         click = self.approval_click(await self.approval_card())
         await self.cog.tier_review_approve.callback.func(self.cog, click)
         self.assertEqual((await BaseLayout.get(bases[0].id)).quality, "Great")
         toggle = private_reply_context(self.context(ipy.ComponentContext, user=55))
         toggle.message.interaction.user = 55
         toggle.message.components = original["components"]
-        toggle.message.embeds = [original["embed"]]
-        toggle.custom_id = original["components"][1].components[0].custom_id
-        toggle.values = ["Defense Log"]
-        await self.cog.base_list_embed_type_select.callback.func(self.cog, toggle)
+        toggle.custom_id = original["components"][1].components[2].custom_id
+        await self.cog.base_defense_page.callback.func(self.cog, toggle)
         toggle.edit_origin.assert_not_awaited()
         self.assertIn("no longer on this page", private_reply(toggle))
 

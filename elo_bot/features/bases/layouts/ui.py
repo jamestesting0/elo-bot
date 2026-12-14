@@ -255,10 +255,10 @@ def _iter_message_components(components):
         yield from getattr(row, "components", [])
 
 
-def _parse_base_list_id(custom_id: str) -> tuple[str, int, str, str, str, str]:
+def _parse_base_list_id(custom_id: str) -> tuple[str, int, str, str, str]:
     """Read a pager button's state; buttons sent before sorting existed keep the original order."""
-    _, district, index, embed_type, base_quality, builder_id, *sort = custom_id.split("|")
-    return district, int(index), embed_type, base_quality, builder_id, sort[0] if sort else DEFAULT_BASE_LIST_SORT
+    _, district, index, _, base_quality, builder_id, *sort = custom_id.split("|")
+    return district, int(index), base_quality, builder_id, sort[0] if sort else DEFAULT_BASE_LIST_SORT
 
 
 def _parse_base_list_state(components):
@@ -270,7 +270,7 @@ def _parse_base_list_state(components):
 
 
 def _build_base_list_components(
-        district: str, index: int, embed_type: str, base_quality: str, builder_id: str, total: int, sort: str,
+        district: str, index: int, base_quality: str, builder_id: str, total: int, sort: str,
 ):
     district_select = ipy.StringSelectMenu(
         ipy.StringSelectOption(label="All Districts", value="Any", default=district == "Any"),
@@ -279,12 +279,6 @@ def _build_base_list_components(
         placeholder="📊 Select the district type",
         custom_id="base_list_district_select",
     )
-    embed_type_select = ipy.StringSelectMenu(
-        ipy.StringSelectOption(label="Performance", value="Performance", default=embed_type == "Performance"),
-        ipy.StringSelectOption(label="Defenses", value="Defense Log", default=embed_type == "Defense Log"),
-        placeholder="📄 Select a view",
-        custom_id="base_list_embed_type_select",
-    )
     sort_select = ipy.StringSelectMenu(
         *(ipy.StringSelectOption(label=label, value=value, default=sort == value,
                                  description="Default" if value == DEFAULT_BASE_LIST_SORT else None)
@@ -292,7 +286,9 @@ def _build_base_list_components(
         placeholder="↕️ Sort the bases",
         custom_id="base_list_sort_select",
     )
-    state = f"{district}|{index}|{embed_type}|{base_quality}|{builder_id}|{sort}"
+    # Keep the view slot so existing buttons and jump modals use the same format.
+    filters = f"Performance|{base_quality}|{builder_id}|{sort}"
+    state = f"{district}|{index}|{filters}"
     left_button = ipy.Button(
         style=ipy.ButtonStyle.PRIMARY,
         label="◀️️",
@@ -302,7 +298,7 @@ def _build_base_list_components(
     page_number_button = build_page_button(
         index + 1,
         total,
-        f"base_page|{district}|{embed_type}|{base_quality}|{builder_id}|{sort}",
+        f"base_page|{district}|{filters}",
     )
     right_button = ipy.Button(
         style=ipy.ButtonStyle.PRIMARY,
@@ -312,7 +308,6 @@ def _build_base_list_components(
     )
     return [
         ipy.ActionRow(district_select),
-        ipy.ActionRow(embed_type_select),
         ipy.ActionRow(sort_select),
         ipy.ActionRow(left_button, page_number_button, right_button),
     ]

@@ -21,7 +21,7 @@ from elo_bot.discord.pagination import (
 )
 from elo_bot.extensions.base.groups import BASE_QUALITY_CHOICES
 from elo_bot.features.bases.layouts.list_view import (
-    BaseListPayload, BaseListState, base_defense_components, base_list_card, defense_page_count, displayed_base_link,
+    BaseListPayload, BaseListState, base_list_components, defense_page_count, defense_records,
 )
 from elo_bot.features.bases.layouts.queries import (
     DEFAULT_BASE_LIST_SORT, ELO_SORTS, BaseExtractionAutocompleteRow, _one_listed_base, locate_base, visible_bases,
@@ -32,7 +32,7 @@ from elo_bot.features.bases.layouts.ui import (
     _build_base_list_components,
     _parse_base_list_id,
     _parse_base_list_state,
-    base_embed_names,
+    _base_names,
     construct_base_embed,
     send_base_choices,
 )
@@ -58,26 +58,21 @@ class BaseListCommands:
             snapshot: RatingSnapshot | None = None,
     ) -> BaseListPayload:
         rows = _build_base_list_components(
-            state.district, state.index, state.embed_type, state.quality, state.builder_id, state.total, state.sort,
+            state.district, state.index, state.quality, state.builder_id, state.total, state.sort,
         )
         message = ctx.message if isinstance(ctx, (ipy.ComponentContext, ipy.ModalContext)) else None
-        has_card = message and any(isinstance(item, ipy.ContainerComponent) for item in message.components or [])
         guild = await member_guild(ctx)
-        if state.embed_type == "Defense Log":
-            components = await base_defense_components(guild, base, defense_page)
-        else:
-            names = await base_embed_names(guild, base, state.embed_type)
-            if base.records and state.sort not in ELO_SORTS:
-                snapshot = await self._list_ratings()
-            rating = snapshot.ratings.get(base.id) if snapshot else None
-            embed = construct_base_embed(base, state.embed_type, names=names, rating=rating)
-            if base.records and snapshot is None:
-                embed.fields[-1].value += "\nBase Elo is temporarily unavailable."
-            elif rating and snapshot.stale:
-                embed.fields[-1].value += f"\nCached rating from <t:{snapshot.built_at}:R>."
-            if not has_card:
-                return {"embed": embed, "components": [*rows]}
-            components = [base_list_card(embed, base.image_url)]
+        page, records = defense_records(base, defense_page)
+        names = await _base_names(guild, base.builder_id, {record[0] for record in records})
+        if base.records and state.sort not in ELO_SORTS:
+            snapshot = await self._list_ratings()
+        rating = snapshot.ratings.get(base.id) if snapshot else None
+        embed = construct_base_embed(base, "Performance", names=names, rating=rating)
+        if base.records and snapshot is None:
+            embed.fields[-1].value += "\nBase Elo is temporarily unavailable."
+        elif rating and snapshot.stale:
+            embed.fields[-1].value += f"\nCached rating from <t:{snapshot.built_at}:R>."
+        components = base_list_components(embed, base, names, records, page)
 
         payload: BaseListPayload = {"components": [*components, *rows], "allowed_mentions": ipy.AllowedMentions.none()}
         if message and message.embeds:
@@ -135,7 +130,7 @@ class BaseListCommands:
         if selected is None:
             await ctx.send(f"{ERROR_EMOJI} No matching bases found.", ephemeral=hidden)
             return
-        state = BaseListState(district, index, "Performance", quality, builder_id, sort, total)
+        state = BaseListState(district, index, quality, builder_id, sort, total)
         await ctx.send(ephemeral=hidden, **await self._base_list_payload(ctx, selected, state, snapshot=snapshot))
 
     @base_view.autocomplete(option_name="base")
@@ -162,7 +157,7 @@ class BaseListCommands:
             return
         await ctx.defer(edit_origin=True)
 
-        district, index, embed_type, base_quality, builder_id, sort = _parse_base_list_id(ctx.custom_id)
+        district, index, base_quality, builder_id, sort = _parse_base_list_id(ctx.custom_id)
         index += step
         query = await visible_bases(self.bot, ctx.author, district, base_quality, builder_id)
         snapshot = await self._list_ratings() if sort in ELO_SORTS else None
@@ -184,7 +179,7 @@ class BaseListCommands:
             await reply_privately(ctx, f"{ERROR_EMOJI} This page no longer exists.")
             return
 
-        state = BaseListState(district, index, embed_type, base_quality, builder_id, sort, total)
+        state = BaseListState(district, index, base_quality, builder_id, sort, total)
         await ctx.edit_origin(**await self._base_list_payload(ctx, base, state, snapshot=snapshot))
 
     @ipy.component_callback(re.compile(r"^base_defense\|[^|]+\|[0-9]+\|(newer|older|jump)$"))
@@ -211,12 +206,9 @@ class BaseListCommands:
 
         _, base_id, page, _ = ctx.custom_id.split("|")
         try:
-            district, index, embed_type, base_quality, builder_id, sort = _parse_base_list_state(ctx.message.components)
+            district, index, base_quality, builder_id, sort = _parse_base_list_state(ctx.message.components)
         except ValueError:
             await reply_privately(ctx, f"{ERROR_EMOJI} The paginated message is no longer available.")
-            return
-        if embed_type != "Defense Log":
-            await reply_privately(ctx, f"{ERROR_EMOJI} Select **Defenses** to browse the log.")
             return
 
         query = await visible_bases(self.bot, ctx.author, district, base_quality, builder_id)
@@ -226,7 +218,7 @@ class BaseListCommands:
             await reply_privately(ctx, f"{ERROR_EMOJI} This base is no longer on this page.")
             return
 
-        state = BaseListState(district, index, embed_type, base_quality, builder_id, sort, total)
+        state = BaseListState(district, index, base_quality, builder_id, sort, total)
         if page_number is None:
             await ctx.edit_origin(**await self._base_list_payload(ctx, base, state, defense_page=int(page)))
             return
@@ -260,7 +252,7 @@ class BaseListCommands:
             return
         await ctx.defer(edit_origin=True)
 
-        _, district, embed_type, base_quality, builder_id, *sort = ctx.custom_id.split("|")
+        _, district, _, base_quality, builder_id, *sort = ctx.custom_id.split("|")
         sort = sort[0] if sort else DEFAULT_BASE_LIST_SORT
         query = await visible_bases(self.bot, ctx.author, district, base_quality, builder_id)
 
@@ -282,7 +274,7 @@ class BaseListCommands:
             await reply_privately(ctx, f"{ERROR_EMOJI} This page no longer exists.")
             return
 
-        state = BaseListState(district, index, embed_type, base_quality, builder_id, sort, total)
+        state = BaseListState(district, index, base_quality, builder_id, sort, total)
         await ctx.edit("@original", **await self._base_list_payload(ctx, base, state, snapshot=snapshot))
 
     @ipy.component_callback("base_list_district_select")
@@ -294,7 +286,7 @@ class BaseListCommands:
         await ctx.defer(edit_origin=True)
 
         district = ctx.values[0]
-        _, _, embed_type, base_quality, builder_id, sort = _parse_base_list_state(ctx.message.components)
+        _, _, base_quality, builder_id, sort = _parse_base_list_state(ctx.message.components)
         query = await visible_bases(self.bot, ctx.author, district, base_quality, builder_id)
         snapshot = await self._list_ratings() if sort in ELO_SORTS else None
         base, total = await _one_listed_base(query, 0, sort, snapshot=snapshot)
@@ -308,27 +300,7 @@ class BaseListCommands:
             await reply_privately(ctx, msg)
             return
 
-        state = BaseListState(district, 0, embed_type, base_quality, builder_id, sort, total)
-        await ctx.edit_origin(**await self._base_list_payload(ctx, base, state, snapshot=snapshot))
-
-    @ipy.component_callback("base_list_embed_type_select")
-    async def base_list_embed_type_select(self, ctx: ipy.ComponentContext):
-        if not _owns_base_list(ctx):
-            await ctx.send(f"{ERROR_EMOJI} You cannot interact with another user's components.",
-                           ephemeral=True)
-            return
-        await ctx.defer(edit_origin=True)
-
-        embed_type = ctx.values[0]
-        district, index, _, base_quality, builder_id, sort = _parse_base_list_state(ctx.message.components)
-        query = await visible_bases(self.bot, ctx.author, district, base_quality, builder_id)
-        snapshot = await self._list_ratings() if sort in ELO_SORTS else None
-        base, total = await _one_listed_base(query, index, sort, snapshot=snapshot)
-        if base is None or base.link != displayed_base_link(ctx.message):
-            await reply_privately(ctx, f"{ERROR_EMOJI} This base is no longer on this page.")
-            return
-
-        state = BaseListState(district, index, embed_type, base_quality, builder_id, sort, total)
+        state = BaseListState(district, 0, base_quality, builder_id, sort, total)
         await ctx.edit_origin(**await self._base_list_payload(ctx, base, state, snapshot=snapshot))
 
     @ipy.component_callback("base_list_sort_select")
@@ -340,7 +312,7 @@ class BaseListCommands:
         await ctx.defer(edit_origin=True)
 
         sort = ctx.values[0]
-        district, _, embed_type, base_quality, builder_id, _ = _parse_base_list_state(ctx.message.components)
+        district, _, base_quality, builder_id, _ = _parse_base_list_state(ctx.message.components)
         query = await visible_bases(self.bot, ctx.author, district, base_quality, builder_id)
         snapshot = await self._list_ratings() if sort in ELO_SORTS else None
         base, total = await _one_listed_base(query, 0, sort, snapshot=snapshot)
@@ -348,5 +320,5 @@ class BaseListCommands:
             await reply_privately(ctx, f"{ERROR_EMOJI} There are no matching bases anymore.")
             return
 
-        state = BaseListState(district, 0, embed_type, base_quality, builder_id, sort, total)
+        state = BaseListState(district, 0, base_quality, builder_id, sort, total)
         await ctx.edit_origin(**await self._base_list_payload(ctx, base, state, snapshot=snapshot))

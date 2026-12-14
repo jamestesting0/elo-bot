@@ -29,6 +29,8 @@ BASE_LIST_SORTS = {
     "recent": "Recently Attacked First",
     "newest": "Newest First",
     DEFAULT_BASE_LIST_SORT: "Oldest First",
+    "elo_hi": "Highest Elo First",
+    "elo_lo": "Lowest Elo First",
 }
 
 

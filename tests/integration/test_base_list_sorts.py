@@ -21,6 +21,9 @@ RECORDS = {
 EXPECTED_ORDERS = {
     "best": [2, 4, 5, 3, 6, 1],
     "worst": [6, 3, 5, 4, 2, 1],
+    # Without a rating snapshot all six bases use performance, including the empty base last.
+    "elo_hi": [2, 4, 5, 3, 6, 1],
+    "elo_lo": [6, 3, 5, 4, 2, 1],
     "most": [6, 3, 5, 2, 4, 1],
     "fewest": [1, 2, 4, 3, 5, 6],
     "recent": [3, 5, 6, 2, 4, 1],

@@ -136,7 +136,7 @@ def _category_menu(token: str, session: ReviewSession, category: int) -> ipy.Act
 def review_components(
         token: str, session: ReviewSession, category: int = SUMMARY, index: int = 0,
         base: BaseLayout | None = None, notice: str = "", *, builder: ipy.Member | None = None,
-        reviewer: ipy.Member | None = None,
+        reviewer: ipy.Member | None = None, completed: bool = False,
 ) -> list[ipy.BaseComponent]:
     report = session.report
     rows = session.rows(category)
@@ -144,7 +144,7 @@ def review_components(
     title = row.layout.district if row else "Base Tier Review"
     header = [f"## {title}"]
     if row is None:
-        header.append(_summary(session, completed=bool(notice) and not report.proposals))
+        header.append(_summary(session, completed=completed and not report.proposals))
     elif report.season is not None:
         header.append(f"Through Season {report.season} · Read-only")
     contents = []

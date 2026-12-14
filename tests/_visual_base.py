@@ -4,9 +4,11 @@ from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import interactions as ipy
 
 import elo_bot.extensions.base.leaderboard as leaderboard_module
 import elo_bot.extensions.base.manage as manage_module
+import elo_bot.extensions.base.review as review_module
 from elo_bot.config.presentation import ASSETS_URL
 from elo_bot.core.base_review import ApprovedMove, Proposal, Review, ReviewLayout
 from elo_bot.db import BaseLayout
@@ -75,6 +77,25 @@ def base_defense_log() -> dict:
                   components=components, ephemeral=True, names=USERS)
 
 
+def approval_receipt(*, failed_edit=False) -> dict:
+    layout = ReviewLayout("000000000000000000000001", "Barbarian Camp", "Great", (), frozenset())
+    row = Proposal(layout, "Good", 14, 2.60, 2.56, 2.19, 0.06, historical=True, pool_sizes=(44, 51))
+    report = Review(None, 123, 32, (row,))
+    token = "0123456789abcdef"
+    cog = BaseCommands(MagicMock())
+    cog._tier_reviews[token] = ReviewSession(1, NOW, report, displayed=(1, layout.id, LINK, 0))
+    cog._base_ratings.review_scores = AsyncMock(return_value={})
+    ctx = MagicMock(defer=AsyncMock(), send=AsyncMock(), edit_origin=AsyncMock(), responded=True)
+    ctx.author.id = 1
+    ctx.custom_id = f"tier_approve|{token}|1|0|{layout.id}"
+    if failed_edit:
+        ctx.edit_origin.side_effect = ipy.errors.HTTPException(MagicMock(status=503), {"message": "Unavailable"})
+    with patch.object(review_module, "apply_review_action", return_value=replace(report, proposals=())):
+        asyncio.run(cog.tier_review_approve.callback.func(cog, ctx))
+    title = "Approval saved, card unavailable" if failed_edit else "Approval saved"
+    return screen(title, "/base review · Approve", call=ctx.send.await_args)
+
+
 def tier_review(category: int | None = None) -> dict:
     layout = ReviewLayout("000000000000000000000001", "Barbarian Camp", "Great", (), frozenset())
     rows = (
@@ -124,5 +145,7 @@ SCREENS = {
     "base_tier_blocked": lambda: tier_review(2),
     "base_tier_declined": lambda: tier_review(3),
     "base_tier_approved": lambda: tier_review(4),
+    "base_approval_receipt": approval_receipt,
+    "base_approval_refresh_failed": lambda: approval_receipt(failed_edit=True),
     "fingerprint_extract_refusal": fingerprint_extract_refusal,
 }

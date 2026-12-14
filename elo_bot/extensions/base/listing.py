@@ -24,8 +24,9 @@ from elo_bot.features.bases.layouts.list_view import (
     BaseListPayload, BaseListState, base_defense_components, base_list_card, defense_page_count, displayed_base_link,
 )
 from elo_bot.features.bases.layouts.queries import (
-    DEFAULT_BASE_LIST_SORT, BaseExtractionAutocompleteRow, _one_listed_base, locate_base, visible_bases,
+    DEFAULT_BASE_LIST_SORT, ELO_SORTS, BaseExtractionAutocompleteRow, _one_listed_base, locate_base, visible_bases,
 )
+from elo_bot.features.bases.layouts.ratings import RatingSnapshot
 from elo_bot.features.bases.layouts.ui import (
     BASE_LIST_SORTS,
     _build_base_list_components,
@@ -45,9 +46,16 @@ def _owns_base_list(ctx: ipy.ComponentContext | ipy.ModalContext) -> bool:
 class BaseListCommands:
     base = groups.base
 
+    async def _list_ratings(self) -> RatingSnapshot | None:
+        try:
+            return await self._base_ratings.load()
+        except PyMongoError:
+            return None
+
     async def _base_list_payload(
             self, ctx: ipy.SlashContext | ipy.ComponentContext | ipy.ModalContext,
             base: BaseLayout, state: BaseListState, *, defense_page: int = 0,
+            snapshot: RatingSnapshot | None = None,
     ) -> BaseListPayload:
         rows = _build_base_list_components(
             state.district, state.index, state.embed_type, state.quality, state.builder_id, state.total, state.sort,
@@ -59,16 +67,11 @@ class BaseListCommands:
             components = await base_defense_components(guild, base, defense_page)
         else:
             names = await base_embed_names(guild, base, state.embed_type)
-            snapshot = None
-            unavailable = False
-            if base.records:
-                try:
-                    snapshot = await self._base_ratings.load()
-                except PyMongoError:
-                    unavailable = True
+            if base.records and state.sort not in ELO_SORTS:
+                snapshot = await self._list_ratings()
             rating = snapshot.ratings.get(base.id) if snapshot else None
             embed = construct_base_embed(base, state.embed_type, names=names, rating=rating)
-            if unavailable:
+            if base.records and snapshot is None:
                 embed.fields[-1].value += "\nBase Elo is temporarily unavailable."
             elif rating and snapshot.stale:
                 embed.fields[-1].value += f"\nCached rating from <t:{snapshot.built_at}:R>."
@@ -123,16 +126,17 @@ class BaseListCommands:
             builder = ctx.author
         builder_id = str(builder.id) if builder else "Any"
         query = await visible_bases(self.bot, ctx.author, district, quality, builder_id)
+        snapshot = await self._list_ratings() if sort in ELO_SORTS else None
         if base:
-            selected, index, total = await locate_base(query, base.strip(), sort)
+            selected, index, total = await locate_base(query, base.strip(), sort, snapshot=snapshot)
         else:
             index = 0
-            selected, total = await _one_listed_base(query, index, sort)
+            selected, total = await _one_listed_base(query, index, sort, snapshot=snapshot)
         if selected is None:
             await ctx.send(f"{ERROR_EMOJI} No matching bases found.", ephemeral=hidden)
             return
         state = BaseListState(district, index, "Performance", quality, builder_id, sort, total)
-        await ctx.send(ephemeral=hidden, **await self._base_list_payload(ctx, selected, state))
+        await ctx.send(ephemeral=hidden, **await self._base_list_payload(ctx, selected, state, snapshot=snapshot))
 
     @base_view.autocomplete(option_name="base")
     async def base_view_autocomplete(self, ctx: ipy.AutocompleteContext):
@@ -161,7 +165,8 @@ class BaseListCommands:
         district, index, embed_type, base_quality, builder_id, sort = _parse_base_list_id(ctx.custom_id)
         index += step
         query = await visible_bases(self.bot, ctx.author, district, base_quality, builder_id)
-        base, total = await _one_listed_base(query, index, sort)
+        snapshot = await self._list_ratings() if sort in ELO_SORTS else None
+        base, total = await _one_listed_base(query, index, sort, snapshot=snapshot)
         if total == 0:
             text = "No matching bases remain."
             if any(isinstance(item, ipy.ContainerComponent) for item in ctx.message.components or []):
@@ -174,13 +179,13 @@ class BaseListCommands:
         valid_index = clamp_page(index + 1, total) - 1
         if valid_index != index:
             index = valid_index
-            base, total = await _one_listed_base(query, index, sort, total=total)
+            base, total = await _one_listed_base(query, index, sort, total=total, snapshot=snapshot)
         if base is None:
             await reply_privately(ctx, f"{ERROR_EMOJI} This page no longer exists.")
             return
 
         state = BaseListState(district, index, embed_type, base_quality, builder_id, sort, total)
-        await ctx.edit_origin(**await self._base_list_payload(ctx, base, state))
+        await ctx.edit_origin(**await self._base_list_payload(ctx, base, state, snapshot=snapshot))
 
     @ipy.component_callback(re.compile(r"^base_defense\|[^|]+\|[0-9]+\|(newer|older|jump)$"))
     async def base_defense_page(self, ctx: ipy.ComponentContext):
@@ -215,7 +220,8 @@ class BaseListCommands:
             return
 
         query = await visible_bases(self.bot, ctx.author, district, base_quality, builder_id)
-        base, total = await _one_listed_base(query, index, sort)
+        snapshot = await self._list_ratings() if sort in ELO_SORTS else None
+        base, total = await _one_listed_base(query, index, sort, snapshot=snapshot)
         if base is None or str(base.id) != base_id:
             await reply_privately(ctx, f"{ERROR_EMOJI} This base is no longer on this page.")
             return
@@ -270,13 +276,14 @@ class BaseListCommands:
             return
 
         index = page - 1
-        base, total = await _one_listed_base(query, index, sort, total=total)
+        snapshot = await self._list_ratings() if sort in ELO_SORTS else None
+        base, total = await _one_listed_base(query, index, sort, total=total, snapshot=snapshot)
         if base is None:
             await reply_privately(ctx, f"{ERROR_EMOJI} This page no longer exists.")
             return
 
         state = BaseListState(district, index, embed_type, base_quality, builder_id, sort, total)
-        await ctx.edit("@original", **await self._base_list_payload(ctx, base, state))
+        await ctx.edit("@original", **await self._base_list_payload(ctx, base, state, snapshot=snapshot))
 
     @ipy.component_callback("base_list_district_select")
     async def base_list_district_select(self, ctx: ipy.ComponentContext):
@@ -289,7 +296,8 @@ class BaseListCommands:
         district = ctx.values[0]
         _, _, embed_type, base_quality, builder_id, sort = _parse_base_list_state(ctx.message.components)
         query = await visible_bases(self.bot, ctx.author, district, base_quality, builder_id)
-        base, total = await _one_listed_base(query, 0, sort)
+        snapshot = await self._list_ratings() if sort in ELO_SORTS else None
+        base, total = await _one_listed_base(query, 0, sort, snapshot=snapshot)
         if base is None:
             msg = f"{ERROR_EMOJI} No bases found for `{district}`"
             if base_quality != "Any":
@@ -301,7 +309,7 @@ class BaseListCommands:
             return
 
         state = BaseListState(district, 0, embed_type, base_quality, builder_id, sort, total)
-        await ctx.edit_origin(**await self._base_list_payload(ctx, base, state))
+        await ctx.edit_origin(**await self._base_list_payload(ctx, base, state, snapshot=snapshot))
 
     @ipy.component_callback("base_list_embed_type_select")
     async def base_list_embed_type_select(self, ctx: ipy.ComponentContext):
@@ -314,13 +322,14 @@ class BaseListCommands:
         embed_type = ctx.values[0]
         district, index, _, base_quality, builder_id, sort = _parse_base_list_state(ctx.message.components)
         query = await visible_bases(self.bot, ctx.author, district, base_quality, builder_id)
-        base, total = await _one_listed_base(query, index, sort)
+        snapshot = await self._list_ratings() if sort in ELO_SORTS else None
+        base, total = await _one_listed_base(query, index, sort, snapshot=snapshot)
         if base is None or base.link != displayed_base_link(ctx.message):
             await reply_privately(ctx, f"{ERROR_EMOJI} This base is no longer on this page.")
             return
 
         state = BaseListState(district, index, embed_type, base_quality, builder_id, sort, total)
-        await ctx.edit_origin(**await self._base_list_payload(ctx, base, state))
+        await ctx.edit_origin(**await self._base_list_payload(ctx, base, state, snapshot=snapshot))
 
     @ipy.component_callback("base_list_sort_select")
     async def base_list_sort_select(self, ctx: ipy.ComponentContext):
@@ -333,10 +342,11 @@ class BaseListCommands:
         sort = ctx.values[0]
         district, _, embed_type, base_quality, builder_id, _ = _parse_base_list_state(ctx.message.components)
         query = await visible_bases(self.bot, ctx.author, district, base_quality, builder_id)
-        base, total = await _one_listed_base(query, 0, sort)
+        snapshot = await self._list_ratings() if sort in ELO_SORTS else None
+        base, total = await _one_listed_base(query, 0, sort, snapshot=snapshot)
         if base is None:
             await reply_privately(ctx, f"{ERROR_EMOJI} There are no matching bases anymore.")
             return
 
         state = BaseListState(district, 0, embed_type, base_quality, builder_id, sort, total)
-        await ctx.edit_origin(**await self._base_list_payload(ctx, base, state))
+        await ctx.edit_origin(**await self._base_list_payload(ctx, base, state, snapshot=snapshot))

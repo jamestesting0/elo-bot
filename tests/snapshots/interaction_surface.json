@@ -22808,6 +22808,16 @@
           "name": "Oldest First",
           "name_localizations": null,
           "value": "oldest"
+         },
+         {
+          "name": "Highest Base Elo First",
+          "name_localizations": null,
+          "value": "elo_hi"
+         },
+         {
+          "name": "Lowest Base Elo First",
+          "name_localizations": null,
+          "value": "elo_lo"
          }
         ],
         "description": "The order of the bases",
@@ -27262,6 +27272,16 @@
           "name": "Oldest First",
           "name_localizations": null,
           "value": "oldest"
+         },
+         {
+          "name": "Highest Base Elo First",
+          "name_localizations": null,
+          "value": "elo_hi"
+         },
+         {
+          "name": "Lowest Base Elo First",
+          "name_localizations": null,
+          "value": "elo_lo"
          }
         ],
         "description": "The order of the bases",

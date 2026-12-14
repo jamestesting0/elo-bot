@@ -1,16 +1,23 @@
-from typing import Final
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Final
 
 import interactions as ipy
 from beanie import PydanticObjectId
 from beanie.odm.queries.find import FindMany
 from pydantic import BaseModel, ConfigDict, Field
 
+from elo_bot.core.base_elo import display_base_elo
 from elo_bot.core.performance import performance_rank
 from elo_bot.config.ids import LVL1_ROLES
 from elo_bot.core.match_results import is_match_finished
 from elo_bot.db import BaseLayout, Match
 
+if TYPE_CHECKING:
+    from elo_bot.features.bases.layouts.ratings import RatingSnapshot
+
 DEFAULT_BASE_LIST_SORT = "oldest"
+ELO_SORTS = {"elo_hi": -1, "elo_lo": 1}
 MIN_RANKED_BASE_DEFENSES: Final = 6
 _ID_ORDERS = {"oldest": "+_id", "newest": "-_id"}
 
@@ -40,12 +47,13 @@ class BaseListRow(BaseModel):
     model_config = ConfigDict(frozen=True)
     id: PydanticObjectId = Field(alias="_id")
     entries: int
+    seed: float | None = None
     stars: float | None = None
     destruction: float | None = None
     latest_attack: float | None = None
 
     class Settings:
-        projection = {"_id": 1, "entries": 1, "stars": 1, "destruction": 1, "latest_attack": 1}
+        projection = {"_id": 1, "entries": 1, "seed": 1, "stars": 1, "destruction": 1, "latest_attack": 1}
 
 
 def _record_values(position: int) -> dict:
@@ -80,8 +88,15 @@ def base_performance(records: list) -> tuple[float, float]:
     )
 
 
-def _list_order(sort: str, row: BaseListRow) -> tuple:
+def _list_order(sort: str, row: BaseListRow, snapshot: RatingSnapshot | None = None) -> tuple:
     """Bases without the sorted value come last; equal bases keep the order they were added in."""
+    if sort in ELO_SORTS:
+        if not row.entries:
+            elo = display_base_elo(row.seed) if row.seed is not None else None
+        else:
+            rating = snapshot.ratings.get(row.id) if snapshot else None
+            elo = rating.elo if rating else None
+        return elo is None, ELO_SORTS[sort] * (elo or 0), row.id
     if sort in ("best", "worst"):
         if not row.entries:
             return 1, 0.0, 0.0, row.id
@@ -98,14 +113,17 @@ def _list_order(sort: str, row: BaseListRow) -> tuple:
     raise ValueError(f"Unknown base list sort: {sort}")
 
 
-async def _ranked_rows(query: FindMany[BaseLayout], sort: str) -> list[BaseListRow]:
-    rows = await query.aggregate([_LIST_SORT_FIELDS], projection_model=BaseListRow).to_list()
-    rows.sort(key=lambda row: _list_order(sort, row))
+async def _ranked_rows(query: FindMany[BaseLayout], sort: str, snapshot: RatingSnapshot | None) -> list[BaseListRow]:
+    fields = _LIST_SORT_FIELDS
+    if sort in ELO_SORTS:
+        fields = {"$project": {"entries": {"$size": "$records"}, "seed": "$elo_seed.rating"}}
+    rows = await query.aggregate([fields], projection_model=BaseListRow).to_list()
+    rows.sort(key=lambda row: _list_order(sort, row, snapshot))
     return rows
 
 
 async def locate_base(
-        query: FindMany[BaseLayout], value: str, sort: str,
+        query: FindMany[BaseLayout], value: str, sort: str, *, snapshot: RatingSnapshot | None = None,
 ) -> tuple[BaseLayout | None, int, int]:
     selector = {"_id": PydanticObjectId(value)} if PydanticObjectId.is_valid(value) else {"link": value}
     base = await query.clone().find(selector).first_or_none()
@@ -116,7 +134,7 @@ async def locate_base(
         index = await query.clone().find({"_id": {before: base.id}}).count()
         total = await query.count()
         return (base, index, total) if index < total else (None, 0, 0)
-    rows = await _ranked_rows(query, sort)
+    rows = await _ranked_rows(query, sort, snapshot)
     for index, row in enumerate(rows):
         if row.id == base.id:
             return base, index, len(rows)
@@ -125,9 +143,10 @@ async def locate_base(
 
 async def _one_listed_base(
         query: FindMany[BaseLayout], index: int, sort: str, *, total: int | None = None,
+        snapshot: RatingSnapshot | None = None,
 ) -> tuple[BaseLayout | None, int]:
     if sort not in _ID_ORDERS:
-        rows = await _ranked_rows(query, sort)
+        rows = await _ranked_rows(query, sort, snapshot)
         if not 0 <= index < len(rows):
             return None, len(rows)
         return await query.find(BaseLayout.id == rows[index].id).first_or_none(), len(rows)

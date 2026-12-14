@@ -22810,12 +22810,12 @@
           "value": "oldest"
          },
          {
-          "name": "Highest Base Elo First",
+          "name": "Highest Elo First",
           "name_localizations": null,
           "value": "elo_hi"
          },
          {
-          "name": "Lowest Base Elo First",
+          "name": "Lowest Elo First",
           "name_localizations": null,
           "value": "elo_lo"
          }
@@ -27274,12 +27274,12 @@
           "value": "oldest"
          },
          {
-          "name": "Highest Base Elo First",
+          "name": "Highest Elo First",
           "name_localizations": null,
           "value": "elo_hi"
          },
          {
-          "name": "Lowest Base Elo First",
+          "name": "Lowest Elo First",
           "name_localizations": null,
           "value": "elo_lo"
          }

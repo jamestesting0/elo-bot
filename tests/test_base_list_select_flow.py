@@ -43,7 +43,7 @@ LEADERBOARD_SELECT_IDS = {"district_type_select", "base_quality_select"}
 SORT_LABELS = [
     "Best Performance First", "Worst Performance First", "Most Entries First", "Fewest Entries First",
     "Recently Attacked First", "Newest First", "Oldest First",
-    "Highest Base Elo First", "Lowest Base Elo First",
+    "Highest Elo First", "Lowest Elo First",
 ]
 
 

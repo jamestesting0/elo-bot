@@ -229,8 +229,8 @@ def construct_base_embed(
                 summary = f"**Elo** `{rating.elo}`{suffix} · {summary}"
             rows = [
                 summary,
-                f"**Hitrate** `{stars:.2f}★ {destruction:.2f}%`",
-                " · ".join(f"{n}★ {rate}" for n, rate in enumerate(rates, 1)),
+                f"**Hitrate** `{stars:.2f}`{STAR_EMOJI} `{destruction:.2f}%`",
+                " · ".join(f"{n}{STAR_EMOJI} {rate}" for n, rate in enumerate(rates, 1)),
             ]
         else:
             rows = [f"{str(STAR_EMOJI) * n} Rate: {rate}" for n, rate in enumerate(rates, 1)]

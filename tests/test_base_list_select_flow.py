@@ -559,8 +559,9 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         self.cog._base_ratings.load.side_effect = PyMongoError()
         await self.cog.base_view.callback.func(self.cog, self._slash_ctx())
         self.assertEqual(self._card().components[1].content.splitlines(), [
-            "**Performance**", "2 entries", "**Hitrate** `1.50★ 80.00%`",
-            "1★ `50.00%` · 2★ `50.00%` · 3★ `0.00%`", "Elo is temporarily unavailable.",
+            "**Performance**", "2 entries", f"**Hitrate** `1.50`{STAR_EMOJI} `80.00%`",
+            f"1{STAR_EMOJI} `50.00%` · 2{STAR_EMOJI} `50.00%` · 3{STAR_EMOJI} `0.00%`",
+            "Elo is temporarily unavailable.",
         ])
         board, _ = await self.cog._leaderboard_page(base.district, base.quality, "Elo")
         self.assertEqual(board.description, "Elo is temporarily unavailable. Try again or select Hitrate.")
@@ -586,8 +587,8 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self._card().components[1].content.splitlines(), [
             "**Performance**",
             "**Elo** `1100` · 1 entry",
-            "**Hitrate** `1.00★ 70.00%`",
-            "1★ `100.00%` · 2★ `0.00%` · 3★ `0.00%`",
+            f"**Hitrate** `1.00`{STAR_EMOJI} `70.00%`",
+            f"1{STAR_EMOJI} `100.00%` · 2{STAR_EMOJI} `0.00%` · 3{STAR_EMOJI} `0.00%`",
         ])
         self.cog._base_ratings.load.assert_awaited_once()
         # Unrated bases 5 and 6 follow performance order after the four rated bases.
@@ -623,8 +624,8 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         self._assert_selects(**page, page=1, sort="best")
         self.assertEqual(self._shown_base_id(), 2)
         performance = self._card().components[1].content
-        self.assertIn("3★ `0.00%`", performance)
-        self.assertIn("**Hitrate** `1.00★ 50.00%`", performance)
+        self.assertIn(f"3{STAR_EMOJI} `0.00%`", performance)
+        self.assertIn(f"**Hitrate** `1.00`{STAR_EMOJI} `50.00%`", performance)
         right = self._component_ctx(custom_id=self._row(2).components[2].custom_id)
         await self.cog.base_right_button.callback.func(self.cog, right)
 
@@ -710,7 +711,8 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.message.components), 4)
         performance = card.components[1].content
         self.assertIn("10 entries", performance)
-        self.assertEqual(performance.splitlines()[-1], "1★ `0.00%` · 2★ `100.00%` · 3★ `0.00%`")
+        self.assertEqual(performance.splitlines()[-1],
+                         f"1{STAR_EMOJI} `0.00%` · 2{STAR_EMOJI} `100.00%` · 3{STAR_EMOJI} `0.00%`")
         self.assertLessEqual(sum(1 + len(row.components) for row in self.message.components)
                              + len(card.components[3].components), 40)
         self.assertLessEqual(sum(len(item.content) for item in card.components

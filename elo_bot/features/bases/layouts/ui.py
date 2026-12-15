@@ -186,11 +186,11 @@ def _base_details_embed(base: BaseLayout, names: dict[str, str], *, inline_detai
 
     expiration_ts = ipy.Timestamp.fromtimestamp(base.expiration_date)
     expiration_ts = expiration_ts.format(style=ipy.TimestampStyles.RelativeTime)
+    separator = " · " if inline_details else "\n"
 
     embed = ipy.Embed(
         title=f"**{base.district} Base**",
-        description=f"{format_base_link(base.link)}\n"
-                    f"*Expires {expiration_ts}*",
+        description=f"{format_base_link(base.link)}{separator}*Expires {expiration_ts}*",
         footer=ipy.EmbedFooter(text=FOOTER_TEXT, icon_url=footer_image()),
         color=embed_color()
     )

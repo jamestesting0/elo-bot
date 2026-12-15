@@ -266,9 +266,13 @@ def _review_inputs(data: ReviewData) -> tuple[list[ReviewLayout], dict[Pool, set
             previous = _defenses(base.model_copy(update={"records": past}), data.windows, hits,
                                  include_undated=data.archive is None, linked=linked)
         rows = _defenses(current, data.windows, hits, include_undated=data.archive is None, linked=linked)
+        entries = len(base.records) if data.archive is None else sum(
+            1 for record in base.records if isinstance(record, (list, tuple)) and len(record) >= 4
+            and type(record[3]) in (int, float) and record[3] < data.windows[-1].end
+        )
         bases.append(ReviewLayout(str(base.id), base.district, base.quality, rows, frozenset(excluded),
                                   revision, previous, base.declined_target if data.archive is None else None,
-                                  base.review_revision))
+                                  base.review_revision, entries=entries))
     return bases, demand
 
 

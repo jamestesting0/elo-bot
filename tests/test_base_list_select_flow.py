@@ -580,8 +580,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self._shown_base_id(), 4)
         self.assertEqual(self._row(2).components[1].label, "2/6")
         header = self._card().components[0].content
-        self.assertIn(bases[3].link, header)
-        self.assertIn("*Expires <t:2000000000:R>*", header)
+        self.assertIn(f"[Base Link]({bases[3].link}) · *Expires <t:2000000000:R>*", header.splitlines())
         self.assertIn(f"By: **[Member 111](<https://discordapp.com/users/111>)** · "
                       f"{BASE_QUALITY_EMOJIS['Excellent']} Excellent", header.splitlines())
         self.assertEqual(self._card().components[1].content.splitlines(), [

@@ -26,7 +26,8 @@ def card_text(payload):
 
 
 def menu(payload):
-    return next(part.components[0] for part in payload["components"][0].components
+    card, *rows = payload["components"]
+    return next(part.components[0] for part in (*card.components, *rows)
                 if isinstance(part, ipy.ActionRow) and isinstance(part.components[0], ipy.StringSelectMenu))
 
 
@@ -474,7 +475,7 @@ class TestBaseTools(FinalMongoCase):
         self.assertNotIn(bases[0].link, card_text(result))
         self.assertIn(bases[1].link, card_text(result))
         self.assertIn("🎖️ **Good** (9) → 🏅 **Great** (7)", card_text(result))
-        self.assertEqual(result["components"][1].components[1].label, "1/1")
+        self.assertEqual(result["components"][-1].components[1].label, "1/1")
         self.assertFalse(button(result, "1/1").disabled)
         self.assertEqual([o.label for o in menu(result).options if o.default], ["Worth Reviewing (1)"])
         replay = self.approval_click(detail)
@@ -549,7 +550,7 @@ class TestBaseTools(FinalMongoCase):
         await self.cog.base_view.callback.func(self.cog, view, base=target.link)
         performance = card_text(view.send.await_args.kwargs)
         elo = performance.split("Elo: `")[1].split("`")[0]
-        self.assertIn(f"**Stats**\nElo: `{elo}`\nAdjusted Hitrate: `2.64⭐`\n"
+        self.assertIn(f"**Stats**\nElo: `{elo}` · 8 entries\nAdjusted Hitrate: `2.64⭐`\n"
                       "Hitrate Cutoff: `1.91⭐`\n", card_text(detail))
         click = self.approval_click(detail)
         await self.cog.tier_review_approve.callback.func(self.cog, click)
@@ -600,7 +601,7 @@ class TestBaseTools(FinalMongoCase):
         ctx = self.context()
         await self.cog.base_review.callback.func(self.cog, ctx, season=1, direction="Promotions")
         detail = await self.open_category(ctx.send.await_args.kwargs, "0")
-        self.assertIn(f"Elo: `{original}`", card_text(detail))
+        self.assertIn(f"Elo: `{original}` · 8 entries", card_text(detail))
         self.assertEqual((await self.cog._base_ratings.load()).ratings[target.id].elo, current)
 
     async def test_archive_has_defenses_but_no_approval(self):
@@ -681,7 +682,7 @@ class TestBaseTools(FinalMongoCase):
         with patch("elo_bot.features.bases.layouts.ratings._inputs", side_effect=PyMongoError("read failed")), \
                 self.assertLogs(level="WARNING"):
             detail = await self.approval_card()
-        self.assertIn("Elo: Unavailable\nAdjusted Hitrate:", card_text(detail))
+        self.assertIn("Elo: Unavailable · 8 entries\nAdjusted Hitrate:", card_text(detail))
         self.assertFalse(button(detail, "Approve").disabled)
 
     async def test_pending_eighth_defense_does_not_create_an_approvable_suggestion(self):
@@ -755,8 +756,9 @@ class TestBaseTools(FinalMongoCase):
             await self.cog.base_review.callback.func(self.cog, ctx, district="Dragon Cliffs")
         self.assertEqual(len(ctx.send.await_args.kwargs["components"]), 1)
         detail = await self.open_category(ctx.send.await_args.kwargs, "1")
-        card, pager = detail["components"]
+        card, selector, pager = detail["components"]
         self.assertIsInstance(card, ipy.ContainerComponent)
+        self.assertIsInstance(selector.components[0], ipy.StringSelectMenu)
         self.assertIsInstance(pager, ipy.ActionRow)
         page_button = pager.components[1]
         self.assertEqual(page_button.label, "1/26")
@@ -778,7 +780,7 @@ class TestBaseTools(FinalMongoCase):
             result = modal.edit.await_args.kwargs
             self.assertIn(bases[expected].link, card_text(result))
             self.assertEqual([o.label for o in menu(result).options if o.default], ["Worth Reviewing (26)"])
-            prev, counter, following = result["components"][1].components
+            prev, counter, following = result["components"][-1].components
             self.assertEqual((prev.disabled, counter.label, following.disabled),
                              (value == "1", f"{value}/26", value == "26"))
         for value, manager, user in [("27", True, 11), ("0", True, 11), ("2", False, 11), ("2", True, 22)]:

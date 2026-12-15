@@ -39,6 +39,7 @@ class ReviewLayout:
     previous_defenses: tuple[Defense, ...] = ()
     declined_target: str | None = None
     review_revision: int = 0
+    entries: int = 0
 
 
 @dataclass(frozen=True, slots=True)

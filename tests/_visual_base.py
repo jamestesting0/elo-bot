@@ -103,7 +103,7 @@ def approval_receipt(*, failed_edit=False) -> dict:
 
 
 def tier_review(category: int | None = None) -> dict:
-    layout = ReviewLayout("000000000000000000000001", "Barbarian Camp", "Great", (), frozenset())
+    layout = ReviewLayout("000000000000000000000001", "Barbarian Camp", "Great", (), frozenset(), entries=14)
     rows = (
         Proposal(layout, "Excellent", 9, 1.78, 1.82, 2.20, 0.11, consistent=9, pool_sizes=(44, 24)),
         Proposal(layout, "Good", 14, 2.60, 2.56, 2.19, 0.06, historical=True, pool_sizes=(44, 51)),

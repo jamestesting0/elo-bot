@@ -91,7 +91,10 @@ def _details(row: ReviewEntry, base: BaseLayout, builder: ipy.Member | None, elo
         at = row.at if approved else base.declined_at
         when = f" · <t:{int(at)}:R>" if at else ""
         lines.append(f"{'Approved' if approved else 'Declined'} by {who}{when}")
-    lines.extend(["", "**Stats**", f"Elo: `{elo}`" if elo is not None else "Elo: Unavailable"])
+    entries = row.layout.entries
+    count = "1 entry" if entries == 1 else f"{entries:,} entries"
+    score = f"`{elo}`" if elo is not None else "Unavailable"
+    lines.extend(["", "**Stats**", f"Elo: {score} · {count}"])
     if approved:
         if row.blocked:
             lines.extend(["", f"**Undo blocked** · {row.blocked}"])
@@ -151,7 +154,7 @@ def review_components(
     if notice:
         contents.append(ipy.TextDisplayComponent(notice))
     contents.append(ipy.TextDisplayComponent("\n".join(header)))
-    if report.entries:
+    if not row and report.entries:
         contents.append(_category_menu(token, session, category))
     prefix = f"tier_review|{token}|{category}"
     if row:
@@ -192,4 +195,4 @@ def review_components(
         ipy.Button(style=ipy.ButtonStyle.PRIMARY, label="▶️", disabled=index + 1 == len(rows),
                    custom_id=f"{prefix}|{index + 1}|next"),
     )
-    return [card, pager]
+    return [card, _category_menu(token, session, category), pager]

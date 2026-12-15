@@ -393,7 +393,7 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
   recently attacked, newest, and oldest (the default, the only option with a description: `Default`). Picking a
   sort returns to page 1, and the pager keeps it.
   Bases without the sorted value (no entries, or no attack time) come last; ties keep the order bases were added.
-  Below the base link and expiration, show `By: <builder> · <quality emoji> <quality>` on one line.
+  Show `Base Link · *Expires <relative time>*` on one line, then `By: <builder> · <quality emoji> <quality>` below.
   Performance shows `Elo:` and the entry count on one line (`` Elo: `1542` · 20 entries ``),
   then `Hitrate:` with average stars and destruction in one code span (`` `2.61⭐ 95.14%` ``), then
   the three star rates on one line separated by middle dots. Use the same `STAR_EMOJI` as Defenses
@@ -413,7 +413,8 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
   with counts and returns to Summary. Filter decisions by the original tier and direction of the move.
   Show the district's current base counts beside the tier names, for example
   🎖️ **Good** (31) → 🏅 **Great** (36). Refresh the counts after approval. Under **Stats**, show
-  **Elo** as a plain integer in backticks, then **Adjusted Hitrate** and **Hitrate Cutoff** with ⭐ inside
+  **Elo** followed by the defense count as in /base view (`1270` · 12 entries),
+  then **Adjusted Hitrate** and **Hitrate Cutoff** with ⭐ inside
   the backticks. Use the same Elo scale as `/base view`. Past-season reviews exclude later and undated
   defenses. Show “Elo: Unavailable” when no fresh score is available. Leave the tier name off
   the cutoff. Keep **Notes** to short bullets for stability or history and any block reason.
@@ -428,7 +429,8 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
   Historical suggestions are checked independently. Blocked moves show the supply constraint,
   including any loss of available bases for open slots in ongoing matches.
   Put **Approve**, **Decline** and **Defenses** under the image. Declined and Approved cards have **Undo**
-  and **Defenses**. Put the page controls below the card and omit them on Summary. Only the manager
+  and **Defenses**. Put the category menu below the card, directly above the page controls.
+  Summary keeps the menu inside the card and omits the page controls. Only the manager
   who opened the review can act on its controls. Blocked entries and archived reports are read-only.
   Declining a Recommended or Worth Reviewing move saves the decision for all managers. The move appears
   in Declined while it is still suggested, without counting against projected supply. A different target

@@ -201,6 +201,5 @@ class BaseReviewCommands:
         if not base or base.expiration_date <= time():
             await ctx.send(f"{ERROR_EMOJI} This base is unavailable. Run `/base review` again.", ephemeral=True)
             return
-        state = BaseListState(base.district, position, "Defense Log", base.quality, "Any",
-                              DEFAULT_BASE_LIST_SORT, total)
+        state = BaseListState(base.district, position, base.quality, "Any", DEFAULT_BASE_LIST_SORT, total)
         await ctx.send(ephemeral=True, **await self._base_list_payload(ctx, base, state))

@@ -1,8 +1,8 @@
 The Elo system is not only made for attackers but also for the **base builders!** You may submit your bases as a "helper's base", to have the Elo bot to track their performance in Elo matches. Then you can check your bases' ranking and statistics with the following commands:
-- `/base view` — see your bases’ Hitrate, Base Elo and defenses
-- `/base leaderboard` — rank layouts by Hitrate or Elo. Higher Base Elo means a harder layout for its district. Elo rankings require six distinct attackers.
+- `/base view` — see your bases’ Hitrate, Elo and defenses
+- `/base leaderboard` — rank layouts by Hitrate or Elo. Higher Elo means a harder layout for its district. Elo rankings require six distinct attackers.
 
-Base Elo accounts for attackers’ long-term performance and current form. A base can outgrow its original tier. Only a manager can change that tier.
+Elo accounts for attackers’ long-term performance and current form. A base can outgrow its original tier. Only a manager can change that tier.
 
 **How to participate?**
 1. Submit your base through `/base submit` command.

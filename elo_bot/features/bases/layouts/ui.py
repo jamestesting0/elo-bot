@@ -180,9 +180,9 @@ def _defense_log_line(record: list | tuple, names: dict[str, str]) -> str:
     return line
 
 
-def _base_details_embed(base: BaseLayout, names: dict[str, str]) -> ipy.Embed:
-    builder = base.builder_id
-    quality = base.quality
+def _base_details_embed(base: BaseLayout, names: dict[str, str], *, inline_details: bool) -> ipy.Embed:
+    builder = names[base.builder_id] if base.builder_id else mention_user(None, mention_type="Builder")
+    quality = f"{BASE_QUALITY_EMOJIS[base.quality]} {base.quality}"
 
     expiration_ts = ipy.Timestamp.fromtimestamp(base.expiration_date)
     expiration_ts = expiration_ts.format(style=ipy.TimestampStyles.RelativeTime)
@@ -191,20 +191,15 @@ def _base_details_embed(base: BaseLayout, names: dict[str, str]) -> ipy.Embed:
         title=f"**{base.district} Base**",
         description=f"{format_base_link(base.link)}\n"
                     f"*Expires {expiration_ts}*",
-        fields=[
-            ipy.EmbedField(
-                name="**Base Builder**",
-                value=names[builder] if builder else mention_user(None, mention_type="Builder")
-            ),
-            ipy.EmbedField(
-                name="**Base Quality**",
-                value=f"{BASE_QUALITY_EMOJIS[quality]} {quality}"
-            )
-        ],
         footer=ipy.EmbedFooter(text=FOOTER_TEXT, icon_url=footer_image()),
         color=embed_color()
     )
 
+    if inline_details:
+        embed.description += f"\nBy: {builder} · {quality}"
+    else:
+        embed.add_field(name="**Base Builder**", value=builder)
+        embed.add_field(name="**Base Quality**", value=quality)
     embed.set_image(base.image_url)
     return embed
 
@@ -212,25 +207,35 @@ def _base_details_embed(base: BaseLayout, names: dict[str, str]) -> ipy.Embed:
 def construct_base_embed(
         base: BaseLayout, embed_type: str = "Performance", *, names: dict[str, str], rating: BaseRating | None = None,
 ) -> ipy.Embed:
-    embed = _base_details_embed(base, names)
+    embed = _base_details_embed(base, names, inline_details=embed_type == "View")
 
-    if embed_type == "Performance":
+    if embed_type in ("Performance", "View"):
         entries = len(base.records)
         if not entries:
             value = "No defenses so far"
             if base.elo_seed:
-                value = f"Base Elo: `{display_base_elo(base.elo_seed.rating)}` (provisional)\n{value}"
+                seed = display_base_elo(base.elo_seed.rating)
+                label = f"**Elo** `{seed}`" if embed_type == "View" else f"Base Elo: `{seed}`"
+                value = f"{label} (provisional)\n{value}"
             embed.add_field(name="**Performance**", value=value)
             return embed
         counts = Counter(record[1] for record in base.records)
         stars, destruction = base_performance(base.records)
-        rates = [f"{str(STAR_EMOJI) * n} Rate: `{counts[n] * 100 / entries:.2f}%`" for n in (1, 2, 3)]
-        rates.append(f"Hitrate: `{stars:.2f}⭐ {destruction:.2f}%`")
-        if rating:
-            suffix = " (provisional)" if rating.provisional else ""
-            rates.append(f"Base Elo: `{rating.elo}`{suffix}")
-        rates.append(f"Total Entries: `{entries}`")
-        embed.add_field(name="**Performance**", value="\n".join(rates))
+        rates = [f"`{counts[n] * 100 / entries:.2f}%`" for n in (1, 2, 3)]
+        if embed_type == "View":
+            summary = "1 entry" if entries == 1 else f"{entries:,} entries"
+            if rating:
+                suffix = " (provisional)" if rating.provisional else ""
+                summary = f"**Elo** `{rating.elo}`{suffix} · {summary}"
+            rows = [
+                summary,
+                f"**Hitrate** `{stars:.2f}⭐ {destruction:.2f}%`",
+                " · ".join(f"{n}{STAR_EMOJI} {rate}" for n, rate in enumerate(rates, 1)),
+            ]
+        else:
+            rows = [f"{str(STAR_EMOJI) * n} Rate: {rate}" for n, rate in enumerate(rates, 1)]
+            rows.extend([f"Hitrate: `{stars:.2f}⭐ {destruction:.2f}%`", f"Total Entries: `{entries}`"])
+        embed.add_field(name="**Performance**", value="\n".join(rows))
 
     if embed_type == "Defense Log":
         log = ""
@@ -255,10 +260,10 @@ def _iter_message_components(components):
         yield from getattr(row, "components", [])
 
 
-def _parse_base_list_id(custom_id: str) -> tuple[str, int, str, str, str, str]:
+def _parse_base_list_id(custom_id: str) -> tuple[str, int, str, str, str]:
     """Read a pager button's state; buttons sent before sorting existed keep the original order."""
-    _, district, index, embed_type, base_quality, builder_id, *sort = custom_id.split("|")
-    return district, int(index), embed_type, base_quality, builder_id, sort[0] if sort else DEFAULT_BASE_LIST_SORT
+    _, district, index, _, base_quality, builder_id, *sort = custom_id.split("|")
+    return district, int(index), base_quality, builder_id, sort[0] if sort else DEFAULT_BASE_LIST_SORT
 
 
 def _parse_base_list_state(components):
@@ -270,7 +275,7 @@ def _parse_base_list_state(components):
 
 
 def _build_base_list_components(
-        district: str, index: int, embed_type: str, base_quality: str, builder_id: str, total: int, sort: str,
+        district: str, index: int, base_quality: str, builder_id: str, total: int, sort: str,
 ):
     district_select = ipy.StringSelectMenu(
         ipy.StringSelectOption(label="All Districts", value="Any", default=district == "Any"),
@@ -279,12 +284,6 @@ def _build_base_list_components(
         placeholder="📊 Select the district type",
         custom_id="base_list_district_select",
     )
-    embed_type_select = ipy.StringSelectMenu(
-        ipy.StringSelectOption(label="Performance", value="Performance", default=embed_type == "Performance"),
-        ipy.StringSelectOption(label="Defenses", value="Defense Log", default=embed_type == "Defense Log"),
-        placeholder="📄 Select a view",
-        custom_id="base_list_embed_type_select",
-    )
     sort_select = ipy.StringSelectMenu(
         *(ipy.StringSelectOption(label=label, value=value, default=sort == value,
                                  description="Default" if value == DEFAULT_BASE_LIST_SORT else None)
@@ -292,7 +291,9 @@ def _build_base_list_components(
         placeholder="↕️ Sort the bases",
         custom_id="base_list_sort_select",
     )
-    state = f"{district}|{index}|{embed_type}|{base_quality}|{builder_id}|{sort}"
+    # Keep the view slot so existing buttons and jump modals use the same format.
+    filters = f"Performance|{base_quality}|{builder_id}|{sort}"
+    state = f"{district}|{index}|{filters}"
     left_button = ipy.Button(
         style=ipy.ButtonStyle.PRIMARY,
         label="◀️️",
@@ -302,7 +303,7 @@ def _build_base_list_components(
     page_number_button = build_page_button(
         index + 1,
         total,
-        f"base_page|{district}|{embed_type}|{base_quality}|{builder_id}|{sort}",
+        f"base_page|{district}|{filters}",
     )
     right_button = ipy.Button(
         style=ipy.ButtonStyle.PRIMARY,
@@ -312,7 +313,6 @@ def _build_base_list_components(
     )
     return [
         ipy.ActionRow(district_select),
-        ipy.ActionRow(embed_type_select),
         ipy.ActionRow(sort_select),
         ipy.ActionRow(left_button, page_number_button, right_button),
     ]

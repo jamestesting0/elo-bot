@@ -78,13 +78,14 @@ class TestBaseTools(FinalMongoCase):
             ctx = self.context(manager=False)
             await self.cog.base_view.callback.func(self.cog, ctx, base=value, sort=sort)
             kwargs = ctx.send.await_args.kwargs
-            self.assertIn(first.link if sort == "newest" else second.link, kwargs["embed"].description)
+            self.assertIn(first.link if sort == "newest" else second.link, card_text(kwargs))
             self.assertEqual(kwargs["components"][-1].components[1].label, "2/2")
             self.assertTrue(kwargs["ephemeral"])
         for value, manager in [(foreign.link, False), (str(foreign.id), False), (private.link, True)]:
             ctx = self.context(manager=manager)
             await self.cog.base_view.callback.func(self.cog, ctx, base=value)
             self.assertNotIn("embed", ctx.send.await_args.kwargs)
+            self.assertNotIn("components", ctx.send.await_args.kwargs)
             self.assertNotIn(value, ctx.send.await_args.args[0])
 
     async def test_manager_playing_cannot_open_an_assigned_layout_even_after_renewal(self):
@@ -103,9 +104,10 @@ class TestBaseTools(FinalMongoCase):
         self.assertEqual([choice["value"] for choice in ctx.send.await_args.args[0]], [str(other.id)])
         await self.cog.base_view.callback.func(self.cog, ctx := self.context(), base=str(base.id))
         self.assertNotIn("embed", ctx.send.await_args.kwargs)
+        self.assertNotIn("components", ctx.send.await_args.kwargs)
         await match.delete()
         await self.cog.base_view.callback.func(self.cog, ctx := self.context(), base=str(base.id))
-        self.assertIn(base.link, ctx.send.await_args.kwargs["embed"].description)
+        self.assertIn(base.link, card_text(ctx.send.await_args.kwargs))
 
     async def open_category(self, payload, value, user=11):
         click = self.context(ipy.ComponentContext, user=user)
@@ -474,22 +476,20 @@ class TestBaseTools(FinalMongoCase):
             pool = await HelperBasePool.get(f"Dragon Cliffs:{tier}")
             self.assertEqual((pool.picks, pool.review_revision), (0, 1))
 
-    async def test_view_toggle_does_not_follow_the_index_after_another_manager_approves(self):
+    async def test_defense_pager_does_not_follow_the_index_after_another_manager_approves(self):
         bases = await self.approval_catalog()
         view = self.context(user=55)
         await self.cog.base_view.callback.func(self.cog, view, quality="Good", base=bases[0].link)
         original = view.send.await_args.kwargs
-        self.assertIn(bases[0].link, original["embed"].description)
+        self.assertIn(bases[0].link, original["components"][0].components[0].content)
         click = self.approval_click(await self.approval_card())
         await self.cog.tier_review_approve.callback.func(self.cog, click)
         self.assertEqual((await BaseLayout.get(bases[0].id)).quality, "Great")
         toggle = private_reply_context(self.context(ipy.ComponentContext, user=55))
         toggle.message.interaction.user = 55
         toggle.message.components = original["components"]
-        toggle.message.embeds = [original["embed"]]
-        toggle.custom_id = original["components"][1].components[0].custom_id
-        toggle.values = ["Defense Log"]
-        await self.cog.base_list_embed_type_select.callback.func(self.cog, toggle)
+        toggle.custom_id = original["components"][0].components[3].components[2].custom_id
+        await self.cog.base_defense_page.callback.func(self.cog, toggle)
         toggle.edit_origin.assert_not_awaited()
         self.assertIn("no longer on this page", private_reply(toggle))
 
@@ -531,8 +531,8 @@ class TestBaseTools(FinalMongoCase):
         self.assertIn("🏅 **Great** (6) → 🎖️ **Good** (6)", card_text(detail))
         view = self.context()
         await self.cog.base_view.callback.func(self.cog, view, base=target.link)
-        performance = view.send.await_args.kwargs["embed"].fields[-1].value
-        elo = performance.split("Base Elo: `")[1].split("`")[0]
+        performance = card_text(view.send.await_args.kwargs)
+        elo = performance.split("**Elo** `")[1].split("`")[0]
         self.assertIn(f"**Stats**\nElo: `{elo}`\nAdjusted Hitrate: `2.64⭐`\n"
                       "Hitrate Cutoff: `1.91⭐`\n", card_text(detail))
         click = self.approval_click(detail)
@@ -716,7 +716,8 @@ class TestBaseTools(FinalMongoCase):
         log.message.embeds = []
         await self.cog.tier_review_page.callback.func(self.cog, log)
         self.assertTrue(log.send.await_args.kwargs["ephemeral"])
-        self.assertIn("**Defenses**", str(log.send.await_args.kwargs["components"][0].to_dict()))
+        self.assertIn("**Performance**", card_text(log.send.await_args.kwargs))
+        self.assertIn("**Defenses**", card_text(log.send.await_args.kwargs))
         await target.set({"quality": "Private"})
         await self.cog.tier_review_category.callback.func(self.cog, click)
         self.assertNotIn(target.link, card_text(click.edit_origin.await_args.kwargs))
@@ -826,7 +827,8 @@ class TestBaseTools(FinalMongoCase):
         self.assertNotIn("discordapp.com/users/", card_text(detail))
         view = self.context()
         await self.cog.base_view.callback.func(self.cog, view, quality="Good")
-        self.assertEqual(view.send.await_args.kwargs["embed"].fields[0].value, unknown)
+        header = view.send.await_args.kwargs["components"][0].components[0].content
+        self.assertIn(f"By: {unknown} · 🎖️ Good", header.splitlines())
         self.assertNotIn("0/8", card_text(detail))
         await self.cog.base_review.callback.func(self.cog, ctx, season=16)
         self.assertFalse(any(isinstance(part, ipy.ActionRow) for part in ctx.send.await_args.kwargs["components"][0].components))

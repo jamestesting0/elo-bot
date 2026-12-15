@@ -6,16 +6,16 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 
 import elo_bot.extensions.base.leaderboard as leaderboard_module
+import elo_bot.extensions.base.listing as listing_module
 import elo_bot.extensions.base.manage as manage_module
 from elo_bot.config.presentation import ASSETS_URL
 from elo_bot.core.base_review import ApprovedMove, Proposal, Review, ReviewLayout
 from elo_bot.db import BaseLayout
 from elo_bot.extensions.base import BaseCommands
 from elo_bot.features.bases.layouts.review_ui import ReviewSession, review_components
-from elo_bot.features.bases.layouts import list_view
+from elo_bot.features.bases.layouts.list_view import BaseListState
 from elo_bot.features.bases.layouts.queries import BaseLeaderboardRow
 from elo_bot.features.bases.layouts.ratings import BaseRating, RatingSnapshot
-from elo_bot.features.bases.layouts.ui import _build_base_list_components, construct_base_embed
 from tests._visual import screen
 
 NOW = 1_796_644_800  # 2026-12-07 12:00 UTC, the catalog's clock
@@ -62,24 +62,23 @@ def base_edit() -> dict:
     return screen("Base edit, three fields changed", "/base edit", call=ctx.send.await_args, names=USERS)
 
 
-def base_defense_log(sort: str | None = None) -> dict:
+def base_defense_log(sort: str = "oldest", *, page: int = 0, entries: int = 9) -> dict:
     builder, attacker = "400000000000000004", "400000000000000003"
     base = BaseLayout.model_construct(
         id="000000000000000000000001", district="Barbarian Camp", link=LINK, quality="Good",
         image_url=f"{ASSETS_URL}/unavailable.png", expiration_date=NOW + 12 * 86400, builder_id=builder,
-        records=[[attacker, 2, 97, NOW - days * 86400] for days in range(90, 99)],
+        records=[[attacker, 2, 97, NOW - days * 86400] for days in range(entries, 0, -1)],
     )
     names = {builder: "**Ember**", attacker: "**Rook**"}
-    if sort:
-        rating = BaseRating(base.id, base.district, base.quality, builder, 1120 if sort == "elo_hi" else 945, 1)
-        return screen("Barbarian Camp Base, performance", "/base view",
-                      embed=construct_base_embed(base, names=names, rating=rating),
-                      components=_build_base_list_components(base.district, 0, "Performance", "Any", "Any", 6, sort),
-                      ephemeral=True, names=USERS)
-    with patch.object(list_view, "_base_names", new=AsyncMock(return_value=names)):
-        components = asyncio.run(list_view.base_defense_components(MagicMock(), base, 0))
-    return screen("Barbarian Camp Base, defenses", "/base view · Defenses",
-                  components=components, ephemeral=True, names=USERS)
+    rating = BaseRating(base.id, base.district, base.quality, builder, 1120 if sort == "elo_hi" else 945, 1)
+    snapshot = RatingSnapshot({base.id: rating} if entries else {}, NOW)
+    cog = BaseCommands(_bot())
+    cog._base_ratings.load = AsyncMock(return_value=snapshot)
+    state = BaseListState(base.district, 0, "Any", "Any", sort, 6)
+    with patch.object(listing_module, "_base_names", new=AsyncMock(return_value=names)):
+        payload = asyncio.run(cog._base_list_payload(MagicMock(), base, state, defense_page=page, snapshot=snapshot))
+    return screen("Barbarian Camp Base, performance and defenses", "/base view",
+                  components=payload["components"], ephemeral=True, names=USERS)
 
 
 def tier_review(category: int | None = None) -> dict:
@@ -125,6 +124,8 @@ SCREENS = {
     "base_leaderboard_elo": lambda: base_leaderboard("Elo"),
     "base_edit": base_edit,
     "base_defense_log": base_defense_log,
+    "base_older_defenses": lambda: base_defense_log(page=1),
+    "base_no_defenses": lambda: base_defense_log(entries=0),
     "base_highest_elo": lambda: base_defense_log("elo_hi"),
     "base_lowest_elo": lambda: base_defense_log("elo_lo"),
     "base_tier_review": tier_review,

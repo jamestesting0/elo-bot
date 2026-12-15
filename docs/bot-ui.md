@@ -388,20 +388,22 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
 - `/base view` opens a selected public base by ID or link at its position in the filtered list. Builders see
   their own bases. Managers can browse the public catalog. Both sides' layouts in the viewer's unfinished
   matches are hidden, including renewed links. Private layouts stay in `/base private view`.
-  The district, display and "↕️ Sort the bases" selects sit above the pager, each showing the current
+  The district and "↕️ Sort the bases" selects sit above the pager, each showing the current
   choice; the `sort` option sets the first order. Sorts: best or worst performance, most or fewest entries,
   recently attacked, newest, and oldest (the default, the only option with a description: `Default`). Picking a
   sort returns to page 1, and the pager keeps it.
   Bases without the sorted value (no entries, or no attack time) come last; ties keep the order bases were added.
-  Performance shows one-, two- and three-star rates, then **Hitrate** with average stars and average
-  destruction in one code span (`` `2.61⭐ 95.14%` ``), then Base Elo and Total Entries. Below six
-  distinct attackers add "(provisional)" after the rating. Use `STAR_EMOJI` for rate labels and
-  individual defenses. With no entries show the starting Elo if available, followed by "No defenses so far".
-  Omit Elo when both the starting estimate and valid defenses are missing. Switching between
-  Performance and Defenses checks the displayed link. If the page now holds a different base, respond
-  privately and leave the original message in place. When Defenses spans multiple
-  pages, put its pager directly below the card. It stays on the displayed base. The pager below
-  the three selects navigates bases.
+  Below the base link and expiration, show `By: <builder> · <quality emoji> <quality>` on one line.
+  Performance shows **Elo** and the entry count on one line (`` **Elo** `1542` · 20 entries ``),
+  then **Hitrate** with average stars and destruction in one code span (`` `2.61⭐ 95.14%` ``), then
+  the three star rates on one line separated by middle dots. Use the same `STAR_EMOJI` as Defenses
+  after each rate label (1, 2, 3), outside backticks. Below six distinct attackers add
+  "(provisional)" after the rating. With no entries show the starting Elo if available,
+  followed by "No defenses so far".
+  Omit Elo when both the starting estimate and valid defenses are missing. Show up to five defenses
+  below Performance, newest first. Put the defense pager inside the card directly below the records when more entries
+  exist. If the page now holds a different base, respond privately and leave the original message
+  in place. The pager below the two selects navigates bases and resets the log to its newest entries.
 - `/base review` gives managers a private Components V2 card for 15 minutes. It uses all available history
   by default. An optional past season sets the cutoff and excludes undated records. The catalog, tiers
   and availability are current. Filters narrow the report after scoring. Under **Scope**, put the district,

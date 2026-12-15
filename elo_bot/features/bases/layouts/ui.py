@@ -215,7 +215,7 @@ def construct_base_embed(
             value = "No defenses so far"
             if base.elo_seed:
                 seed = display_base_elo(base.elo_seed.rating)
-                label = f"**Elo** `{seed}`" if embed_type == "View" else f"Base Elo: `{seed}`"
+                label = f"Elo: `{seed}`" if embed_type == "View" else f"Base Elo: `{seed}`"
                 value = f"{label} (provisional)\n{value}"
             embed.add_field(name="**Performance**", value=value)
             return embed
@@ -226,10 +226,10 @@ def construct_base_embed(
             summary = "1 entry" if entries == 1 else f"{entries:,} entries"
             if rating:
                 suffix = " (provisional)" if rating.provisional else ""
-                summary = f"**Elo** `{rating.elo}`{suffix} · {summary}"
+                summary = f"Elo: `{rating.elo}`{suffix} · {summary}"
             rows = [
                 summary,
-                f"**Hitrate** `{stars:.2f}⭐ {destruction:.2f}%`",
+                f"Hitrate: `{stars:.2f}⭐ {destruction:.2f}%`",
                 " · ".join(f"{n}{STAR_EMOJI} {rate}" for n, rate in enumerate(rates, 1)),
             ]
         else:

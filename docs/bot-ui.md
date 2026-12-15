@@ -394,8 +394,8 @@ hosting: show it with `LOADING_EMOJI` and its job ID until the job reports back.
   sort returns to page 1, and the pager keeps it.
   Bases without the sorted value (no entries, or no attack time) come last; ties keep the order bases were added.
   Below the base link and expiration, show `By: <builder> · <quality emoji> <quality>` on one line.
-  Performance shows **Elo** and the entry count on one line (`` **Elo** `1542` · 20 entries ``),
-  then **Hitrate** with average stars and destruction in one code span (`` `2.61⭐ 95.14%` ``), then
+  Performance shows `Elo:` and the entry count on one line (`` Elo: `1542` · 20 entries ``),
+  then `Hitrate:` with average stars and destruction in one code span (`` `2.61⭐ 95.14%` ``), then
   the three star rates on one line separated by middle dots. Use the same `STAR_EMOJI` as Defenses
   after each rate label (1, 2, 3), outside backticks. Below six distinct attackers add
   "(provisional)" after the rating. With no entries show the starting Elo if available,

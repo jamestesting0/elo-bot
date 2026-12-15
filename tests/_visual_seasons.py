@@ -35,7 +35,13 @@ def information() -> dict:
     with (patch("elo_bot.features.embeds.static.ongoing_season_calendar", return_value=calendar),
           patch("elo_bot.features.embeds.elo_kings.Player", new=players)):
         embed, controls, file = asyncio.run(elo_information(AsyncMock(fetch_user=AsyncMock(return_value=None))))
-    return screen("Elo Information", "/embed", embed=embed, components=controls, file=file)
+    capture = screen("Elo Information", "/embed", embed=embed, components=controls, file=file)
+    # Keep Discord snowflakes exact when the renderer reads JSON in JavaScript.
+    for action_row in capture["message"]["components"]:
+        for button in action_row["components"]:
+            if "id" in button["emoji"]:
+                button["emoji"]["id"] = str(button["emoji"]["id"])
+    return capture
 
 
 SCREENS = {"season_stats_current": stats_current, "elo_information": information}

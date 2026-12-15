@@ -155,15 +155,19 @@ class BaseReviewCommands:
                 remaining = session.rows(category)
                 category, index = (category, min(index, len(remaining) - 1)) if remaining else (SUMMARY, 0)
             try:
-                await self._show_review(ctx, token, session, category, index, notice)
+                await self._show_review(ctx, token, session, category, index,
+                                        notice if action != "approve" else "", completed=bool(action))
             except (ipy.errors.HTTPException, PyMongoError):
                 if not notice:
                     raise
                 await reply_privately(ctx, f"{notice} Run `/base review` to refresh the list.")
+            else:
+                if action == "approve":
+                    await reply_privately(ctx, notice)
 
     async def _show_review(
             self, ctx: ipy.ComponentContext | ipy.ModalContext, token: str, session: ReviewSession,
-            category: int, index: int, notice: str,
+            category: int, index: int, notice: str, *, completed: bool,
     ) -> None:
         base = None
         builder = None
@@ -185,7 +189,8 @@ class BaseReviewCommands:
                     members = await fetch_members(await member_guild(ctx), ids)
                     builder = members.get(base.builder_id)
                     reviewer = members.get(actor)
-        components = review_components(token, session, category, index, base, notice, builder=builder, reviewer=reviewer)
+        components = review_components(token, session, category, index, base, notice,
+                                       completed=completed, builder=builder, reviewer=reviewer)
         if isinstance(ctx, ipy.ModalContext):
             await ctx.edit("@original", components=components, allowed_mentions=ipy.AllowedMentions.none())
         else:

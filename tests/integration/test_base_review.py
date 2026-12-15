@@ -282,6 +282,8 @@ class TestBaseTools(FinalMongoCase):
         click = self.approval_click(await self.open_category(ctx.send.await_args.kwargs, "1"))
         await self.cog.tier_review_approve.callback.func(self.cog, click)
         summary = click.edit_origin.await_args.kwargs
+        self.assertIn("All suggestions reviewed.", card_text(summary))
+        self.assertIn("Good → Great** approved.", private_reply(click))
         self.assertEqual([o.label for o in menu(summary).options], ["Approved (1)"])
         self.assertNotIn("Suggested Changes", card_text(summary))
         card = await self.open_category(summary, "4")
@@ -455,9 +457,21 @@ class TestBaseTools(FinalMongoCase):
         self.assertIn(bases[0].link, card_text(detail))
         self.assertIn("🎖️ **Good** (10) → 🏅 **Great** (6)", card_text(detail))
         click = self.approval_click(detail)
+
+        async def edit_card(**kwargs):
+            self.assertEqual((await BaseLayout.get(bases[0].id)).quality, "Great")
+            click.client.http.post_followup.assert_not_awaited()
+            click.responded = True
+            click.deferred = click.editing_origin = False
+
+        click.edit_origin.side_effect = edit_card
         await self.cog.tier_review_approve.callback.func(self.cog, click)
         result = click.edit_origin.await_args.kwargs
-        self.assertIn("approved", card_text(result))
+        click.send.assert_awaited_once()
+        self.assertTrue(click.send.await_args.kwargs["ephemeral"])
+        self.assertIn("Dragon Cliffs · **Good → Great** approved.", click.send.await_args.args[0])
+        self.assertNotIn("approved.", card_text(result))
+        self.assertNotIn(bases[0].link, card_text(result))
         self.assertIn(bases[1].link, card_text(result))
         self.assertIn("🎖️ **Good** (9) → 🏅 **Great** (7)", card_text(result))
         self.assertEqual(result["components"][1].components[1].label, "1/1")
@@ -466,6 +480,8 @@ class TestBaseTools(FinalMongoCase):
         replay = self.approval_click(detail)
         await self.cog.tier_review_approve.callback.func(self.cog, replay)
         replay.edit_origin.assert_not_awaited()
+        replay.client.http.post_followup.assert_not_awaited()
+        self.assertIn("expired", replay.send.await_args.args[0])
         saved = await BaseLayout.get(bases[0].id)
         self.assertEqual(saved.quality, "Great")
         self.assertEqual(saved.records, bases[0].records)
@@ -515,7 +531,7 @@ class TestBaseTools(FinalMongoCase):
         self.assertEqual(drawn.participants[1].bases[0].link, bases[0].link)
         retry = self.approval_click(await self.approval_card(user=55), user=55)
         await self.cog.tier_review_approve.callback.func(self.cog, retry)
-        self.assertIn("approved", card_text(retry.edit_origin.await_args.kwargs))
+        self.assertIn("approved", private_reply(retry))
         self.assertEqual((await BaseLayout.get(bases[0].id)).quality, "Great")
         saved = await Match.get(match.id)
         self.assertEqual(saved.participants, drawn.participants)
@@ -539,7 +555,7 @@ class TestBaseTools(FinalMongoCase):
         await self.cog.tier_review_approve.callback.func(self.cog, click)
         saved = await BaseLayout.get(target.id)
         self.assertEqual((saved.quality, saved.records), ("Good", target.records))
-        self.assertIn("Great → Good", card_text(click.edit_origin.await_args.kwargs))
+        self.assertIn("Great → Good", private_reply(click))
 
     async def test_concurrent_reviews_can_only_commit_one_move_for_the_same_base(self):
         bases = await self.approval_catalog()
@@ -548,6 +564,7 @@ class TestBaseTools(FinalMongoCase):
             await asyncio.gather(*(self.cog.tier_review_approve.callback.func(self.cog, ctx) for ctx in clicks))
         self.assertEqual(sum(ctx.edit_origin.await_count for ctx in clicks), 1)
         winner = next(ctx for ctx in clicks if ctx.edit_origin.await_count)
+        self.assertEqual(sum("approved." in private_reply(ctx) for ctx in clicks), 1)
         self.assertIn("All suggestions reviewed", card_text(winner.edit_origin.await_args.kwargs))
         self.assertEqual(len(winner.edit_origin.await_args.kwargs["components"]), 1)
         saved = await BaseLayout.get(bases[0].id)
@@ -605,6 +622,7 @@ class TestBaseTools(FinalMongoCase):
             collection.return_value.update_one = AsyncMock(side_effect=PyMongoError("pool unavailable"))
             await self.cog.tier_review_approve.callback.func(self.cog, click)
         self.assertIn("Could not verify", private_reply(click))
+        click.client.http.post_followup.assert_awaited_once()
         click.edit_origin.assert_not_awaited()
         saved = await BaseLayout.get(bases[0].id)
         self.assertEqual((saved.quality, saved.operation_receipts), ("Good", []))
@@ -613,7 +631,9 @@ class TestBaseTools(FinalMongoCase):
         retry.edit_origin.side_effect = ipy.errors.HTTPException(MagicMock(status=503), {"message": "Unavailable"})
         await self.cog.tier_review_approve.callback.func(self.cog, retry)
         self.assertEqual((await BaseLayout.get(bases[0].id)).quality, "Great")
-        self.assertIn("approved", private_reply(retry))
+        retry.client.http.post_followup.assert_awaited_once()
+        self.assertEqual(retry.client.http.post_followup.await_args.args[0]["flags"], ipy.MessageFlags.EPHEMERAL)
+        self.assertIn("approved. Run `/base review` to refresh the list.", private_reply(retry))
 
     async def test_rejects_lost_permissions_changed_layout_and_new_match_reservation(self):
         bases = await self.approval_catalog()

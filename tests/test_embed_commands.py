@@ -150,6 +150,7 @@ class TestEmbedCommands(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(image.getpixel((491, 788)), (8, 221, 153))
             self.assertEqual(image.getpixel((475, 772)), artwork.convert("RGB").getpixel((475, 772)))
         description = posted["embed"].description
+        self.assertIn("S15 Elo King: **[Spyke](<https://discordapp.com/users/235648483003072512>)**", description)
         expected = [int(moment.timestamp()) for moment in (
             schedule.final_selection, schedule.season_ends)]
         self.assertEqual([int(stamp) for stamp in re.findall(r"<t:(\d+):D>", description)], expected)

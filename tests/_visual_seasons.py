@@ -1,4 +1,11 @@
-"""Visual review screens for season statistics."""
+"""Visual review screens for season information and statistics."""
+import asyncio
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from elo_bot.core.season_calendar import season_calendar
+from elo_bot.features.embeds.elo_kings import PeakRating
+from elo_bot.features.embeds.static import elo_information
 from elo_bot.features.seasons.presentation import stats_controls, stats_embed
 from elo_bot.features.seasons.stats import SeasonWindow, StatsAccumulator
 from tests._season_stats_fixture import row, timestamp
@@ -19,4 +26,16 @@ def stats_current() -> dict:
                   components=stats_controls(windows, 0))
 
 
-SCREENS = {"season_stats_current": stats_current}
+def information() -> dict:
+    calendar = season_calendar(datetime(2026, 11, 19, tzinfo=UTC), datetime(2026, 10, 4, tzinfo=UTC), None)
+    players = MagicMock(user_id="user_id")
+    players.find.return_value.project.return_value.sort.return_value.limit.return_value.to_list = AsyncMock(
+        return_value=[PeakRating(user_id="235648483003072512", highest_elo=1702)],
+    )
+    with (patch("elo_bot.features.embeds.static.ongoing_season_calendar", return_value=calendar),
+          patch("elo_bot.features.embeds.elo_kings.Player", new=players)):
+        embed, controls, file = asyncio.run(elo_information(AsyncMock(fetch_user=AsyncMock(return_value=None))))
+    return screen("Elo Information", "/embed", embed=embed, components=controls, file=file)
+
+
+SCREENS = {"season_stats_current": stats_current, "elo_information": information}

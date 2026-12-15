@@ -559,7 +559,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         self.cog._base_ratings.load.side_effect = PyMongoError()
         await self.cog.base_view.callback.func(self.cog, self._slash_ctx())
         self.assertEqual(self._card().components[1].content.splitlines(), [
-            "**Performance**", "2 entries", f"**Hitrate** `1.50`{STAR_EMOJI} `80.00%`",
+            "**Performance**", "2 entries", "**Hitrate** `1.50⭐ 80.00%`",
             f"1{STAR_EMOJI} `50.00%` · 2{STAR_EMOJI} `50.00%` · 3{STAR_EMOJI} `0.00%`",
             "Elo is temporarily unavailable.",
         ])
@@ -587,7 +587,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self._card().components[1].content.splitlines(), [
             "**Performance**",
             "**Elo** `1100` · 1 entry",
-            f"**Hitrate** `1.00`{STAR_EMOJI} `70.00%`",
+            "**Hitrate** `1.00⭐ 70.00%`",
             f"1{STAR_EMOJI} `100.00%` · 2{STAR_EMOJI} `0.00%` · 3{STAR_EMOJI} `0.00%`",
         ])
         self.cog._base_ratings.load.assert_awaited_once()
@@ -625,7 +625,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self._shown_base_id(), 2)
         performance = self._card().components[1].content
         self.assertIn(f"3{STAR_EMOJI} `0.00%`", performance)
-        self.assertIn(f"**Hitrate** `1.00`{STAR_EMOJI} `50.00%`", performance)
+        self.assertIn("**Hitrate** `1.00⭐ 50.00%`", performance)
         right = self._component_ctx(custom_id=self._row(2).components[2].custom_id)
         await self.cog.base_right_button.callback.func(self.cog, right)
 

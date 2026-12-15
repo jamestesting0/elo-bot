@@ -11,4 +11,5 @@
 <:coctrophy:890210394524770306> S11 Elo King: **[noa](<https://discordapp.com/users/1377966923501011005>)**
 <:coctrophy:890210394524770306> S12 Elo King: **[Pl](<https://discordapp.com/users/1217801028989354036>)**
 <:coctrophy:890210394524770306> S14 Elo King: **[Sen](<https://discordapp.com/users/920112329344036924>)**
+<:coctrophy:890210394524770306> S16 Elo King: **[Spyke](<https://discordapp.com/users/235648483003072512>)**
 <:elitebb:1333357024725045279> Elite Base Builders: **[JPK](<https://discordapp.com/users/1279092301825704038>)**, **[???](<https://discordapp.com/users/418247253807857664>)**, **[Infinity](<https://discordapp.com/users/753721152668434515>)**

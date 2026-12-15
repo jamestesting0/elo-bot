@@ -64,7 +64,7 @@ class TestBaseElo(FinalMongoCase):
         base = await BaseLayout.find_one(BaseLayout.link == link)
         ctx = self.context()
         await self.cog.base_view.callback.func(self.cog, ctx, base=link)
-        self.assertIn("**Elo** `1,581` (provisional)", ctx.send.await_args.kwargs["components"][0].components[1].content)
+        self.assertIn("**Elo** `1581` (provisional)", ctx.send.await_args.kwargs["components"][0].components[1].content)
         self.assertEqual(base.elo_seed.quality, "Excellent")
         self.assertAlmostEqual(base.elo_seed.rating, 1000 + 400 * 0.90072 * 6 / 11)
         await weak.set({"records": strong.records})
@@ -84,7 +84,7 @@ class TestBaseElo(FinalMongoCase):
             ctx = self.context()
             await self.cog.base_view.callback.func(self.cog, ctx, base=base.link)
             performance = ctx.send.await_args.kwargs["components"][0].components[1].content
-            self.assertIn(f"**Elo** `{display:,}` (provisional)", performance)
+            self.assertIn(f"**Elo** `{display}` (provisional)", performance)
             self.assertEqual((await self.cog._base_ratings.load()).ratings[base.id].elo, display)
 
     async def test_both_boards_link_missing_builders_and_keep_unresolved_profiles(self):
@@ -112,7 +112,7 @@ class TestBaseElo(FinalMongoCase):
             self.assertIn("`6` → `888`", other["embed"].description)
             ctx = self.context()
             await self.cog.base_view.callback.func(self.cog, ctx, base=strong.link)
-            self.assertIn("**Elo** `1,581`", ctx.send.await_args.kwargs["components"][0].components[1].content)
+            self.assertIn("**Elo** `1581`", ctx.send.await_args.kwargs["components"][0].components[1].content)
             self.assertEqual(fit.call_count, 1)
             await weak.set({"records": strong.records})
             self.assertIn("`6` → `1125`", (await self.board())["embed"].description)
@@ -144,7 +144,7 @@ class TestBaseElo(FinalMongoCase):
         self.assertTrue(all(b.disabled for b in board["components"][-1].components))
         ctx = self.context()
         await self.cog.base_view.callback.func(self.cog, ctx, base=base.link)
-        self.assertIn("**Elo** `1,125` (provisional)", ctx.send.await_args.kwargs["components"][0].components[1].content)
+        self.assertIn("**Elo** `1125` (provisional)", ctx.send.await_args.kwargs["components"][0].components[1].content)
         click = self.context(ipy.ComponentContext, board)
         click.values = ["Hitrate"]
         await self.cog.base_lb_metric.callback.func(self.cog, click)

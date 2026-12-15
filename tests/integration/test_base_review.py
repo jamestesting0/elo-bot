@@ -532,7 +532,7 @@ class TestBaseTools(FinalMongoCase):
         view = self.context()
         await self.cog.base_view.callback.func(self.cog, view, base=target.link)
         performance = card_text(view.send.await_args.kwargs)
-        elo = performance.split("**Elo** `")[1].split("`")[0].replace(",", "")
+        elo = performance.split("**Elo** `")[1].split("`")[0]
         self.assertIn(f"**Stats**\nElo: `{elo}`\nAdjusted Hitrate: `2.64⭐`\n"
                       "Hitrate Cutoff: `1.91⭐`\n", card_text(detail))
         click = self.approval_click(detail)

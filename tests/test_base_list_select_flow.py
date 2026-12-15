@@ -365,6 +365,19 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         ctx.edit = AsyncMock(side_effect=self._edit)
         return track_acknowledgement(ctx)
 
+    @patch_sites(('elo_bot.features.bases.layouts.queries.BaseLayout',))
+    async def test_four_digit_provisional_elo_before_and_after_first_defense(self, mock_base_layout):
+        empty, defended = _sorting_bases()[:2]
+        empty.elo_seed = SimpleNamespace(rating=961)
+        self.cog._base_ratings.load.return_value = SimpleNamespace(
+            ratings={defended.id: SimpleNamespace(elo=1204, provisional=True)}, stale=False,
+        )
+        for base, expected in [(empty, "1044"), (defended, "1204")]:
+            with self.subTest(base=base.id):
+                _install_store(mock_base_layout, [base])
+                await self.cog.base_view.callback.func(self.cog, self._slash_ctx())
+                self.assertIn(f"**Elo** `{expected}` (provisional)", self._card().components[1].content)
+
     async def test_review_defenses_opens_combined_card_at_catalog_position(self):
         base = self.bases[1]
         ctx = self._component_ctx(custom_id="review")
@@ -572,7 +585,7 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
                       f"{BASE_QUALITY_EMOJIS['Excellent']} Excellent", header.splitlines())
         self.assertEqual(self._card().components[1].content.splitlines(), [
             "**Performance**",
-            "**Elo** `1,100` · 1 entry",
+            "**Elo** `1100` · 1 entry",
             "**Hitrate** `1.00★ 70.00%`",
             "1★ `100.00%` · 2★ `0.00%` · 3★ `0.00%`",
         ])

@@ -2,13 +2,14 @@
 
 ## Overview
 
-- Test suite uses the standard-library `unittest` runner.
-- Canonical command: `python -m unittest discover -v tests` (about 1,770 tests, ~30s; offline, no services).
-- Integration command: `python -m unittest discover -v -s tests/integration` against a disposable MongoDB
-  replica set, with `FINAL_TEST_MONGO_URI` and `INTEGRATION_MONGO_URI` set. CI's `integration` job starts one
-  with docker; a missing URI must fail, never skip.
+- Read [docs/testing.md](../docs/testing.md) before adding or modifying tests.
+- Focused command while developing: `python -m pytest tests/test_<domain>.py -q` (offline, fast).
+- Full parallel unit command (only when shared core/DB/config changes): `python -m pytest tests --ignore=tests/integration -n auto -q`.
+- Integration command: `python -m pytest tests/integration -n 4 -q` against disposable MongoDB replica sets with
+  `FINAL_TEST_MONGO_URI` and `INTEGRATION_MONGO_URI` set. CI's `integration` job starts them with Docker only when
+  integration-relevant code changes; a missing URI must fail, never skip.
 - Async cases subclass `unittest.IsolatedAsyncioTestCase`.
-- Unit tests isolate extensions and features with mocks; only `tests/integration/` needs a database.
+- Unit tests test pure logic or thin boundaries with minimal mocks; `tests/integration/` owns real MongoDB/Beanie behavior.
 
 ## Where to look
 
@@ -32,16 +33,20 @@
 
 ## Test conventions
 
-- Build bot, context, user, query, and model doubles with `MagicMock`.
-- Use `AsyncMock` for awaited methods; assert with `assert_awaited_*` where relevant.
-- Patch symbols at their import site: `elo_bot.<package>.<module>.<symbol>`. When several modules look the name up
-  (the mixins of `/match` or `/base`), use `_patch_sites.patch_sites` or `patch_family(MATCH_MODULE_FAMILY |
-  BASE_MODULE_FAMILY, ...)` so every site shares one mock.
+- **5-Mock Rule:** Keep unit tests small and mock-light. If a test needs more than ~5 mocks/patches — or needs to
+  fake Beanie internals (`_document_settings`, `get_pymongo_collection`, `ExpressionField`, `_link_fields`) —
+  extract the pure logic function and test it with zero mocks, or put the test in `tests/integration/` against real
+  MongoDB.
+- **No one-file-per-ticket sprawl:** Add new regression cases to the matching existing domain test file; do not
+  create a new `tests/test_<issue>.py` unless introducing a new top-level feature package.
+- **No unit-vs-integration duplication:** Do not add a heavily mocked unit test for a persistence flow already
+  covered in `tests/integration/`.
+- Build minimal doubles with `MagicMock` / `AsyncMock`; patch symbols at their import site
+  (`elo_bot.<package>.<module>.<symbol>`). When mixins share a binding, use `_patch_sites.patch_sites` or
+  `patch_family`.
 - Test modules are flat in `tests/`: discovery imports them as top-level modules, so a feature subfolder name could
   shadow a library module (for example `platform`).
-- Keep external database and network calls mocked; tests must run offline.
-- Exercise callback functions directly and assert sends, saves, deletes, and state changes.
-- Prefer small fixtures/helpers local to the test module; make async setup explicit.
+- Keep external database and network calls mocked in unit tests; unit tests must run offline.
 - Share helpers only through underscore fixture modules. Never import from another `test_*.py` module or construct
   another TestCase as a fixture; fixtures register patches and cleanups on the calling test.
 - Invoke registered callbacks through their current binding (`callback.func(cog, ctx, ...)`).
@@ -50,15 +55,22 @@
 - Pin the raid-weekend clock when behavior depends on it; the suite must pass whether or not a raid weekend is
   in progress.
 - Merge input-only variants into one `subTest` table instead of near-duplicate tests.
-- Run the canonical unittest command after test or code changes.
+- Stub full-resolution PIL PNG rendering in database/state-machine integration tests that do not check image bytes.
+- Run only the focused `pytest` file(s) affected by your change while working; reserve parallel full-suite runs for
+  shared core/DB/config edits.
 
 ## Anti-patterns
 
-- Do not contact a real database, Discord API, filesystem download, or network endpoint.
+- Do not write tests for copy/wording/docs/static-asset edits (`assets/embeds/*.md`, `docs/*.md`, labels, emojis).
+- Do not pin prose, Discord copy, emoji strings, pixel RGB coordinates, `ImageChops` bounding boxes, source text
+  (`inspect.getsource`), package layout, `__all__` order, or Pydantic/library defaults. Use offline visual review
+  (`tests/_visual_*.py`) for visual changes. The contract snapshots are the deliberate exception: regenerate them
+  with `python -m tests._contract_snapshots --update`.
+- Do not write mock-echo tests that only verify configured mock return values passed through or assert internal call
+  order (`assert_has_calls`) / private `._attr` state.
+- Do not call `assertNoLogs()` on the root logger (unrelated `asyncio` slow-callback warnings flake CI); always scope
+  log assertions to a specific module logger.
+- Do not contact a real database, Discord API, filesystem download, or network endpoint from unit tests.
 - Do not patch the defining module when the code under test imported the symbol elsewhere.
-- Do not use synchronous mocks for awaited behavior or assert only that code did not crash.
-- Do not depend on test order, wall-clock timing, global state, or credentials from `.env`.
-- Do not broaden fixtures to hide missing assertions; verify the observable interaction and result.
-- Do not pin prose, source text (`inspect.getsource`), package layout, `__all__` order, or library/Pydantic defaults.
-  The contract snapshots are the deliberate exception: regenerate them with `python -m tests._contract_snapshots --update`.
+- Do not depend on test order, module-level caches, wall-clock timing, global state, or credentials from `.env`.
 - Do not write into the repository from tests; use `tempfile` directories (`tests/_artifacts/` is ignored).

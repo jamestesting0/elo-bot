@@ -36,6 +36,7 @@ class TestFinalPublicationNames(unittest.IsolatedAsyncioTestCase):
         counts = AsyncMock(side_effect=[1, 1, 2, 2])
         with patch("elo_bot.features.finals.publication.reload_final", new=AsyncMock(return_value=final)), \
                 patch.object(EloFinal, "get_pymongo_collection", return_value=MagicMock(update_one=AsyncMock(side_effect=save))), \
+                patch("elo_bot.features.finals.publication.render_bracket", return_value=b"bracket-image"), \
                 patch("elo_bot.features.finals.publication.submitted_predictions", new=counts):
             await publish_bracket(bot, final)
             await publish_bracket(bot, final)
@@ -95,6 +96,7 @@ class TestFinalPublicationNames(unittest.IsolatedAsyncioTestCase):
                     ]
                 collection = MagicMock(update_one=AsyncMock())
                 with patch("elo_bot.features.finals.result_publication.reload_final", new=AsyncMock(return_value=final)), \
+                        patch("elo_bot.features.finals.result_publication.render_scoreboard", return_value=b"scoreboard-image"), \
                         patch.object(EloFinal, "get_pymongo_collection", return_value=collection):
                     await publish_result(bot, final, result)
                 publication = message.edit if message_id else channel.send

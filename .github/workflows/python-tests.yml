@@ -15,8 +15,96 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: Classify changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.filter.outputs.mode }}
+      run_integration: ${{ steps.filter.outputs.run_integration }}
+      embed_assets: ${{ steps.filter.outputs.embed_assets }}
+      commands_doc: ${{ steps.filter.outputs.commands_doc }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Determine affected test scope
+        id: filter
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "mode=full" >> "$GITHUB_OUTPUT"
+            echo "run_integration=true" >> "$GITHUB_OUTPUT"
+            echo "embed_assets=false" >> "$GITHUB_OUTPUT"
+            echo "commands_doc=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+          else
+            BASE="${{ github.event.before }}"
+          fi
+
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+            echo "mode=full" >> "$GITHUB_OUTPUT"
+            echo "run_integration=true" >> "$GITHUB_OUTPUT"
+            echo "embed_assets=false" >> "$GITHUB_OUTPUT"
+            echo "commands_doc=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          FILES=$(git diff --name-only "$BASE" "${{ github.sha }}")
+          if [ -z "$FILES" ]; then
+            echo "mode=full" >> "$GITHUB_OUTPUT"
+            echo "run_integration=true" >> "$GITHUB_OUTPUT"
+            echo "embed_assets=false" >> "$GITHUB_OUTPUT"
+            echo "commands_doc=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "Changed files:"
+          echo "$FILES"
+
+          MODE="docs_assets"
+          RUN_INT="false"
+          EMBED_ASSETS="false"
+          COMMANDS_DOC="false"
+
+          while IFS= read -r path; do
+            [ -z "$path" ] && continue
+            case "$path" in
+              assets/embeds/*)
+                EMBED_ASSETS="true"
+                ;;
+              docs/commands.md)
+                COMMANDS_DOC="true"
+                ;;
+              docs/*|assets/tips/*|*.md|*.rst)
+                ;;
+              *)
+                MODE="full"
+                ;;
+            esac
+
+            case "$path" in
+              elo_bot/*|tests/integration/*|tests/_*|tests/conftest.py|requirements*.txt|pyproject.toml|main.py|beta.py|.github/workflows/python-tests.yml)
+                RUN_INT="true"
+                ;;
+            esac
+          done <<< "$FILES"
+
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+          echo "run_integration=$RUN_INT" >> "$GITHUB_OUTPUT"
+          echo "embed_assets=$EMBED_ASSETS" >> "$GITHUB_OUTPUT"
+          echo "commands_doc=$COMMANDS_DOC" >> "$GITHUB_OUTPUT"
+
   unit:
     name: Unit tests
+    needs: changes
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -27,8 +115,9 @@ jobs:
       - name: Check main.py and beta.py are identical
         run: cmp main.py beta.py
 
-      # Bracket rendering tests need a CJK font. Install it while the Python dependencies install.
+      # Bracket rendering smoke tests need a CJK font. Skip on docs/assets-only diffs.
       - name: Start CJK font install
+        if: needs.changes.outputs.mode == 'full'
         run: |
           ({ sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk; } \
             > "$RUNNER_TEMP/font.log" 2>&1; echo $? > "$RUNNER_TEMP/font.status") &
@@ -39,19 +128,41 @@ jobs:
         run: ruff check .
 
       - name: Check import layers
+        if: needs.changes.outputs.mode == 'full'
         run: lint-imports
 
       - name: Wait for CJK font install
+        if: needs.changes.outputs.mode == 'full'
         run: |
           timeout 300 bash -c 'until [ -s "$RUNNER_TEMP/font.status" ]; do sleep 0.5; done'
           status=$(cat "$RUNNER_TEMP/font.status")
           if [ "$status" != 0 ]; then cat "$RUNNER_TEMP/font.log"; exit "$status"; fi
 
       - name: Run unit tests
+        if: needs.changes.outputs.mode == 'full'
         run: python -m pytest tests --ignore=tests/integration -n auto --dist worksteal -q -p no:cacheprovider --durations=10
+
+      - name: Run targeted docs/assets checks
+        if: needs.changes.outputs.mode == 'docs_assets'
+        run: |
+          set -euo pipefail
+          TARGETS=()
+          if [ "${{ needs.changes.outputs.embed_assets }}" = "true" ]; then
+            TARGETS+=(tests/test_embed_commands.py)
+          fi
+          if [ "${{ needs.changes.outputs.commands_doc }}" = "true" ]; then
+            TARGETS+=(tests/test_commands_index.py)
+          fi
+          if [ "${#TARGETS[@]}" -gt 0 ]; then
+            python -m pytest "${TARGETS[@]}" -q -p no:cacheprovider
+          else
+            echo "Docs/text-only change; no Python tests affected."
+          fi
 
   integration:
     name: Integration tests (${{ matrix.shard }}/2)
+    needs: changes
+    if: needs.changes.outputs.run_integration == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:

@@ -1,4 +1,4 @@
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
 
@@ -15,6 +15,23 @@ def round_select(payload):
 class FinalUICase(FinalScenarioCase):
     async def asyncSetUp(self):
         await super().asyncSetUp()
+        # Integration UI tests verify MongoDB state transitions and Discord payloads; real PIL
+        # rendering is covered by tests/test_final_rendering.py and test_final_scoreboard.py.
+        for target, payload in (
+            ("elo_bot.features.finals.publication.render_bracket", b"bracket-image"),
+            ("elo_bot.features.finals.prediction_board.render_bracket", b"bracket-image"),
+            ("elo_bot.extensions.final.views.render_bracket", b"bracket-image"),
+            ("elo_bot.extensions.final.predictions.render_bracket", b"bracket-image"),
+            ("elo_bot.features.finals.result_publication.render_scoreboard", b"scoreboard-image"),
+            ("elo_bot.extensions.final.views.render_scoreboard", b"scoreboard-image"),
+            ("elo_bot.features.finals.head_to_head.render_head_to_head", b"h2h-image"),
+        ):
+            patcher = patch(target, return_value=payload)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        sleep_patch = patch("elo_bot.discord.message_edits._sleep", new=AsyncMock())
+        sleep_patch.start()
+        self.addCleanup(sleep_patch.stop)
         self.posts = {}
         self.next_interaction = 1000
 

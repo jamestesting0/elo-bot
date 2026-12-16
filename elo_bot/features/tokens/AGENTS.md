@@ -14,7 +14,7 @@ Owns token wallets, history, Final betting panels, shop/inventory, queued item a
 ## Shop, inventory & queued item activations (`items.py`, `item_management.py`)
 
 - `/tokens shop` and `/tokens inventory` default public (`hidden:True` for private). Purchases require owner-only confirmation (`/tokens shop` with `item` + `amount` opens confirmation directly). Item emojis come from shared config when registered.
-- Other players' inventories expose pagination only. Your own inventory includes a usable-item select → **Use** modal (Amount + District for District Choice) that redraws with the outcome, plus **Active Items** to inspect/disable unused activations and **Back**.
+- Other players' inventories expose pagination only. Your own inventory includes a usable-item select → **Use** modal (Amount + District for District Choice) that redraws with the outcome, plus **Active Items** to inspect/disable unused activations and **Back**. Non-activatable items (`Retry Card`) appear in the shop and inventory counts only — never in the inventory use select or Active Items; they are consumed on demand by `/match retry` (auto-buying when 0 owned and tokens suffice).
 - **Persistence invariants:**
   - Persist one record per activated copy; `activation_order` follows the wallet's version counter.
   - For queued activations, one item per category may be ready or reserved; finishing or disabling a copy promotes the oldest waiting copy in the same transaction.

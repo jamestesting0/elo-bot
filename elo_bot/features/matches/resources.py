@@ -8,7 +8,7 @@ from datetime import datetime
 import interactions as ipy
 from beanie import PydanticObjectId
 
-from elo_bot.config.game import HOST_CLAN_CHOICES, LOCKED_CLAN, REPLAY_CLAN_SUFFIX
+from elo_bot.config.game import HOST_CLAN_CHOICES, LOCKED_CLAN, REPLAY_CLAN_SUFFIX, RETRY_CLAN_SUFFIX
 from elo_bot.db import Clan, HelperTask, Match
 from elo_bot.db.sequential_models import HelperSequentialRun
 from elo_bot.discord.decorators import create_async_task
@@ -194,7 +194,7 @@ async def claim_resource_clan(
         clan = await Clan.find_one({"tag": reservation.clan_tag})
         if not clan:
             return False
-        if clan.availability_str.endswith(REPLAY_CLAN_SUFFIX):
+        if clan.availability_str.endswith((REPLAY_CLAN_SUFFIX, RETRY_CLAN_SUFFIX)):
             return False
         same_owner = (
             old_clan == reservation.clan_tag
@@ -329,6 +329,8 @@ async def _release_resource_clan_locked(
     if expected_availability and clan.availability_str != expected_availability:
         return False
     if clan.availability_str.endswith(REPLAY_CLAN_SUFFIX):
+        return False
+    if expected_availability is None and clan.availability_str.endswith(RETRY_CLAN_SUFFIX):
         return False
     write = await Clan.get_pymongo_collection().update_one(
         {"tag": clan_tag, "availability_str": clan.availability_str}, {"$set": {"availability_str": released}},

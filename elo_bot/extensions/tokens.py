@@ -42,7 +42,7 @@ from elo_bot.features.tokens.history import ledger_label, market_scopes, open_be
 from elo_bot.features.tokens.round_betting import bet_options
 
 ITEM_CONTROL = re.compile(
-    r"^tokenitems\|(page|pick|buy|district|back)\|\d+\|(shop|inventory)\|[01]\|[a-f0-9]{32}(\|(?:[a-z_]+|\d+))?(\|\d+)?$"
+    r"^tokenitems\|(page|pick|buy|district|back)\|\d+\|(shop|inventory)\|\d+\|[a-f0-9]{32}(\|(?:[a-z_]+|\d+))?(\|\d+)?$"
 )
 OTHER_PLAYERS_VIEW = f"{ERROR_EMOJI} This view belongs to another player."
 _RECOVERING_TOKENS = asyncio.Lock()
@@ -220,6 +220,10 @@ class TokenCommands(ipy.Extension):
         # Claimed before any wait: a form submitted meanwhile claims later and its redraw wins.
         claim = claim_redraw(ctx.message.id)
         item = TokenItem(ctx.values[0])
+        if not ITEMS[item].activatable:
+            await ctx.send(f"{ERROR_EMOJI} {ITEMS[item].name} cannot be activated from inventory. "
+                           "Use `/match retry` in a match thread.", ephemeral=True)
+            return
         hidden = ctx.message is not None and bool(ctx.message.flags & ipy.MessageFlags.EPHEMERAL)
         token = panel_token(ctx.message.id) if hidden else None
         if hidden and token is None:
@@ -276,6 +280,9 @@ class TokenCommands(ipy.Extension):
         if isinstance(district, list):
             district = district[0] if district else None
         try:
+            if not listing.activatable:
+                raise FinalError(f"{listing.name} cannot be activated from inventory. "
+                                 "Use `/match retry` in a match thread.")
             wallet = await self._wallet(ctx)
             owned = wallet.inventory.get(item, 0)
             if not amount.strip().isdecimal() or not 1 <= int(amount) <= 100:

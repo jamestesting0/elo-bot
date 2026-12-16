@@ -106,6 +106,9 @@
   "rank_protection": {
     "file": "items/rank_protection.png"
   },
+  "retry_card": {
+    "file": "items/retry_card.png"
+  },
   "stafficon": {
     "file": "stafficon.png",
     "legacy_id": "822135593059876895"

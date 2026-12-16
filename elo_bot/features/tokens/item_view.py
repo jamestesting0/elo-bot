@@ -197,7 +197,7 @@ async def item_panel(wallet: TokenWallet, mode: str, page: int, *,
         if item in active:
             details += f" · {activation_details(active[item], hidden=hidden and not read_only)}"
         embed.add_field(name=name, value=f"{details}\n{listing.description}")
-        if not read_only and (shop or quantity):
+        if not read_only and (shop or (quantity and listing.activatable)):
             options.append(ipy.StringSelectOption(label=listing.name, value=item.value, emoji=emoji))
     action = uuid4().hex
     target_suffix = f"|{wallet.user_id}" if read_only else ""

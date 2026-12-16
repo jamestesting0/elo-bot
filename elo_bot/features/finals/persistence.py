@@ -14,10 +14,11 @@ from elo_bot.db.token_models import (
 from elo_bot.db.match_models import Match
 from elo_bot.db.final_draft_models import FinalResultDraft
 from elo_bot.db.final_invitation_models import FinalInvitation
+from elo_bot.db.practice_retry_models import PracticeRetry
 
 FINAL_DOCUMENT_MODELS = (FinalMatchResult, FinalPlayerProfile, FinalPrediction, FinalResultDraft, FinalInvitation,
                          TokenWallet, TokenLedgerEntry, FinalBettingMarket, FinalBet,
-                         TokenItemUse, ParticipantStake, TokenAward)
+                         TokenItemUse, ParticipantStake, TokenAward, PracticeRetry)
 _TRANSACTIONS_SUPPORTED = False
 
 

@@ -26,7 +26,7 @@ def ledger_label(entry: TokenLedgerEntry) -> str:
         case "payout":
             return "Payout"
         case "refund":
-            return "Refund"
+            return f"{ITEMS[entry.item].name} refund" if entry.item is not None else "Refund"
         case "reversal":
             return "Payout reversed"
         case "identity":

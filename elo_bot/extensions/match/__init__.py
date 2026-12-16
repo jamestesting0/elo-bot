@@ -21,10 +21,12 @@ from elo_bot.extensions.match.settings import MatchSettingsCommands
 from elo_bot.extensions.match.dashboards import MatchDashboardTasks
 from elo_bot.extensions.match.sequential import MatchSequentialCommands
 from elo_bot.extensions.match.chat_reset import MatchChatResetCommands
+from elo_bot.extensions.match.practice_retry import MatchPracticeRetryCommands
 from elo_bot.features.hosting.chat_reset import resume_chat_resets
+from elo_bot.features.hosting.practice_retry import resume_practice_retries
 
 
-class MatchCommands(QueueCommands, MatchLifecycleCommands, MatchStakeCommands, MatchBaseCommands, MatchBaseStoreCommands, MatchResultCommands, MatchResultStoreCommands, MatchHostingCommands, MatchSettingsCommands, MatchDashboardTasks, MatchSequentialCommands, MatchChatResetCommands, ipy.Extension):
+class MatchCommands(QueueCommands, MatchLifecycleCommands, MatchStakeCommands, MatchBaseCommands, MatchBaseStoreCommands, MatchResultCommands, MatchResultStoreCommands, MatchHostingCommands, MatchSettingsCommands, MatchDashboardTasks, MatchSequentialCommands, MatchChatResetCommands, MatchPracticeRetryCommands, ipy.Extension):
     # Class attributes so interactions.py registers the /match command and its groups with this extension.
     base = groups.base
     base_group = groups.base_group
@@ -156,6 +158,10 @@ class MatchCommands(QueueCommands, MatchLifecycleCommands, MatchStakeCommands, M
             await resume_chat_resets(self, self.bot)
         except PyMongoError:
             logging.exception("Unable to resume clan chat resets at startup")
+        try:
+            await resume_practice_retries(self)
+        except PyMongoError:
+            logging.exception("Unable to resume practice retries at startup")
         print("➤ Match commands loaded")
 
         is_main_bot = int(self.bot.user.id) == BOT_ID
@@ -180,6 +186,7 @@ class MatchCommands(QueueCommands, MatchLifecycleCommands, MatchStakeCommands, M
         self.update_clan_availability_embed.start()
         await self.update_hosting_queue_embed()
         self.update_hosting_queue_embed.start()
+        self.sweep_practice_retries.start()
 
         self.raid_weekend_start_notify.start()
         self.raid_weekend_auto_store.start()

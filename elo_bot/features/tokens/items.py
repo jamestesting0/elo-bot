@@ -82,6 +82,8 @@ async def activate(wallet: TokenWallet, item: TokenItem, action_id: str, *, dist
 
 async def activate_many(wallet: TokenWallet, item: TokenItem, action_id: str, *, amount: int = 1,
                         district: str | None = None) -> list[TokenItemUse]:
+    if not ITEMS[item].activatable:
+        raise FinalError(f"{ITEMS[item].name} cannot be activated from inventory. Use `/match retry` in a match thread.")
     if not 1 <= amount <= 100:
         raise FinalError("Choose between 1 and 100 items.")
     if item is TokenItem.DISTRICT:

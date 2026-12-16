@@ -15,12 +15,13 @@ class TestMatchStartup(unittest.IsolatedAsyncioTestCase):
         for name in (
             "inactive_threads_delete", "auto_match_confirm", "auto_match_cancel", "match_confirmation_remind",
             "base_notify", "host_notify", "match_data_clean_up", "repair_match_publications",
-            "update_clan_availability_embed", "update_hosting_queue_embed", "create_matches",
+            "update_clan_availability_embed", "update_hosting_queue_embed", "sweep_practice_retries", "create_matches",
         ):
             setattr(self.cog, name, AsyncMock(start=MagicMock()))
         self.sync = self.enterContext(patch.object(match, "sync_base_store_slots", new_callable=AsyncMock))
         self.state = self.enterContext(patch.object(ServerState, "current", new_callable=AsyncMock))
         self.resume = self.enterContext(patch.object(match, "resume_chat_resets", new_callable=AsyncMock))
+        self.resume_retries = self.enterContext(patch.object(match, "resume_practice_retries", new_callable=AsyncMock))
 
     async def test_matchmaking_loop_starts_without_reading_state_or_waiting(self) -> None:
         with patch("asyncio.sleep", new_callable=AsyncMock) as sleep:

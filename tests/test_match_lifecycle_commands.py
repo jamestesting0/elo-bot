@@ -516,7 +516,7 @@ class TestMatchCommands(MatchCommandsCase):
             "inactive_threads_delete", "auto_match_confirm", "auto_match_cancel", "match_confirmation_remind",
             "base_notify", "host_notify", "match_data_clean_up", "repair_match_publications",
             "raid_weekend_start_notify", "raid_weekend_auto_store", "update_clan_availability_embed",
-            "update_hosting_queue_embed", "create_matches",
+            "update_hosting_queue_embed", "sweep_practice_retries", "create_matches",
         )
         for bot_id, cleanup_runs in ((BOT_ID, True), (BOT_ID + 1, False)):
             with self.subTest(bot_id=bot_id):

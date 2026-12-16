@@ -19,6 +19,7 @@ Owns Helper live/war/sequential hosting, `/self` hosting, autostart clan selecti
 - On Clan Availability, Elo Managers toggle Available ↔ **Locked** (no match claims or base storage) or free occupied clans. Helper replay holds clear when the replay ends.
 - Played Final matches **lock** their host clan once a side's scores are stored or the result is saved (preserving replays) until a manager manually frees it. Normal matches, aborts, autowins, and deleted threads free clans automatically.
 - `/match helper reset-chat` accepts Available clans only, marks the clan `Chat reset by @user`, shows live count + **Cancel**, and runs once (failure/refusal/unreadable status frees the clan). Bot restart cancels unfinished resets and frees their clans. Ended resets remain visible in `/match helper list` and `/match helper status clan:`.
+- `/match retry` (`practice_retry.py`): normal and challenge matches only (no Finals, autowins, Raid Weekend, or user-submitted/preset bases), unlocked once the caller's 3-district result is recorded, limited to one retry per `(match, player, district)` and one active retry per player. Prefers the player's original match clan (`match.host_clans[side]`, falling back to any Available clan), confirms privately, then posts a public thread embed (`message_id` persisted) holding the clan with `RETRY_CLAN_SUFFIX` for 10 minutes (or **Finish** / manager free / thread deletion); rejected, failed, or cancelled Helper jobs refund the exact payment (card or tokens) and restore the district retry allowance.
 
 ## Confirmed thread deletion
 

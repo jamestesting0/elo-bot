@@ -16,6 +16,7 @@ from elo_bot.db.thread_cleanup_models import DeletedThreadCleanup
 from elo_bot.discord.interactions import confirm_prompt
 from elo_bot.features.base_store.preparation import BASE_STORE_RESERVATION_LOCK
 from elo_bot.features.base_store.storage import clear_match_base_stores
+from elo_bot.features.hosting.practice_retry import release_practice_retries_for_thread
 from elo_bot.features.hosting.sequential.service import close_runs_for_thread
 from elo_bot.features.hosting.war.result_store import RESULT_FINALIZATION_LOCKS
 from elo_bot.features.matches.cleanup import (
@@ -138,6 +139,7 @@ async def _finish_cleanup(plan: DeletedThreadCleanup) -> None:
         released = await free_clan(tag, expected_thread=plan.thread_id)
         if not released and await resource_clan_owned_by(tag, plan.thread_id):
             clans_pending = True
+    await release_practice_retries_for_thread(plan.thread_id)
     for player_id in plan.player_ids:
         await remove_helper_task(plan.thread_id, player_id)
     if clans_pending:

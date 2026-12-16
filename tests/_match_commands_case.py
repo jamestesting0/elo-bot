@@ -69,6 +69,7 @@ class MatchCommandsCase(unittest.IsolatedAsyncioTestCase):
                     command.callback = getattr(command.callback, "func", command.callback)
         self.cog = MatchCommands(self.bot)
         self.enterContext(patch("elo_bot.extensions.match.resume_chat_resets", new=AsyncMock()))
+        self.enterContext(patch("elo_bot.extensions.match.resume_practice_retries", new=AsyncMock()))
         self.enterContext(patch("elo_bot.features.queue.matching.unfinished_opponents",
                                 new=AsyncMock(return_value=set())))
         self.enterContext(patch.dict(resources_module.RESOURCE_MATCH_SIDE_LOCKS, clear=True))

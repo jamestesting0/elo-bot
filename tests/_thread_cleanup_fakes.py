@@ -2,6 +2,7 @@ from copy import deepcopy
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from elo_bot.db.thread_cleanup_models import DeletedThreadCleanup
+from elo_bot.features.matches import thread_cleanup
 
 
 def stub_thread_cleanup_journal(case):
@@ -23,4 +24,5 @@ def stub_thread_cleanup_journal(case):
     case.enterContext(patch.object(DeletedThreadCleanup, "find_all", return_value=MagicMock(
         to_list=AsyncMock(side_effect=read),
     )))
+    case.enterContext(patch.object(thread_cleanup, "release_practice_retries_for_thread", new=AsyncMock()))
     return rows

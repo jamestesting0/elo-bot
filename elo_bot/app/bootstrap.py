@@ -48,6 +48,7 @@ from elo_bot.db.final_models import FinalMatchResult, FinalPlayerProfile, FinalP
 from elo_bot.db.fingerprint_models import BASE_FINGERPRINT_INDEXES, EXTRACTION_RUN_INDEXES, FINGERPRINT_TASK_INDEXES
 from elo_bot.db.match_edit_models import MATCH_EDIT_DRAFT_INDEXES, MatchEditDraft
 from elo_bot.db.player_models import HelperBasePool
+from elo_bot.db.practice_retry_models import PracticeRetry
 from elo_bot.db.sequential_models import SEQUENTIAL_RUN_INDEXES, HelperSequentialRun
 from elo_bot.db.thread_cleanup_models import DeletedThreadCleanup
 from elo_bot.db.timestamp_models import (
@@ -130,6 +131,7 @@ async def main():
             TokenAward,
             FinalBettingMarket,
             FinalBet,
+            PracticeRetry,
             HelperSequentialRun,
             DeletedThreadCleanup,
             ClanChatReset,

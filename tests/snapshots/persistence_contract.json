@@ -7370,6 +7370,245 @@
     "use_state_management": true
    }
   },
+  "PracticeRetry": {
+   "schema": {
+    "$defs": {
+     "PydanticObjectId": {
+      "example": "5eb7cf5a86d9755df3a6c593",
+      "maxLength": 24,
+      "minLength": 24,
+      "pattern": "^[0-9a-f]{24}$",
+      "type": "string"
+     }
+    },
+    "description": "A Helper practice retry of one Helper-assigned district base after a player's match result is recorded.",
+    "properties": {
+     "_id": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/PydanticObjectId"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "MongoDB document ObjectID"
+     },
+     "clan_name": {
+      "title": "Clan Name",
+      "type": "string"
+     },
+     "clan_tag": {
+      "title": "Clan Tag",
+      "type": "string"
+     },
+     "consumes_limit": {
+      "default": true,
+      "title": "Consumes Limit",
+      "type": "boolean"
+     },
+     "created_at": {
+      "title": "Created At",
+      "type": "number"
+     },
+     "district": {
+      "title": "District",
+      "type": "string"
+     },
+     "expires_at": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Expires At"
+     },
+     "finished_at": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Finished At"
+     },
+     "hold": {
+      "title": "Hold",
+      "type": "string"
+     },
+     "job_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Job Id"
+     },
+     "job_status": {
+      "anyOf": [
+       {
+        "enum": [
+         "queued",
+         "running",
+         "succeeded",
+         "failed",
+         "cancelled"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Job Status"
+     },
+     "last_event": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Last Event"
+     },
+     "match_id": {
+      "$ref": "#/$defs/PydanticObjectId"
+     },
+     "match_token": {
+      "title": "Match Token",
+      "type": "string"
+     },
+     "message_id": {
+      "anyOf": [
+       {
+        "pattern": "^[0-9]+$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Message Id"
+     },
+     "open": {
+      "default": true,
+      "title": "Open",
+      "type": "boolean"
+     },
+     "payment_key": {
+      "title": "Payment Key",
+      "type": "string"
+     },
+     "payment_kind": {
+      "enum": [
+       "card",
+       "tokens"
+      ],
+      "title": "Payment Kind",
+      "type": "string"
+     },
+     "payment_price": {
+      "title": "Payment Price",
+      "type": "integer"
+     },
+     "player_name": {
+      "default": "",
+      "title": "Player Name",
+      "type": "string"
+     },
+     "refunded": {
+      "default": false,
+      "title": "Refunded",
+      "type": "boolean"
+     },
+     "setup_started": {
+      "default": false,
+      "title": "Setup Started",
+      "type": "boolean"
+     },
+     "slot": {
+      "enum": [
+       1,
+       2
+      ],
+      "title": "Slot",
+      "type": "integer"
+     },
+     "state": {
+      "default": "CREATING",
+      "enum": [
+       "CREATING",
+       "QUEUED",
+       "ACTIVE",
+       "SUCCEEDED",
+       "FAILED",
+       "CANCELLED",
+       "UNCERTAIN"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "thread_id": {
+      "pattern": "^[0-9]+$",
+      "title": "Thread Id",
+      "type": "string"
+     },
+     "user_id": {
+      "pattern": "^[0-9]+$",
+      "title": "User Id",
+      "type": "string"
+     },
+     "wallet_id": {
+      "title": "Wallet Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "match_id",
+     "match_token",
+     "thread_id",
+     "user_id",
+     "wallet_id",
+     "district",
+     "clan_tag",
+     "clan_name",
+     "slot",
+     "hold",
+     "payment_kind",
+     "payment_price",
+     "payment_key"
+    ],
+    "title": "PracticeRetry",
+    "type": "object"
+   },
+   "settings": {
+    "indexes": [
+     "IndexModel({'match_id': 1, 'user_id': 1, 'district': 1}, unique=True, partialFilterExpression={'consumes_limit': True}, name='practice_retry_district_once')",
+     "IndexModel({'user_id': 1}, unique=True, partialFilterExpression={'open': True}, name='practice_retry_active_user')",
+     "IndexModel({'open': 1, 'expires_at': 1}, name='practice_retry_open_expiry')",
+     "IndexModel({'thread_id': 1, 'open': 1}, name='practice_retry_thread_open')"
+    ],
+    "name": "practice_retries",
+    "use_state_management": true
+   }
+  },
   "Queue": {
    "schema": {
     "$defs": {
@@ -8222,7 +8461,8 @@
        "district_choice",
        "challenge_override",
        "rank_protection",
-       "exp_potion"
+       "exp_potion",
+       "retry_card"
       ],
       "title": "TokenItem",
       "type": "string"
@@ -8369,7 +8609,8 @@
        "district_choice",
        "challenge_override",
        "rank_protection",
-       "exp_potion"
+       "exp_potion",
+       "retry_card"
       ],
       "title": "TokenItem",
       "type": "string"
@@ -8538,7 +8779,8 @@
        "district_choice",
        "challenge_override",
        "rank_protection",
-       "exp_potion"
+       "exp_potion",
+       "retry_card"
       ],
       "title": "TokenItem",
       "type": "string"
@@ -8746,6 +8988,46 @@
       "expires_at": 1
      },
      "name": "override_code_expiry"
+    }
+   ]
+  ],
+  "PRACTICE_RETRY_INDEXES": [
+   [
+    {
+     "key": {
+      "district": 1,
+      "match_id": 1,
+      "user_id": 1
+     },
+     "name": "practice_retry_district_once",
+     "partialFilterExpression": {
+      "consumes_limit": true
+     },
+     "unique": true
+    },
+    {
+     "key": {
+      "user_id": 1
+     },
+     "name": "practice_retry_active_user",
+     "partialFilterExpression": {
+      "open": true
+     },
+     "unique": true
+    },
+    {
+     "key": {
+      "expires_at": 1,
+      "open": 1
+     },
+     "name": "practice_retry_open_expiry"
+    },
+    {
+     "key": {
+      "open": 1,
+      "thread_id": 1
+     },
+     "name": "practice_retry_thread_open"
     }
    ]
   ],

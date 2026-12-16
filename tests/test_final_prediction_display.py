@@ -126,7 +126,8 @@ class TestFinalPredictionView(unittest.IsolatedAsyncioTestCase):
         ctx.guild.fetch_member = AsyncMock(return_value=None)
         query = MagicMock(to_list=AsyncMock(return_value=[forfeited, played]))
         with patch.object(FinalPrediction, "find_one", new=AsyncMock(return_value=prediction)), \
-                patch.object(FinalMatchResult, "find", return_value=query):
+                patch.object(FinalMatchResult, "find", return_value=query), \
+                patch("elo_bot.features.finals.prediction_board.render_bracket", return_value=b"image"):
             await self.cog.final_predict.callback.func(self.cog, ctx, 13)
         payload = ctx.send.await_args.kwargs
         self.assertTrue(payload["ephemeral"])
@@ -153,7 +154,8 @@ class TestFinalPredictionView(unittest.IsolatedAsyncioTestCase):
         ctx.guild.fetch_member = AsyncMock(return_value=None)
         query = MagicMock(to_list=AsyncMock(return_value=[]))
         with patch.object(FinalPrediction, "find_one", new=AsyncMock(return_value=prediction)), \
-                patch.object(FinalMatchResult, "find", return_value=query):
+                patch.object(FinalMatchResult, "find", return_value=query), \
+                patch("elo_bot.features.finals.prediction_board.render_bracket", return_value=b"image"):
             await self.cog.final_predict.callback.func(self.cog, ctx, 13)
         self.assertEqual(ctx.send.await_args.kwargs["embed"].fields[0].value, "`1/2`")
 
@@ -181,6 +183,7 @@ class TestFinalPredictionView(unittest.IsolatedAsyncioTestCase):
                 query = MagicMock(to_list=AsyncMock(return_value=[result]))
                 with patch.object(FinalPrediction, "find_one", new=AsyncMock(return_value=prediction)), \
                         patch.object(FinalMatchResult, "find", return_value=query), \
+                        patch("elo_bot.features.finals.prediction_board.render_bracket", return_value=b"image"), \
                         patch.object(Match, "get", new=AsyncMock(return_value=source)) as get_source:
                     for current_source in (source, None):
                         get_source.return_value = current_source
@@ -212,6 +215,7 @@ class TestFinalPredictionView(unittest.IsolatedAsyncioTestCase):
         query = MagicMock(to_list=AsyncMock(return_value=[result]))
         with patch.object(FinalPrediction, "find_one", new=AsyncMock(return_value=prediction)), \
                 patch.object(FinalMatchResult, "find", return_value=query), \
+                patch("elo_bot.features.finals.prediction_board.render_bracket", return_value=b"image"), \
                 patch.object(Match, "get", new=AsyncMock(return_value=source)) as get_source:
             for current_source in (source, None):
                 get_source.return_value = current_source

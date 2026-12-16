@@ -78,7 +78,7 @@ class TestBasePagination(unittest.IsolatedAsyncioTestCase):
         ctx.send_modal = AsyncMock()
 
         # When: the page-count callback handles the click
-        await self.cog.base_page_button.callback(ctx)
+        await self.cog.base_page_button.callback.func(self.cog, ctx)
 
         # Then: its modal carries the current filters without acknowledging first
         modal = ctx.send_modal.await_args.args[0]
@@ -99,7 +99,7 @@ class TestBasePagination(unittest.IsolatedAsyncioTestCase):
         ctx.send_modal = AsyncMock()
 
         # When: the page-count callback checks ownership
-        await self.cog.base_page_button.callback(ctx)
+        await self.cog.base_page_button.callback.func(self.cog, ctx)
 
         # Then: the click is rejected privately without opening a modal
         ctx.send.assert_awaited_once()
@@ -125,7 +125,7 @@ class TestBasePagination(unittest.IsolatedAsyncioTestCase):
         ctx.send = AsyncMock()
 
         # When: the owner submits the last visible page number
-        await self.cog.base_page_modal.callback(ctx, page="3")
+        await self.cog.base_page_modal.callback.func(self.cog, ctx, page="3")
 
         # Then: the last base and a terminal 3/3 control replace the original message
         mock_construct_embed.assert_called_once_with(bases[2], "View", names={}, rating=None)
@@ -163,7 +163,7 @@ class TestBasePagination(unittest.IsolatedAsyncioTestCase):
         track_acknowledgement(ctx)
 
         # When: the owner submits the now-missing page
-        await self.cog.base_page_modal.callback(ctx, page="3")
+        await self.cog.base_page_modal.callback.func(self.cog, ctx, page="3")
 
         # Then: fresh bounds reject it privately without editing the base message
         reply = ctx.client.http.post_followup.await_args.args[0]

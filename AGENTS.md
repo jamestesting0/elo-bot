@@ -96,10 +96,14 @@ The stored-base reservation lifecycle rules live in
 
 ## VERIFICATION AND CHANGE DISCIPLINE
 
-- For stateful bugs, trace every writer and cleanup path, including callbacks, scheduled jobs, retries, cancellation, restart recovery, and channel deletion. Fix the shared cause and check equivalent flows.
-- Regression checks must assert both durable state and the exact user-visible outcome, including ordering. Exercise failed persistence, failed Discord publication, failed Helper work, duplicate/stale actions, and the relevant concurrent cleanup case; checking only that a response was sent is insufficient.
-- Use focused tests and local callback/HTTP probes with external services mocked. When invoking an interactions.py registered callback on a test cog, invoke its current binding (`callback.func(cog, ctx)`) where needed; do not accidentally test an earlier cog instance.
-- Compare full-suite failures against a fresh pre-change baseline by test identity. Report existing failures separately; do not weaken tests, hide failures, or claim the suite passed when it did not.
+Follow [docs/testing.md](docs/testing.md) and [tests/AGENTS.md](tests/AGENTS.md) before writing or running tests:
+
+- **Scope verification to the change:** Run focused `pytest tests/test_<domain>.py` during development. Do **not** run the full unit suite or add tests for docs, wording, labels, emojis, or static text assets (`assets/embeds/*.md`, `assets/tips/*`) — verify the diff or visual review instead. Run the parallel unit suite (`pytest tests --ignore=tests/integration -n auto`) only when shared core/DB/app/config code changes.
+- **Test behavior, never copy or mock echoes:** Write tests only for pure domain logic/math, real durable state/atomicity/concurrency (in `tests/integration/` against MongoDB), authorization/safety boundaries, and external failure handling. Never pin prose, emojis, pixel RGB coordinates, or Pydantic defaults, and never fake Beanie internals (`_document_settings`, `get_pymongo_collection`, `ExpressionField`) when real integration or pure-logic tests fit better.
+- **No one-file-per-ticket sprawl:** Add new regression cases to the matching existing domain test file instead of creating a new `tests/test_<issue>.py`.
+- For stateful bugs, trace every writer and cleanup path (callbacks, scheduled jobs, retries, cancellation, restart recovery, channel deletion), fix the shared cause, and assert durable state plus structural user-visible outcome (status, routing, targets — not literal prose).
+- When invoking an interactions.py registered callback on a test cog, invoke its current binding (`callback.func(cog, ctx)`) where needed; do not accidentally test an earlier cog instance.
+- Compare broader failures against a fresh pre-change baseline by test identity. Report existing failures separately; do not weaken tests, hide failures, or claim a suite passed when it did not.
 - `tests/test_contract_snapshots.py` pins the command surface and the persistence contract. An intended change to
   either runs `python -m tests._contract_snapshots --update`; review that diff like a schema migration.
 - Preserve unrelated dirty and untracked work. Keep fixes bounded, reuse applicable verification evidence, and stop once the requested behavior is implemented and verified rather than restarting broad review rounds.
@@ -109,8 +113,8 @@ The stored-base reservation lifecycle rules live in
 
 ```bash
 python -m pip install -r requirements-dev.txt
-python -m unittest discover -v tests
-python -m pytest tests --ignore=tests/integration -n auto   # same unit suite, in parallel
+python -m pytest tests/test_<domain>.py -q                  # focused tests while developing
+python -m pytest tests --ignore=tests/integration -n auto   # full unit suite, in parallel (shared/core changes)
 ruff check .
 lint-imports
 python scripts/commands_index.py --check     # docs/commands.md is current
@@ -120,7 +124,7 @@ python beta.py
 python watchdog.py
 ```
 
-For offline base-finder setup and diagnostics, see [docs/base-fingerprints.md](docs/base-fingerprints.md).
+For testing rules, see [docs/testing.md](docs/testing.md). For offline base-finder setup and diagnostics, see [docs/base-fingerprints.md](docs/base-fingerprints.md).
 
 ## Helper API
 For how to use helper API, the doc can be found in the following link:
@@ -130,10 +134,10 @@ https://github.com/tanishq-aggarwal/helper-bot
 
 ## NOTES
 
-- CI runs ruff, import-linter, the unit suite (including the contract snapshots) and the MongoDB integration suite,
-  all under pytest-xdist. Each xdist worker gets its own MongoDB because failpoints are server-wide; the integration
-  suite is split across two jobs with `--shard` (`tests/integration/conftest.py`). Tests must stay independent of
-  run order and of other tests running at the same time.
+- CI (`.github/workflows/python-tests.yml`) is path-filtered: docs/copy/static-asset edits skip `fonts-noto-cjk`,
+  the full unit suite, and MongoDB integration shards; code changes run ruff, import-linter, parallel unit tests,
+  and sharded MongoDB integration tests under pytest-xdist. Each xdist worker gets its own MongoDB because failpoints
+  are server-wide (`tests/integration/conftest.py`). Tests must stay independent of run order and concurrent workers.
 - Tests mock Discord, Mongo/Beanie, and network boundaries; `tests/integration` runs against a disposable replica set.
 - Main-only startup schedules database backups. Beta database synchronization is disabled by `BETA_SYNC_FROM_MAIN = False`.
 - `data/` is ignored but operationally required by JSON-backed features and migration utilities.

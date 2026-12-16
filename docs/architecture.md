@@ -181,14 +181,19 @@ transaction that accepts or closes the offer. Older stake records can omit the m
 
 ## Tests
 
+See [the testing guide](testing.md) and [tests/AGENTS.md](../tests/AGENTS.md) for what to test, what not to test,
+and how to run focused vs parallel suites.
+
 - Patch a name where the code under test looks it up (its import site), not where it is defined.
 - When one name is looked up in several modules, `tests/_patch_sites.patch_sites((...), ...)` installs one shared
   mock at each site; `patch_family(MATCH_MODULE_FAMILY | BASE_MODULE_FAMILY, name, ...)` does it for every module of
   the match or base extension package that binds the name.
-- `tests/test_contract_snapshots.py` compares the full interaction surface and the persistence contract with
+- `tests/test_contract_snapshots.py` compares the interaction surface and the persistence contract with
   `tests/snapshots/`. After an intended change run `python -m tests._contract_snapshots --update` and review the diff.
 - `docs/commands.md` maps every command, component, modal, listener and Task to its code; regenerate it with
   `python scripts/commands_index.py` (a unit test fails while it is stale).
+- `.github/workflows/python-tests.yml` filters CI by changed files: docs/static-asset edits run only lightweight checks
+  and skip MongoDB integration shards.
 
 ## Known follow-ups
 

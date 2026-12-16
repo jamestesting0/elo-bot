@@ -32,6 +32,17 @@ from elo_bot.db.token_models import FinalBet, FinalBettingMarket, TokenLedgerEnt
 class TestFinalUIConsistency(FinalScenarioCase):
     async def asyncSetUp(self):
         await super().asyncSetUp()
+        for target, payload in (
+            ("elo_bot.features.finals.publication.render_bracket", b"bracket-image"),
+            ("elo_bot.features.finals.prediction_board.render_bracket", b"bracket-image"),
+            ("elo_bot.extensions.final.views.render_bracket", b"bracket-image"),
+            ("elo_bot.extensions.final.predictions.render_bracket", b"bracket-image"),
+            ("elo_bot.features.finals.result_publication.render_scoreboard", b"scoreboard-image"),
+            ("elo_bot.extensions.final.views.render_scoreboard", b"scoreboard-image"),
+        ):
+            patcher = patch(target, return_value=payload)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.final = await confirm_bracket(await self.roster(8), "manager")
         source = await prepare_match(self.final, "QF1")
         source = await schedule_final_match(source, 2000000000)

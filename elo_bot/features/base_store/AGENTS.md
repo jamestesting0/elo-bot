@@ -35,3 +35,10 @@ Release an established stored-base slot reservation only for these reasons:
 - Confirm channel deletion from its deletion event or an authoritative Discord NotFound response. Cache absence, a missing cached parent, Forbidden, or a transient HTTP error does not establish deletion. A failed deletion attempt must retain reservations.
 - After a release, reconcile clan slot availability and retire any surviving stored-base success message and controls. Deleted channels need no message edit. If retirement fails, record the failure for recovery rather than silently accepting a misleading message.
 - Keep pending-operation recovery separate from reservation occupancy: retaining an operation record after confirmed channel deletion must not keep that channel's slots occupied.
+
+## Command & raid auto-store rules
+
+- `/match base store` and `/match base autostore` take `player:` (`Player 1`, `Player 2`, or `Both`) and optional `clan:`, regardless of whether the match is live or war-style. **Both** reserves Slot 1 for Player 1 and Slot 2 for Player 2 in one clan.
+- Without `clan:`, storage prefers the scheduled host clan. A scheduled side's host clan follows the clan holding its stored bases (`Start Match` starts there; `Set the host clan` refuses other clans). Storage is refused once that side has started (a schedule alone does not count).
+- A failed stored-base action states why (using Helper's reason when given).
+- Raid auto-store processes scheduled matches first (earliest first), stores a scheduled live match as a pair, and lets scheduled sides use the two slots otherwise held free for helpers. The Thursday raid reminder skips Finals. The run log shows its title once and continues in description-only embeds if needed.

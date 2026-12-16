@@ -1,144 +1,51 @@
-# PROJECT KNOWLEDGE BASE
+# Elo Bot
 
-## OVERVIEW
+Discord bot for Clan Capital Elo matchmaking (`interactions.py`, `coc.py`, MongoDB/Beanie, Python 3.12).
+`main.py` and `beta.py` are byte-identical launchers (`cmp` runs in CI); `VERSION` follows the filename (`elo_bot` vs `elo_beta`). Startup changes belong in `elo_bot/app/`.
 
-Discord bot for Clan Capital Elo matchmaking, built on `interactions.py`, `coc.py`, MongoDB, and Beanie.
-All code lives in the `elo_bot` package; `main.py` and `beta.py` are identical launchers. Read
-[docs/architecture.md](docs/architecture.md) for the layers, the import rules and where new code goes.
+## Where to read first
 
-## STRUCTURE
+Read only the guide(s) relevant to your task:
 
-```text
-main.py / beta.py        # Identical launchers: load_dotenv(); run(__file__) - VERSION follows the file name
-watchdog.py              # Supervises and restarts main.py
-elo_bot/
-  app/                   # Startup sequence, client, extension registry, root callbacks, error listeners, backups
-  config/                # settings (env), ids, emojis, game tables, presentation, audit lists
-  core/                  # Pure logic: Elo, parsing, raid weekend, links, finals vocabulary, match results
-  db/                    # Beanie documents, embedded models, index lists
-  discord/               # Discord helpers: checks, decorators, pagination, edits, mentions, runtime client holder
-  integrations/          # Helper API, HTTP downloads, file cleanup
-  features/              # Domain logic per feature (queue, matches, results, base_store, hosting, bases, finals...)
-  extensions/            # One interactions.py Extension per slash command; big ones are mixin packages
-tests/                   # Async unittest suites with mocked external boundaries; tests/integration needs MongoDB
-assets/                  # images/ (embed images), embeds/ (/embed text), tips/, finals/ (bracket template, font)
-data/                    # Ignored mutable JSON runtime state
-temp/                    # Disposable command/download scratch space
-```
+| Changing | Read |
+|---|---|
+| Layers, startup, where new code goes, handler extraction | [docs/architecture.md](docs/architecture.md) |
+| Anything users see (messages, embeds, V2 cards, controls, DMs, threads) | [docs/bot-ui.md](docs/bot-ui.md) and [docs/copy-style.md](docs/copy-style.md) |
+| Writing or running tests | [docs/testing.md](docs/testing.md) and [tests/AGENTS.md](tests/AGENTS.md) |
+| Command, callback, modal, listener, or task → file map | [docs/commands.md](docs/commands.md) (generated) |
+| Mongo/Beanie models, indexes, migrations | [elo_bot/db/AGENTS.md](elo_bot/db/AGENTS.md) |
+| Slash command extensions & mixins | [elo_bot/extensions/AGENTS.md](elo_bot/extensions/AGENTS.md) |
+| Stored-base reservations & raid auto-store | [elo_bot/features/base_store/AGENTS.md](elo_bot/features/base_store/AGENTS.md) |
+| Base catalog, `/base` views, review, Base Elo, base finder | [elo_bot/features/bases/AGENTS.md](elo_bot/features/bases/AGENTS.md), [docs/base-elo.md](docs/base-elo.md), [docs/base-fingerprints.md](docs/base-fingerprints.md) |
+| Elo Final (bracket, scouting, predictions, betting, recovery) | [elo_bot/features/finals/AGENTS.md](elo_bot/features/finals/AGENTS.md) |
+| Match announcements, queue, Helper base rotation, base assignment | [elo_bot/features/matches/AGENTS.md](elo_bot/features/matches/AGENTS.md) |
+| Live/war/sequential hosting, clan locks, chat reset, thread cleanup | [elo_bot/features/hosting/AGENTS.md](elo_bot/features/hosting/AGENTS.md) |
+| Result recording & `/data edit match` | [elo_bot/features/results/AGENTS.md](elo_bot/features/results/AGENTS.md) |
+| Wallets, betting panels, shop/inventory, queued items, match stakes | [elo_bot/features/tokens/AGENTS.md](elo_bot/features/tokens/AGENTS.md) |
+| Player profiles & `/player settings` | [elo_bot/features/players/AGENTS.md](elo_bot/features/players/AGENTS.md) |
+| Static embeds, sticky posts, season calendar & `/season reset` | [elo_bot/features/embeds/AGENTS.md](elo_bot/features/embeds/AGENTS.md) |
+| Production DB index / record repair runbooks | [docs/database-maintenance.md](docs/database-maintenance.md) |
+| Helper Partner API | [partner-api.md](https://github.com/tanishq-aggarwal/helper-bot/blob/main/docs/partner-api.md) ([source](https://github.com/tanishq-aggarwal/helper-bot)) |
 
-## WHERE TO LOOK
+## Global invariants
 
-| Task | Location | Notes |
-|------|----------|-------|
-| Startup order, Beanie registration, bot fields | `elo_bot/app/bootstrap.py` | `init_beanie` document list, indexes, `file_locks`, `coc_client_lock`, `match_id_choices` |
-| Extension load order | `elo_bot/app/extensions.py` | Explicit sorted `EXTENSIONS` registry |
-| Global error handling, root commands | `elo_bot/app/errors.py`, `root_callbacks.py`, `features/admin`, `features/sticky` | Registered in a fixed order before login |
-| `/match` commands | `elo_bot/extensions/match/` | `MatchCommands` = mixins: queue, lifecycle, bases, base_store, results, result_store, hosting, settings, dashboards |
-| `/base` commands | `elo_bot/extensions/base/` | `BaseCommands` = mixins: extraction, search, submissions, manage, listing, private, leaderboard |
-| Matchmaking and match state | `elo_bot/features/queue/`, `elo_bot/features/matches/` | Queue tiers, pairing, match creation, clan/side reservations, publication |
-| Results | `elo_bot/features/results/` | Recording, operations, autowin, manual results, Helper credits |
-| Stored-base reservations | `elo_bot/features/base_store/` | Read its `AGENTS.md` before touching reservations |
-| War/live/self hosting | `elo_bot/features/hosting/{war,live,self_hosted}` | Helper jobs, starts, aborts, result stores |
-| Base layouts and base finder | `elo_bot/features/bases/` | `layouts/` (queries, UI, private bases), `fingerprints/` (ML pipeline) |
-| Elo Final | `elo_bot/features/finals/`, `elo_bot/extensions/final/` | Bracket, predictions, betting (`features/tokens`) |
-| Player and leaderboard data | `elo_bot/features/players/`, `elo_bot/features/leaderboards/` | Match-ID choice cache, shared stats |
-| Every command, callback and task -> code | [docs/commands.md](docs/commands.md) | Generated by `scripts/commands_index.py` |
-| Deployment IDs and tuning | `elo_bot/config/` | `settings.py` reads env; IDs, emojis and game tables are constants |
-| Mongo/Pydantic schema | `elo_bot/db/` | Collection names, indexes, singleton and TTL behavior; read its `AGENTS.md` |
-| UI and copy conventions | [docs/bot-ui.md](docs/bot-ui.md), [docs/copy-style.md](docs/copy-style.md) | Embeds, emojis, pagination, controls and concise messages |
-| Base finder operation | [docs/base-fingerprints.md](docs/base-fingerprints.md) | Search, matching, installation, regeneration and validation |
-| CI contract | `.github/workflows/python-tests.yml` | Python 3.12.10, ruff, import-linter, parallel unit and sharded integration tests |
+- **User-visible state must match persisted state:** Await and verify required DB writes and Helper outcomes before announcing success or enabling success controls. Show pending state (`LOADING_EMOJI`) while running. On failure, say what completed and what remains. Never undo committed storage just because a Discord send/edit/pin failed; roll back only state owned by the failed attempt.
+- **Layering & imports:** Enforce `app > extensions > features > (db | discord | integrations) > core > config` and zero cross-extension imports (`lint-imports`). Keep imports at module level (`ruff PLC0415`; only `features/bases/fingerprints` ML loaders and `scripts/` defer imports). Do not add re-export facades or shims when moving code — update importers.
+- **Runtime inputs & secrets:** `.env` supplies `BOT_MAIN_TOKEN`, `BOT_BETA_TOKEN`, `COC_API_EMAIL`, `COC_API_PASSWORD`, and `MONGO_DB_URL` (`BETA_SYNC_FROM_MAIN = False`). Never commit `.env`, `data/`, `temp/`, or `assets/clan_capital_buildings/`. Coordinate `data/` JSON writes with `bot.file_locks`; clean `temp/` on failure paths too. Centralize Discord IDs in `elo_bot/config/ids.py`.
+- **Static assets are runtime inputs:** `assets/embeds/*.md`, `assets/tips/*.json`, and `assets/images/` (served via `ASSETS_URL` in `elo_bot/config/presentation.py`) are rendered directly to users.
+- **Errors & tooling:** Never silently swallow new broad exceptions. Basedpyright was explicitly rejected for this repo — do not run, configure, or chase it.
+- **Keep docs scoped:** Do not append feature or PR behavior notes to `AGENTS.md`, `docs/bot-ui.md`, `docs/copy-style.md`, or `docs/architecture.md`. Put domain invariants in the owning package's `AGENTS.md`.
 
-## CONVENTIONS
+## Verification & commands
 
-- Python 3.12 runtime; dependencies are pinned in `requirements.txt`, dev tools in `requirements-dev.txt`.
-- `.env` supplies `BOT_MAIN_TOKEN`, `BOT_BETA_TOKEN`, `COC_API_EMAIL`, `COC_API_PASSWORD`, and `MONGO_DB_URL`.
-- `VERSION` follows the launcher filename; main uses `elo_bot`, beta uses `elo_beta`.
-- `main.py` and `beta.py` are byte-identical (CI runs `cmp`). Startup changes go in `elo_bot/app/`, never in a launcher.
-- Discord handlers and persistence are async-first. Beanie calls and interaction responses must be awaited.
-- Final manager actions share the dashboard services. Bracket confirmation publishes the bracket; round
-  start opens betting. Result previews use `final_result_drafts` with a 15-minute TTL and persistent
-  callbacks. Cancellation retains stored bases; optional thread deletion uses the existing deletion listener.
-- Before any change users see (message text, embeds, buttons, selects, modals, DMs, thread names), read
-  [docs/bot-ui.md](docs/bot-ui.md) and [docs/copy-style.md](docs/copy-style.md) and follow them. They record the
-  established look and wording (status emojis, embed anatomy, pagination, ownership checks, recurring messages)
-  and take precedence over generic style advice.
-- Imports stay at module level (ruff PLC0415); only the ML loaders in `features/bases/fingerprints` and `scripts/` defer imports.
-- Mutable JSON state defaults to `data/`; file-writing handlers coordinate through `bot.file_locks`.
-- `assets/embeds/*.md` and `assets/tips/*.json` are user-facing runtime inputs, not incidental documentation.
-- Embed images are served from `assets/images/` on `main` through `ASSETS_URL` in `elo_bot/config/presentation.py`.
-
-## ANTI-PATTERNS (THIS PROJECT)
-
-- Do not import across layers the wrong way (see docs/architecture.md); `lint-imports` fails CI.
-- Do not make one extension import another; share code through `elo_bot/features`.
-- Do not add a module to `elo_bot/extensions/` without adding it to `EXTENSIONS` if it should load, and never put
-  helpers there that other packages need.
-- Do not change a Beanie document without checking collection indexes, bootstrap registration, migration impact, and tests.
-- Do not commit `.env`, `data/`, `temp/`, or the ignored `assets/clan_capital_buildings/` corpus.
-- Do not treat `temp/` as durable storage; clean files in failure paths as well as successful command paths.
-- Do not use mutable model defaults such as `records: list = []`; use `Field(default_factory=...)`.
-- Do not silently swallow new broad exceptions. Existing Discord delivery suppression is localized behavior, not a default.
-- Do not hardcode credentials. Discord deployment IDs already centralized in `elo_bot/config/ids.py` should stay centralized.
-- Do not add re-export facades or compatibility shims when moving code; update the importers.
-
-## USER-VISIBLE STATE MUST MATCH PERSISTED STATE
-
-- Treat every success response, embed, and enabled button as a claim about committed state. A **Bases Stored** success embed without its corresponding durable slot reservation is a bug.
-- Await and verify required database writes and Helper outcomes before announcing success. A submitted request, queued job, in-memory assignment, or database call with no matching record is not proof of completion.
-- While an operation is unfinished, show a pending state. On failure, leave a visible failure or incomplete response that says what actually completed and what remains unresolved. Do not erase the only explanation or leave success controls for an operation that failed.
-- Distinguish operation failure from Discord delivery failure. If storage committed but sending, editing, or pinning the message failed, retain the reservation and report/recover the publication failure. Do not undo durable success just to make an exception path simpler.
-- A failed new action must preserve an earlier successful reservation and its valid message. Roll back only state owned by the failed attempt; never clear unrelated or newer state.
-- Persist the identifiers needed to associate a reservation, operation, and message with the exact match, participant, clan, and slot. An old embed is evidence for investigation, not enough information to reconstruct a missing slot. Never guess missing reservation data.
-
-The stored-base reservation lifecycle rules live in
-[elo_bot/features/base_store/AGENTS.md](elo_bot/features/base_store/AGENTS.md).
-
-## VERIFICATION AND CHANGE DISCIPLINE
-
-Follow [docs/testing.md](docs/testing.md) and [tests/AGENTS.md](tests/AGENTS.md) before writing or running tests:
-
-- **Scope verification to the change:** Run focused `pytest tests/test_<domain>.py` during development. Do **not** run the full unit suite or add tests for docs, wording, labels, emojis, or static text assets (`assets/embeds/*.md`, `assets/tips/*`) — verify the diff or visual review instead. Run the parallel unit suite (`pytest tests --ignore=tests/integration -n auto`) only when shared core/DB/app/config code changes.
-- **Test behavior, never copy or mock echoes:** Write tests only for pure domain logic/math, real durable state/atomicity/concurrency (in `tests/integration/` against MongoDB), authorization/safety boundaries, and external failure handling. Never pin prose, emojis, pixel RGB coordinates, or Pydantic defaults, and never fake Beanie internals (`_document_settings`, `get_pymongo_collection`, `ExpressionField`) when real integration or pure-logic tests fit better.
-- **No one-file-per-ticket sprawl:** Add new regression cases to the matching existing domain test file instead of creating a new `tests/test_<issue>.py`.
-- For stateful bugs, trace every writer and cleanup path (callbacks, scheduled jobs, retries, cancellation, restart recovery, channel deletion), fix the shared cause, and assert durable state plus structural user-visible outcome (status, routing, targets — not literal prose).
-- When invoking an interactions.py registered callback on a test cog, invoke its current binding (`callback.func(cog, ctx)`) where needed; do not accidentally test an earlier cog instance.
-- Compare broader failures against a fresh pre-change baseline by test identity. Report existing failures separately; do not weaken tests, hide failures, or claim a suite passed when it did not.
-- `tests/test_contract_snapshots.py` pins the command surface and the persistence contract. An intended change to
-  either runs `python -m tests._contract_snapshots --update`; review that diff like a schema migration.
-- Preserve unrelated dirty and untracked work. Keep fixes bounded, reuse applicable verification evidence, and stop once the requested behavior is implemented and verified rather than restarting broad review rounds.
-- Basedpyright was explicitly rejected for this workspace. Leave its installation alone and do not run it, add its configuration, or chase its diagnostics unless the user requests it again. Use the project's tests and appropriate runtime/syntax checks.
-
-## COMMANDS
+Follow [docs/testing.md](docs/testing.md) before writing or running tests: scope runs to the changed domain, never test docs/copy/labels/emojis/static text assets, review contract snapshot diffs like a schema migration, and preserve unrelated dirty/untracked files.
 
 ```bash
-python -m pip install -r requirements-dev.txt
 python -m pytest tests/test_<domain>.py -q                  # focused tests while developing
-python -m pytest tests --ignore=tests/integration -n auto   # full unit suite, in parallel (shared/core changes)
+python -m pytest tests --ignore=tests/integration -n auto   # full unit suite (only for shared core/DB/app/config edits)
 ruff check .
 lint-imports
-python scripts/commands_index.py --check     # docs/commands.md is current
-python -m tests._contract_snapshots --update  # only after an intended surface/schema change
-python main.py
-python beta.py
-python watchdog.py
+cmp main.py beta.py
+python scripts/commands_index.py --check                    # regenerate without --check when commands/callbacks change
+python -m tests._contract_snapshots --update                # only after an intended command-surface or schema change
 ```
-
-For testing rules, see [docs/testing.md](docs/testing.md). For offline base-finder setup and diagnostics, see [docs/base-fingerprints.md](docs/base-fingerprints.md).
-
-## Helper API
-For how to use helper API, the doc can be found in the following link:
-https://github.com/tanishq-aggarwal/helper-bot/blob/main/docs/partner-api.md
-The complete implementation can be found in:
-https://github.com/tanishq-aggarwal/helper-bot
-
-## NOTES
-
-- CI (`.github/workflows/python-tests.yml`) is path-filtered: docs/copy/static-asset edits skip `fonts-noto-cjk`,
-  the full unit suite, and MongoDB integration shards; code changes run ruff, import-linter, parallel unit tests,
-  and sharded MongoDB integration tests under pytest-xdist. Each xdist worker gets its own MongoDB because failpoints
-  are server-wide (`tests/integration/conftest.py`). Tests must stay independent of run order and concurrent workers.
-- Tests mock Discord, Mongo/Beanie, and network boundaries; `tests/integration` runs against a disposable replica set.
-- Main-only startup schedules database backups. Beta database synchronization is disabled by `BETA_SYNC_FROM_MAIN = False`.
-- `data/` is ignored but operationally required by JSON-backed features and migration utilities.
-- The working tree may contain untracked operational scripts or generated binary assets; preserve them unless explicitly in scope.

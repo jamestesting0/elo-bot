@@ -5,7 +5,7 @@ are part of the runtime contract (`bot.get_ext("MatchCommands")`).
 
 - Extensions hold decorators, option parsing, checks, Task definitions and thin handlers. Logic other code needs
   goes to `elo_bot/features`; extensions never import each other (import-linter enforces it).
-- Large extensions are mixin packages: `match/` and `base/`. The composed class keeps the slash command and its
+- Large extensions are mixin packages: `match/`, `base/`, and `final/`. The composed class keeps the slash command and its
   groups as class attributes (`base = groups.base`) because interactions.py registers commands it finds on the
   class with `inspect.getmembers`. A new mixin goes in the package and in the composed class's bases.
 - Mixins bind the command objects they decorate with as class attributes, so decorators referencing a sibling

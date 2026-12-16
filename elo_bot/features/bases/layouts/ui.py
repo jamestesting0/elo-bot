@@ -6,7 +6,7 @@ import interactions as ipy
 from interactions.client.const import EMBED_FIELD_VALUE_LENGTH
 
 from elo_bot.config.emojis import BASE_QUALITY_EMOJIS, ERROR_EMOJI, LOADING_EMOJI, RANK_EMOJIS, STAR_EMOJI, SUCCESS_EMOJI
-from elo_bot.config.game import DISTRICT_CHOICES
+from elo_bot.config.game import BASE_TIERS, DISTRICT_CHOICES
 from elo_bot.config.presentation import FOOTER_TEXT, LB_ENTRIES_PER_PAGE
 from elo_bot.core.base_elo import display_base_elo
 from elo_bot.core.links import format_base_link
@@ -180,7 +180,9 @@ def _defense_log_line(record: list | tuple, names: dict[str, str]) -> str:
     return line
 
 
-def _base_details_embed(base: BaseLayout, names: dict[str, str], *, inline_details: bool) -> ipy.Embed:
+def _base_details_embed(
+        base: BaseLayout, names: dict[str, str], *, inline_details: bool, include_quality: bool = True,
+) -> ipy.Embed:
     builder = names[base.builder_id] if base.builder_id else mention_user(None, mention_type="Builder")
     quality = f"{BASE_QUALITY_EMOJIS[base.quality]} {base.quality}"
 
@@ -196,7 +198,7 @@ def _base_details_embed(base: BaseLayout, names: dict[str, str], *, inline_detai
     )
 
     if inline_details:
-        embed.description += f"\nBy: {builder} · {quality}"
+        embed.description += f"\nBy: {builder} · {quality}" if include_quality else f"\nBy: {builder}"
     else:
         embed.add_field(name="**Base Builder**", value=builder)
         embed.add_field(name="**Base Quality**", value=quality)
@@ -206,8 +208,9 @@ def _base_details_embed(base: BaseLayout, names: dict[str, str], *, inline_detai
 
 def construct_base_embed(
         base: BaseLayout, embed_type: str = "Performance", *, names: dict[str, str], rating: BaseRating | None = None,
+        include_quality: bool = True,
 ) -> ipy.Embed:
-    embed = _base_details_embed(base, names, inline_details=embed_type == "View")
+    embed = _base_details_embed(base, names, inline_details=embed_type == "View", include_quality=include_quality)
 
     if embed_type in ("Performance", "View"):
         entries = len(base.records)
@@ -284,6 +287,13 @@ def _build_base_list_components(
         placeholder="📊 Select the district type",
         custom_id="base_list_district_select",
     )
+    quality_select = ipy.StringSelectMenu(
+        ipy.StringSelectOption(label="All Qualities", value="Any", default=base_quality == "Any"),
+        *(ipy.StringSelectOption(label=quality, value=quality, default=base_quality == quality)
+          for quality in BASE_TIERS),
+        placeholder="🏷️ Select the base quality",
+        custom_id="base_list_quality_select",
+    )
     sort_select = ipy.StringSelectMenu(
         *(ipy.StringSelectOption(label=label, value=value, default=sort == value,
                                  description="Default" if value == DEFAULT_BASE_LIST_SORT else None)
@@ -298,21 +308,23 @@ def _build_base_list_components(
         style=ipy.ButtonStyle.PRIMARY,
         label="◀️️",
         custom_id=f"base_left|{state}",
-        disabled=index == 0,
+        disabled=total == 0 or index == 0,
     )
     page_number_button = build_page_button(
-        index + 1,
+        0 if total == 0 else index + 1,
         total,
         f"base_page|{district}|{filters}",
+        disabled=total == 0,
     )
     right_button = ipy.Button(
         style=ipy.ButtonStyle.PRIMARY,
         label="▶️",
         custom_id=f"base_right|{state}",
-        disabled=(total - 1 <= index),
+        disabled=(total == 0 or total - 1 <= index),
     )
     return [
         ipy.ActionRow(district_select),
+        ipy.ActionRow(quality_select),
         ipy.ActionRow(sort_select),
         ipy.ActionRow(left_button, page_number_button, right_button),
     ]

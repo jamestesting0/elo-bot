@@ -142,7 +142,7 @@ class TestInteractionAcknowledgement(unittest.IsolatedAsyncioTestCase):
 
     async def test_base_list_select_with_no_result_answers_privately_and_keeps_the_list(self) -> None:
         state = ("Golem Quarry", 0, "Any", "Any", "best")
-        for name in ("base_list_district_select", "base_list_sort_select"):
+        for name in ("base_list_district_select", "base_list_quality_select", "base_list_sort_select"):
             with self.subTest(select=name):
                 ctx, http = self.context(ipy.ComponentContext)
                 ctx.values = ["Golem Quarry"]

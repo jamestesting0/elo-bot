@@ -250,15 +250,16 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         )
         ctx.send.assert_called_once()
 
-        # Check the combined card, district and sort selects, and pagination.
+        # Check the combined card, district, quality and sort selects, and pagination.
         call_args = ctx.send.call_args
         self.assertIn("components", call_args.kwargs)
         components = call_args.kwargs["components"]
-        self.assertEqual(len(components), 4)
+        self.assertEqual(len(components), 5)
         self.assertIsInstance(components[0], ipy.ContainerComponent)
         self.assertEqual(components[1].components[0].custom_id, "base_list_district_select")
-        self.assertEqual(components[2].components[0].custom_id, "base_list_sort_select")
-        page_number_button = components[3].components[1]
+        self.assertEqual(components[2].components[0].custom_id, "base_list_quality_select")
+        self.assertEqual(components[3].components[0].custom_id, "base_list_sort_select")
+        page_number_button = components[4].components[1]
         self.assertEqual(page_number_button.style, ipy.ButtonStyle.SECONDARY)
         self.assertEqual(page_number_button.label, "1/1")
         self.assertEqual(page_number_button.custom_id, "base_page|Any|Performance|Any|Any|oldest")
@@ -297,7 +298,7 @@ class TestBaseCommands(unittest.IsolatedAsyncioTestCase):
         # Then: only unknown-builder bases are queried while pagination retains the bot selection.
         query.find.assert_called_once_with(("builder_id", None))
         components = ctx.send.await_args.kwargs["components"]
-        self.assertEqual(components[3].components[1].custom_id, "base_page|Any|Performance|Any|42|oldest")
+        self.assertEqual(components[4].components[1].custom_id, "base_page|Any|Performance|Any|42|oldest")
 
     async def test_base_edit_writes_every_chosen_field_in_one_update_and_lists_the_changes(self):
         stored = stored_base(LINK, quality="Good", builder_id="7")

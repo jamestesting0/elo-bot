@@ -125,6 +125,11 @@ async def _ranked_rows(query: FindMany[BaseLayout], sort: str, snapshot: RatingS
     return rows
 
 
+async def find_visible_base(query: FindMany[BaseLayout], base_id: str) -> BaseLayout | None:
+    target = PydanticObjectId(base_id) if PydanticObjectId.is_valid(base_id) else base_id
+    return await query.clone().find({"_id": target}).first_or_none()
+
+
 async def locate_base(
         query: FindMany[BaseLayout], value: str, sort: str, *, snapshot: RatingSnapshot | None = None,
 ) -> tuple[BaseLayout | None, int, int]:

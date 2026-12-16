@@ -56,16 +56,17 @@ class TestBasePagination(unittest.IsolatedAsyncioTestCase):
                 ctx.edit.assert_not_awaited()
                 ctx.edit_origin.assert_awaited_once()
                 components = ctx.edit_origin.await_args.kwargs["components"]
-                self.assertEqual(len(components), 4)
+                self.assertEqual(len(components), 5)
                 self.assertIsInstance(components[0], ipy.ContainerComponent)
                 self.assertEqual(components[1].components[0].custom_id, "base_list_district_select")
-                self.assertEqual(components[2].components[0].custom_id, "base_list_sort_select")
-                page_button = components[3].components[1]
+                self.assertEqual(components[2].components[0].custom_id, "base_list_quality_select")
+                self.assertEqual(components[3].components[0].custom_id, "base_list_sort_select")
+                page_button = components[4].components[1]
                 self.assertEqual(page_button.label, f"{target + 1}/2")
                 self.assertEqual(page_button.custom_id, "base_page|Any|Performance|Any|Any|oldest")
                 self.assertFalse(page_button.disabled)
-                self.assertEqual(components[3].components[0].disabled, target == 0)
-                self.assertEqual(components[3].components[2].disabled, target == 1)
+                self.assertEqual(components[4].components[0].disabled, target == 0)
+                self.assertEqual(components[4].components[2].disabled, target == 1)
                 mock_construct_embed.assert_called_once_with(bases[target], "View", names={}, rating=None)
 
     async def test_page_button_opens_stateful_modal(self):
@@ -133,13 +134,14 @@ class TestBasePagination(unittest.IsolatedAsyncioTestCase):
         query.sort.return_value.skip.return_value.limit.assert_called_once_with(1)
         self.assertEqual(ctx.edit.await_args.args[0], "@original")
         components = ctx.edit.await_args.kwargs["components"]
-        self.assertEqual(len(components), 4)
+        self.assertEqual(len(components), 5)
         self.assertIsInstance(components[0], ipy.ContainerComponent)
         self.assertEqual(components[1].components[0].custom_id, "base_list_district_select")
-        page_button = components[3].components[1]
+        self.assertEqual(components[2].components[0].custom_id, "base_list_quality_select")
+        page_button = components[4].components[1]
         self.assertEqual(page_button.label, "3/3")
         self.assertFalse(page_button.disabled)
-        self.assertTrue(components[3].components[2].disabled)
+        self.assertTrue(components[4].components[2].disabled)
         ctx.edit.assert_awaited_once()
         ctx.message.edit.assert_not_awaited()
         ctx.defer.assert_awaited_once_with(edit_origin=True)

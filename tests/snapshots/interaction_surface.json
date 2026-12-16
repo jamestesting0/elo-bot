@@ -11081,6 +11081,37 @@
     "_application_id": null,
     "auto_defer": "Missing",
     "callback": {
+     "name": "base_list_quality_select"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "BaseCommands",
+    "id": "base_list_quality_select",
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::['base_list_quality_select']",
+    "nsfw": false,
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
      "name": "base_list_sort_select"
     },
     "checks": [],
@@ -12135,6 +12166,38 @@
     "name": "ComponentCallback::[re.compile('^base_page\\\\|.*\\\\|.*\\\\|.*\\\\|.*$')]",
     "nsfw": false,
     "pattern": "^base_page\\|.*\\|.*\\|.*\\|.*$",
+    "post_run_callback": null,
+    "pre_run_callback": null,
+    "scopes": [
+     0
+    ],
+    "type": "ComponentCommand"
+   },
+   {
+    "_application_id": null,
+    "auto_defer": "Missing",
+    "callback": {
+     "name": "base_quality_edit"
+    },
+    "checks": [],
+    "cmd_id": {},
+    "contexts": [
+     "ContextType.GUILD",
+     "ContextType.BOT_DM",
+     "ContextType.PRIVATE_CHANNEL"
+    ],
+    "cooldown": "Missing",
+    "default_member_permissions": null,
+    "dm_permission": true,
+    "enabled": true,
+    "error_callback": null,
+    "extension": "BaseCommands",
+    "flags": 32,
+    "integration_types": [],
+    "max_concurrency": "Missing",
+    "name": "ComponentCallback::[re.compile('^base_quality_edit\\\\|[^|]+\\\\|[^|]+\\\\|\\\\d+$')]",
+    "nsfw": false,
+    "pattern": "^base_quality_edit\\|[^|]+\\|[^|]+\\|\\d+$",
     "post_run_callback": null,
     "pre_run_callback": null,
     "scopes": [

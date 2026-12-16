@@ -3,6 +3,8 @@ from typing import TypedDict
 
 import interactions as ipy
 
+from elo_bot.config.emojis import BASE_QUALITY_EMOJIS
+from elo_bot.config.game import BASE_TIERS
 from elo_bot.db import BaseLayout
 from elo_bot.discord.embeds import embed_color, v2_footer_text
 from elo_bot.discord.pagination import build_page_button
@@ -28,12 +30,28 @@ class BaseListPayload(TypedDict, total=False):
     allowed_mentions: ipy.AllowedMentions
 
 
+def _quality_edit_row(base: BaseLayout) -> ipy.ActionRow:
+    revision = len(getattr(base, "tier_history", ()) or ())
+    menu = ipy.StringSelectMenu(
+        *(ipy.StringSelectOption(
+            label=tier, value=tier, emoji=BASE_QUALITY_EMOJIS[tier], default=base.quality == tier,
+        ) for tier in BASE_TIERS),
+        placeholder="🏷️ Change base quality",
+        custom_id=f"base_quality_edit|{base.id}|{base.quality}|{revision}",
+    )
+    return ipy.ActionRow(menu)
+
+
 def base_list_card(
         embed: ipy.Embed, base: BaseLayout, names: dict[str, str], records: list, page: int,
+        *, editable_quality: bool = False,
 ) -> ipy.ContainerComponent:
     title = embed.title.removeprefix("**").removesuffix("**")
     header = ipy.TextDisplayComponent(f"## {title}\n{embed.description}")
-    details: list[ipy.BaseComponent] = [ipy.TextDisplayComponent(f"{field.name}\n{field.value}") for field in embed.fields]
+    details: list[ipy.BaseComponent] = []
+    if editable_quality and base.quality in BASE_TIERS:
+        details.append(_quality_edit_row(base))
+    details.extend(ipy.TextDisplayComponent(f"{field.name}\n{field.value}") for field in embed.fields)
     if records:
         log = "\n".join(_defense_log_line(record, names) for record in reversed(records))
         details.append(ipy.TextDisplayComponent(f"**Defenses**\n{log}"))

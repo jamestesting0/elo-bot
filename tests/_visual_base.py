@@ -64,7 +64,7 @@ def base_edit() -> dict:
     return screen("Base edit, three fields changed", "/base edit", call=ctx.send.await_args, names=USERS)
 
 
-def base_defense_log(sort: str = "oldest", *, page: int = 0, entries: int = 9) -> dict:
+def base_defense_log(sort: str = "oldest", *, page: int = 0, entries: int = 9, manager: bool = True) -> dict:
     builder, attacker = "400000000000000004", "400000000000000003"
     base = BaseLayout.model_construct(
         id="000000000000000000000001", district="Barbarian Camp", link=LINK, quality="Good",
@@ -74,12 +74,18 @@ def base_defense_log(sort: str = "oldest", *, page: int = 0, entries: int = 9) -
     names = {builder: "**Ember**", attacker: "**Rook**"}
     rating = BaseRating(base.id, base.district, base.quality, builder, 1120 if sort == "elo_hi" else 945, 1)
     snapshot = RatingSnapshot({base.id: rating} if entries else {}, NOW)
-    cog = BaseCommands(_bot())
+    bot = _bot()
+    bot.owner = SimpleNamespace(id=9999)
+    cog = BaseCommands(bot)
     cog._base_ratings.load = AsyncMock(return_value=snapshot)
+    ctx = MagicMock()
+    ctx.author = SimpleNamespace(id=400000000000000004, has_any_role=lambda _roles: manager)
     state = BaseListState(base.district, 0, "Any", "Any", sort, 6)
     with patch.object(listing_module, "_base_names", new=AsyncMock(return_value=names)):
-        payload = asyncio.run(cog._base_list_payload(MagicMock(), base, state, defense_page=page, snapshot=snapshot))
-    return screen("Barbarian Camp Base, performance and defenses", "/base view",
+        payload = asyncio.run(cog._base_list_payload(ctx, base, state, defense_page=page, snapshot=snapshot))
+    title = ("Barbarian Camp Base, performance and defenses" if manager
+             else "Barbarian Camp Base (builder read-only view)")
+    return screen(title, "/base view",
                   components=payload["components"], ephemeral=True, names=USERS)
 
 
@@ -145,6 +151,7 @@ SCREENS = {
     "base_leaderboard_elo": lambda: base_leaderboard("Elo"),
     "base_edit": base_edit,
     "base_defense_log": base_defense_log,
+    "base_view_builder": lambda: base_defense_log(manager=False),
     "base_older_defenses": lambda: base_defense_log(page=1),
     "base_no_defenses": lambda: base_defense_log(entries=0),
     "base_highest_elo": lambda: base_defense_log("elo_hi"),

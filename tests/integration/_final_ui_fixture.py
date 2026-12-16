@@ -24,10 +24,14 @@ class FinalUICase(FinalScenarioCase):
             ("elo_bot.extensions.final.predictions.render_bracket", b"bracket-image"),
             ("elo_bot.features.finals.result_publication.render_scoreboard", b"scoreboard-image"),
             ("elo_bot.extensions.final.views.render_scoreboard", b"scoreboard-image"),
+            ("elo_bot.features.finals.head_to_head.render_head_to_head", b"h2h-image"),
         ):
             patcher = patch(target, return_value=payload)
             patcher.start()
             self.addCleanup(patcher.stop)
+        sleep_patch = patch("elo_bot.discord.message_edits._sleep", new=AsyncMock())
+        sleep_patch.start()
+        self.addCleanup(sleep_patch.stop)
         self.posts = {}
         self.next_interaction = 1000
 

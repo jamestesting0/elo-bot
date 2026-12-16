@@ -91,12 +91,24 @@ def simple(value):
     return normalize_repr(repr(value))
 
 
+_PROSE_FIELDS = frozenset({"description", "group_description", "sub_cmd_description", "description_localizations"})
+
+
+def _strip_prose(value):
+    """Drop human-facing prose descriptions from surface snapshots while keeping all structural contract fields."""
+    if isinstance(value, dict):
+        return {k: _strip_prose(v) for k, v in value.items() if k not in _PROSE_FIELDS}
+    if isinstance(value, list):
+        return [_strip_prose(item) for item in value]
+    return value
+
+
 def describe_attrs_obj(obj, skip=()) -> dict:
     import attrs
     out = {"type": type(obj).__name__}
     fields = attrs.fields_dict(type(obj)) if attrs.has(type(obj)) else vars(obj)
     for name in fields:
-        if name in skip or name == "logger":  # logger class depends on the environment
+        if name in skip or name == "logger" or name in _PROSE_FIELDS:  # logger/prose are not structural contract
             continue
         value = getattr(obj, name, None)
         if name == "extension":
@@ -149,16 +161,15 @@ def collect_surface() -> dict:
     tasks += [describe_task("<root>", task.callback.__name__, task)
               for task in sorted(root_tasks.values(), key=lambda task: task.callback.__name__)]
     return {
-        "payload": {str(scope): cmds for scope, cmds in payload.items()},
+        "payload": {str(scope): _strip_prose(cmds) for scope, cmds in payload.items()},
         "extensions": [
             {"name": name, "checks": [describe_fn(c) for c in ext.extension_checks],
              "prerun": [describe_fn(c) for c in ext.extension_prerun],
              "postrun": [describe_fn(c) for c in ext.extension_postrun],
-             "error": describe_fn(ext.extension_error) if ext.extension_error else None,
-             "description": ext.description}
+             "error": describe_fn(ext.extension_error) if ext.extension_error else None}
             for name, ext in sorted(bot.ext.items())
         ],
-        "commands": commands,
+        "commands": _strip_prose(commands),
         "components": callbacks(bot._component_callbacks, bot._regex_component_callbacks),
         "modals": callbacks(bot._modal_callbacks, bot._regex_modal_callbacks),
         "listeners": {event: [describe_attrs_obj(listener) for listener in items]

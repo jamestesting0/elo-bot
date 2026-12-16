@@ -14942,38 +14942,6 @@
     "_application_id": null,
     "auto_defer": "Missing",
     "callback": {
-     "name": "opening_result_store_select"
-    },
-    "checks": [],
-    "cmd_id": {},
-    "contexts": [
-     "ContextType.GUILD",
-     "ContextType.BOT_DM",
-     "ContextType.PRIVATE_CHANNEL"
-    ],
-    "cooldown": "Missing",
-    "default_member_permissions": null,
-    "dm_permission": true,
-    "enabled": true,
-    "error_callback": null,
-    "extension": "MatchCommands",
-    "flags": 32,
-    "integration_types": [],
-    "max_concurrency": "Missing",
-    "name": "ComponentCallback::[re.compile('^opening_store\\\\|\\\\w+$')]",
-    "nsfw": false,
-    "pattern": "^opening_store\\|\\w+$",
-    "post_run_callback": null,
-    "pre_run_callback": null,
-    "scopes": [
-     0
-    ],
-    "type": "ComponentCommand"
-   },
-   {
-    "_application_id": null,
-    "auto_defer": "Missing",
-    "callback": {
      "name": "queued_district_action"
     },
     "checks": [],
@@ -18000,9 +17968,9 @@
     "flags": 32,
     "integration_types": [],
     "max_concurrency": "Missing",
-    "name": "ModalCallback::[re.compile('^store_modal\\\\|\\\\w+\\\\|\\\\w+(\\\\|[0-9a-f]{16}(\\\\|opening)?)?$')]",
+    "name": "ModalCallback::[re.compile('^store_modal\\\\|\\\\w+\\\\|\\\\w+(\\\\|[0-9a-f]{16})?$')]",
     "nsfw": false,
-    "pattern": "^store_modal\\|\\w+\\|\\w+(\\|[0-9a-f]{16}(\\|opening)?)?$",
+    "pattern": "^store_modal\\|\\w+\\|\\w+(\\|[0-9a-f]{16})?$",
     "post_run_callback": null,
     "pre_run_callback": null,
     "scopes": [
@@ -18047,9 +18015,9 @@
     "flags": 32,
     "integration_types": [],
     "max_concurrency": "Missing",
-    "name": "ModalCallback::[re.compile('^result_modal\\\\|\\\\w+$')]",
+    "name": "ModalCallback::[re.compile('^result_modal\\\\|\\\\w+(\\\\|[0-9a-f]{16})?$')]",
     "nsfw": false,
-    "pattern": "^result_modal\\|\\w+$",
+    "pattern": "^result_modal\\|\\w+(\\|[0-9a-f]{16})?$",
     "post_run_callback": null,
     "pre_run_callback": null,
     "scopes": [

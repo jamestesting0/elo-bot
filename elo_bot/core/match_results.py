@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 import re
 from typing import TYPE_CHECKING, Final, Literal
 
@@ -34,6 +35,25 @@ def is_valid_complete_match_result(value: str, entry_count: int = MATCH_RESULT_E
         len(entries) == entry_count
         and all(is_valid_match_result_entry(entry) for entry in entries)
     )
+
+
+def parse_partial_match_result(
+        value: str | None,
+        entry_count: int = MATCH_RESULT_ENTRY_COUNT,
+) -> list[str] | None:
+    """Parse up to `entry_count` lines of optional stars.destruction scores, padded to `entry_count`."""
+    entries = (value or "").splitlines()
+    if len(entries) > entry_count or any(entry and not is_valid_match_result_entry(entry) for entry in entries):
+        return None
+    return entries + [""] * (entry_count - len(entries))
+
+
+def format_partial_match_result(results: Sequence[str | None]) -> str | None:
+    """Format stored district scores for modal prefill, preserving internal blanks and dropping trailing ones."""
+    entries = [score or "" for score in results]
+    while entries and not entries[-1]:
+        entries.pop()
+    return "\n".join(entries) if entries else None
 
 
 def is_match_decided(match: "Match") -> bool:

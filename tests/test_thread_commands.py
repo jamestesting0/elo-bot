@@ -70,16 +70,11 @@ class TestThreadCommands(unittest.IsolatedAsyncioTestCase):
             match_model.find_one = AsyncMock(return_value=match)
             await confirm_match(self.bot, "TOKEN")
 
-        # Then staff may store either player's result above Submit Result, so a war played without a bot
-        # schedule or start can be stored side by side.
+        # Then the opening post offers only Submit Result (its modal stores partial results and finalizes complete ones).
         action_rows = thread.send.await_args.kwargs["components"]
-        select = action_rows[0].components[0]
-        self.assertEqual("opening_store|TOKEN", select.custom_id)
-        self.assertEqual("📥 Store a player's result", select.placeholder)
-        self.assertEqual([("First Player", "0"), ("Second Player", "1")],
-                         [(option.label, option.value) for option in select.options])
+        self.assertEqual(len(action_rows), 1)
         self.assertEqual(
-            [(button.label, button.custom_id) for button in action_rows[1].components],
+            [(button.label, button.custom_id) for button in action_rows[0].components],
             [("Submit Result", "submit_button|TOKEN")],
         )
         scheduling = next(field for field in thread.send.await_args.kwargs["embed"].fields

@@ -1,5 +1,4 @@
-"""Staff store one war side's scores: from the opening post when the side has no schedule or start, and partially
-on a Final side."""
+"""Staff store partial results via Submit Result (and partially on a Final side's Store Result)."""
 import asyncio
 import json
 from types import SimpleNamespace
@@ -11,7 +10,7 @@ from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, SUCCESS_EMOJI
 from elo_bot.config.ids import STAFF_ROLE
 from elo_bot.db import Clan, HelperTask, Match, Participant, Player
 from elo_bot.extensions.match import MatchCommands
-from elo_bot.extensions.match.result_store import _end_stored_side_message, side_result_revision
+from elo_bot.extensions.match.result_store import _end_stored_side_message, match_result_revision, side_result_revision
 from elo_bot.features.hosting.self_hosted import invitations
 from elo_bot.features.matches.messages import mark_match_message_ended
 from elo_bot.features.hosting.war.result_store_ui import notify_stored_result
@@ -76,6 +75,7 @@ def staff_context(kind, custom_id: str, *, message_id: int = OPENING_POST, user:
     ctx.author = MagicMock(id=user)
     ctx.author.has_role.side_effect = lambda role: role == STAFF_ROLE
     ctx.channel.id = 42
+    ctx.channel.name = "🟡 Match"
     ctx.message.id = message_id
     return ctx
 
@@ -120,17 +120,17 @@ class TestOpeningPostResultStore(FinalMongoCase):
         self.task = await HelperTask(thread="42", player_id="111", timestamp=1).insert()
         self.match_id = match.id
 
-    async def open_form(self, side: int) -> str:
-        ctx = staff_context(ipy.ComponentContext, "opening_store|TOKEN")
-        ctx.values = [str(side)]
-        await self.cog.opening_result_store_select.callback.func(self.cog, ctx)
+    async def open_form(self) -> ipy.Modal:
+        ctx = staff_context(ipy.ComponentContext, "submit_button|TOKEN")
+        await self.cog.result_submit_button.callback.func(self.cog, ctx)
         ctx.send.assert_not_awaited()
-        return ctx.send_modal.await_args.args[0].custom_id
+        return ctx.send_modal.await_args.args[0]
 
-    async def submit(self, custom_id: str, results: str, *, reply_error: Exception | None = None) -> MagicMock:
+    async def submit(self, custom_id: str, player1: str = "", player2: str = "",
+                     *, reply_error: Exception | None = None) -> MagicMock:
         ctx = staff_context(ipy.ModalContext, custom_id)
         ctx.send.side_effect = reply_error
-        await self.cog.result_store_modal.callback.func(self.cog, ctx, results=results)
+        await self.cog.result_submit_modal.callback.func(self.cog, ctx, player1=player1, player2=player2)
         return ctx
 
     async def raw(self) -> dict:
@@ -165,11 +165,11 @@ class TestOpeningPostResultStore(FinalMongoCase):
         # Regression: the completion ran after the reply, so a failed reply skipped it for good.
         error = ipy.errors.HTTPException(MagicMock(status=503, reason="Unavailable"))
         with self.assertRaises(ipy.errors.HTTPException):
-            await self.submit(await self.open_form(0), "3.100\n2.90\n2.80", reply_error=error)
+            await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80", reply_error=error)
         self.assert_each_effect_ran_once()
         self.assertEqual({}, await self.owed())
 
-        await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+        await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
         # The re-save only tries to end the side message again, which is idempotent.
         self.assert_each_effect_ran_once(failed="side_message")
 
@@ -181,13 +181,13 @@ class TestOpeningPostResultStore(FinalMongoCase):
                     each.reset_mock(side_effect=True)
                 effect.side_effect = [RuntimeError("Discord or Mongo went away"), None]
 
-                ctx = await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+                ctx = await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
                 # Every other step still ran, the failed one stays owed, and staff get the normal reply.
                 self.assert_each_effect_ran_once()
                 self.assertEqual({"0": {failing: self.all_steps()[failing]}}, await self.owed())
-                self.assertIn("You have stored the match result for <@111>.", ctx.send.await_args.args[0])
+                self.assertIn("Stored <@111>'s result.", ctx.send.await_args.args[0])
 
-                await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+                await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
                 self.assert_each_effect_ran_once(failed=failing)
                 self.assertEqual({}, await self.owed())
 
@@ -204,8 +204,8 @@ class TestOpeningPostResultStore(FinalMongoCase):
             return await commit(query, update, **kwargs)
 
         with patch.object(collection, "update_one", new=lose_the_notice_receipt):
-            await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
-        await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+            await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
+        await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
 
         self.assert_each_effect_ran_once()
         # The claim the lost receipt left behind keeps the notice from being sent again.
@@ -216,7 +216,7 @@ class TestOpeningPostResultStore(FinalMongoCase):
                 "helper": str(self.task.id), "autoqueue": True}
 
     async def test_completing_a_side_records_the_clan_occupancy_and_helper_task_it_releases(self):
-        await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+        await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
         self.free.assert_awaited_once_with("#C0", expected_thread="42", expected_availability=SIDE_CLAN, locked=False)
         self.helper_task.assert_awaited_once_with(str(self.task.id))
 
@@ -225,11 +225,11 @@ class TestOpeningPostResultStore(FinalMongoCase):
         # same thread, and the retry released the opponent's clan because it only checked the thread.
         self.free.side_effect = free_clan
         with self.lose_the_receipt_of("clan"):
-            await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+            await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
         self.assertEqual("Available", await self.clan())
         await Clan.get_pymongo_collection().update_one({"tag": "#C0"}, {"$set": {"availability_str": OPPONENT_CLAN}})
 
-        await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+        await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
 
         self.assertEqual(OPPONENT_CLAN, await self.clan())
         self.assertEqual({}, await self.owed())
@@ -239,11 +239,11 @@ class TestOpeningPostResultStore(FinalMongoCase):
         # player was then created, and the retry deleted it because it looked the task up by thread and player.
         self.helper_task.side_effect = remove_helper_task_by_id
         with self.lose_the_receipt_of("helper"):
-            await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+            await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
         self.assertIsNone(await HelperTask.get(self.task.id))
         fresh = await HelperTask(thread="42", player_id="111", timestamp=2).insert()
 
-        await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+        await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
 
         self.assertIsNotNone(await HelperTask.get(fresh.id))
         self.assertEqual({}, await self.owed())
@@ -257,11 +257,11 @@ class TestOpeningPostResultStore(FinalMongoCase):
             ipy.errors.HTTPException(MagicMock(status=503, reason="Unavailable")), message]))
         self.bot.fetch_channel = AsyncMock(return_value=channel)
 
-        await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+        await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
         self.ended.assert_not_awaited()
         self.assertEqual({"0": {"side_message": True}}, await self.owed())
 
-        await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+        await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
         self.ended.assert_awaited_once_with(message, require_confirmation=True)
         self.assertEqual({}, await self.owed())
         self.assert_each_effect_ran_once(failed="side_message")
@@ -280,11 +280,11 @@ class TestOpeningPostResultStore(FinalMongoCase):
         no_wait = SimpleNamespace(**{**vars(asyncio), "sleep": AsyncMock()})
 
         with patch("interactions.api.http.http_client.asyncio", new=no_wait):
-            await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+            await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
             self.assertEqual(3, len(transport.requests))
             self.assertEqual({"0": {"side_message": True}}, await self.owed())
 
-            await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+            await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
 
         self.assertEqual(4, len(transport.requests))
         method, url, payload = transport.requests[-1]
@@ -309,17 +309,17 @@ class TestOpeningPostResultStore(FinalMongoCase):
         no_wait = SimpleNamespace(**{**vars(asyncio), "sleep": AsyncMock()})
 
         with patch("interactions.api.http.http_client.asyncio", new=no_wait):
-            ctx = await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+            ctx = await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
 
             self.assertEqual(["3.100", "2.90", "2.80"], (await self.raw())["participants"][0]["result"])
-            self.assertIn("You have stored the match result for <@111>.", ctx.send.await_args.args[0])
+            self.assertIn("Stored <@111>'s result.", ctx.send.await_args.args[0])
             self.assertEqual([("GET", "/channels/42/messages/900")] * 3,
                              [(method, url[url.index("/channels"):]) for method, url, _ in transport.requests])
             for step in ("notice", "clan", "helper", "autoqueue"):
                 self.effects[step].assert_awaited_once()
             self.assertEqual({"0": {"side_message": True}}, await self.owed())
 
-            await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+            await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
 
         self.assertEqual(["GET", "PATCH"], [method for method, _, _ in transport.requests[3:]])
         self.assertEqual("**Match Ended**", transport.requests[-1][2]["embeds"][0]["title"])
@@ -364,8 +364,9 @@ class TestOpeningPostResultStore(FinalMongoCase):
         self.assertNotIn("could not be updated", retry.send.await_args.args[0])
         self.assert_each_effect_ran_once(failed="side_message")
 
-    def kick_reply(self, *notes: str) -> str:
-        return (f"{SUCCESS_EMOJI} You have stored the match result for <@111>.\n\n"
+    def kick_reply(self, *notes: str, legacy_store_modal: bool = False) -> str:
+        prefix = "You have stored the match result for <@111>." if legacy_store_modal else "Stored <@111>'s result."
+        return (f"{SUCCESS_EMOJI} {prefix}\n\n"
                 f"{IMPORTANT_EMOJI} *Please kick the player out of the clan once the attacks are done!*"
                 + "".join(f"\n{IMPORTANT_EMOJI} *{note}*" for note in notes))
 
@@ -380,13 +381,13 @@ class TestOpeningPostResultStore(FinalMongoCase):
             MagicMock(fetch_member=AsyncMock(return_value=member))])
         queue = self.enterContext(patch("elo_bot.features.queue.matching.queue_player", new=AsyncMock()))
 
-        first = await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+        first = await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
 
         first.send.assert_awaited_once_with(self.kick_reply(), ephemeral=True)
         self.assertEqual({"0": {"autoqueue": True}}, await self.owed())
         queue.assert_not_awaited()
 
-        second = await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+        second = await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
 
         second.send.assert_awaited_once_with(self.kick_reply(), ephemeral=True)
         queue.assert_awaited_once_with(self.bot, member, priority=False)
@@ -403,7 +404,7 @@ class TestOpeningPostResultStore(FinalMongoCase):
             return False
 
         self.autoqueue.side_effect = newer_run_claims_then_this_attempt_fails
-        await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+        await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
 
         self.assertEqual({"0": {"autoqueue": "claimed newer"}}, await self.owed())
 
@@ -420,13 +421,13 @@ class TestOpeningPostResultStore(FinalMongoCase):
         no_wait = SimpleNamespace(**{**vars(asyncio), "sleep": AsyncMock()})
 
         with patch("interactions.api.http.http_client.asyncio", new=no_wait):
-            first = await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+            first = await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
 
             first.send.assert_awaited_once_with(self.kick_reply(), ephemeral=True)
             self.assertEqual(4, len(transport.requests))
             self.assertEqual({"0": {"notice": True}}, await self.owed())
 
-            second = await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+            second = await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
 
         second.send.assert_awaited_once_with(self.kick_reply(), ephemeral=True)
         method, url, payload = transport.requests[-1]
@@ -453,7 +454,7 @@ class TestOpeningPostResultStore(FinalMongoCase):
         self.side_message.side_effect = _end_stored_side_message
 
         with patch.object(invitations, "has_two_completed_matches", new=AsyncMock(return_value=True)):
-            receipt = await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+            receipt = await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
 
         receipt.send.assert_awaited_once_with(self.kick_reply(), ephemeral=True)
         self.assertEqual(["3.100", "2.90", "2.80"], (await self.raw())["participants"][0]["result"])
@@ -486,12 +487,13 @@ class TestOpeningPostResultStore(FinalMongoCase):
         first = await resave()
 
         first.send.assert_awaited_once_with(self.kick_reply(
-            "The match message could not be updated. Store this result again to retry."), ephemeral=True)
+            "The match message could not be updated. Store this result again to retry.",
+            legacy_store_modal=True), ephemeral=True)
         self.assertNotIn("result_completion_pending", await self.raw())
 
         second = await resave()
 
-        second.send.assert_awaited_once_with(self.kick_reply(), ephemeral=True)
+        second.send.assert_awaited_once_with(self.kick_reply(legacy_store_modal=True), ephemeral=True)
         self.assertEqual(2, self.ended.await_count)
         self.ended.assert_awaited_with(clicked, require_confirmation=True)
         self.assertNotIn("result_completion_pending", await self.raw())
@@ -506,7 +508,7 @@ class TestOpeningPostResultStore(FinalMongoCase):
         self.assertEqual({"0": {"notice": True, "side_message": True, "autoqueue": True}, "1": {}},
                          (await Match.get(self.match_id)).result_completion_pending)
 
-        await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+        await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
 
         for step in ("notice", "side_message", "autoqueue"):
             self.effects[step].assert_awaited_once()
@@ -539,27 +541,49 @@ class TestOpeningPostResultStore(FinalMongoCase):
             self.assertIn(self.effects[step].await_count, (1, 2), step)
         self.assertEqual({}, await self.owed())
 
-    async def test_staff_store_one_side_of_an_unscheduled_legacy_war_from_the_opening_post(self):
-        custom_id = await self.open_form(0)
-        self.assertEqual(f"store_modal|TOKEN|0|{side_result_revision([None, None, None])}|opening", custom_id)
+    async def test_staff_store_partial_and_complete_sides_via_submit_result_modal(self):
+        modal = await self.open_form()
+        self.assertEqual(f"result_modal|TOKEN|{match_result_revision(await Match.get(self.match_id))}", modal.custom_id)
+        self.assertFalse(modal.components[0].required)
+        self.assertFalse(modal.components[1].required)
 
-        partial = await self.submit(custom_id, "3.100\n\n2.80")
+        partial = await self.submit(modal.custom_id, player1="3.100\n\n2.80")
         raw = await self.raw()
         self.assertEqual(["3.100", "", "2.80"], raw["participants"][0]["result"])
         self.assertEqual([None, None, None], raw["participants"][1]["result"])
         self.assertEqual([None, None], raw["submitters"])
-        self.assertIn("You have stored the match result for <@111>.", partial.send.await_args.args[0])
+        self.assertEqual(f"{SUCCESS_EMOJI} Scores saved.", partial.send.await_args.args[0])
         self.notify.assert_not_awaited()
 
-        complete = await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+        reopened = await self.open_form()
+        self.assertEqual("3.100\n\n2.80", reopened.components[0].value)
+        self.assertIsNone(reopened.components[1].value)
+
+        complete = await self.submit(reopened.custom_id, player1="3.100\n2.90\n2.80")
         raw = await self.raw()
         self.assertEqual(["3.100", "2.90", "2.80"], raw["participants"][0]["result"])
         self.assertEqual("300", raw["submitters"][0])
-        self.assertIn("You have stored the match result for <@111>.", complete.send.await_args.args[0])
+        self.assertIn("Stored <@111>'s result.", complete.send.await_args.args[0])
         self.notify.assert_awaited_once()
 
+        # Storing a partial score for side 1 leaves the already-completed side 0 untouched.
+        second_side = await self.submit((await self.open_form()).custom_id,
+                                        player1="3.100\n2.90\n2.80", player2="2.50")
+        raw = await self.raw()
+        self.assertEqual(["3.100", "2.90", "2.80"], raw["participants"][0]["result"])
+        self.assertEqual(["2.50", "", ""], raw["participants"][1]["result"])
+        self.assertEqual(["300", None], raw["submitters"])
+        self.assertEqual(f"{SUCCESS_EMOJI} Scores saved.", second_side.send.await_args.args[0])
+        self.notify.assert_awaited_once()
+        self.side_message.assert_awaited_once()
+
+        # Reopening drops trailing blank lines on side 1 so mobile edits do not append past district 3.
+        reopened_again = await self.open_form()
+        self.assertEqual("3.100\n2.90\n2.80", reopened_again.components[0].value)
+        self.assertEqual("2.50", reopened_again.components[1].value)
+
         # A correction of a complete side stores the new scores without finishing the side again.
-        await self.submit(await self.open_form(0), "3.100\n3.100\n2.80")
+        await self.submit(reopened_again.custom_id, player1="3.100\n3.100\n2.80", player2="2.50")
         self.assertEqual(["3.100", "3.100", "2.80"], (await self.raw())["participants"][0]["result"])
         self.notify.assert_awaited_once()
         # The opening post keeps Submit Result: it is neither marked ended nor retired.
@@ -573,7 +597,7 @@ class TestOpeningPostResultStore(FinalMongoCase):
         await collection.delete_one({"_id": self.match_id})
         await collection.insert_one(row)
 
-        receipt = await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+        receipt = await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
 
         receipt.send.assert_awaited_once_with(self.kick_reply(), ephemeral=True)
         raw = await self.raw()
@@ -593,7 +617,7 @@ class TestOpeningPostResultStore(FinalMongoCase):
             return await commit(query, update, **kwargs)
 
         with patch.object(collection, "update_one", new=store_opponent_first):
-            receipt = await self.submit(await self.open_form(0), "3.100\n2.90\n2.80")
+            receipt = await self.submit((await self.open_form()).custom_id, "3.100\n2.90\n2.80")
 
         receipt.send.assert_awaited_once_with(self.kick_reply(), ephemeral=True)
         raw = await self.raw()
@@ -621,7 +645,7 @@ class TestOpeningPostResultStore(FinalMongoCase):
         self.assertEqual(["300", None], (await Match.get(self.match_id)).submitters)
 
     async def test_scores_stored_concurrently_survive_and_the_opening_post_stays(self):
-        custom_id = await self.open_form(0)
+        custom_id = (await self.open_form()).custom_id
         collection = Match.get_pymongo_collection()
         commit = collection.update_one
 
@@ -634,40 +658,54 @@ class TestOpeningPostResultStore(FinalMongoCase):
 
         self.assertEqual(["1.50", None, None], (await self.raw())["participants"][0]["result"])
         ctx.send.assert_awaited_once_with(
-            f"{ERROR_EMOJI} The match changed. Select the player again to store their result.", ephemeral=True)
+            f"{ERROR_EMOJI} The match changed. Reopen **Submit Result** and try again.", ephemeral=True)
         self.retired.assert_not_awaited()
         self.notify.assert_not_awaited()
 
-    async def test_only_staff_who_are_not_playing_may_use_the_opening_select(self):
+    async def test_stale_submit_modal_cannot_overwrite_scores_stored_after_it_opened(self):
+        stale_id = (await self.open_form()).custom_id
+        await Match.get_pymongo_collection().update_one(
+            {"_id": self.match_id}, {"$set": {"participants.0.result": ["3.100", "2.90", "2.80"]}},
+        )
+
+        # Partial submit from the stale modal would have wiped player 1 back to blank; it must be refused.
+        ctx = await self.submit(stale_id, player1="", player2="2.50")
+        self.assertEqual(["3.100", "2.90", "2.80"], (await self.raw())["participants"][0]["result"])
+        self.assertEqual([None, None, None], (await self.raw())["participants"][1]["result"])
+        self.assertIn("scores changed", ctx.send.await_args.args[0].lower())
+
+        # Complete submit from the stale modal is also refused before finalizing stale scores.
+        self.bot.fetch_channel = AsyncMock(return_value=MagicMock(name="🟡 Match"))
+        complete_ctx = await self.submit(stale_id, player1="1.10\n1.20\n1.30", player2="2.50\n2.60\n2.70")
+        self.assertEqual(["3.100", "2.90", "2.80"], (await self.raw())["participants"][0]["result"])
+        self.assertIsNone((await self.raw()).get("result_operation"))
+        self.assertIn("scores changed", complete_ctx.send.await_args.args[0].lower())
+
+    async def test_only_non_playing_staff_may_partial_store_via_submit_result(self):
+        revision = match_result_revision(await Match.get(self.match_id))
         for label, user, roles in (("player with staff", 111, (STAFF_ROLE,)), ("no role", 300, ())):
             with self.subTest(label):
-                ctx = staff_context(ipy.ComponentContext, "opening_store|TOKEN", user=user)
+                ctx = staff_context(ipy.ModalContext, f"result_modal|TOKEN|{revision}", user=user)
                 ctx.author.has_role.side_effect = lambda role, roles=roles: role in roles
-                ctx.values = ["0"]
-                await self.cog.opening_result_store_select.callback.func(self.cog, ctx)
-                ctx.send.assert_awaited_once_with(
-                    f"{ERROR_EMOJI} Only staff who are not playing may store results here.", ephemeral=True)
-                ctx.send_modal.assert_not_awaited()
+                await self.cog.result_submit_modal.callback.func(
+                    self.cog, ctx, player1="3.100\n3.100\n3.100", player2="",
+                )
+                self.assertEqual([None, None, None], (await self.raw())["participants"][0]["result"])
+                self.assertTrue(ctx.send.await_args.args[0].startswith(str(ERROR_EMOJI)))
 
-        ctx = staff_context(ipy.ModalContext, f"store_modal|TOKEN|0|{side_result_revision([None] * 3)}|opening",
-                            user=111)
-        await self.cog.result_store_modal.callback.func(self.cog, ctx, results="3.100\n3.100\n3.100")
-        self.assertEqual([None, None, None], (await self.raw())["participants"][0]["result"])
-
-    async def test_the_select_on_another_message_or_a_live_match_opens_no_form(self):
-        ctx = staff_context(ipy.ComponentContext, "opening_store|TOKEN", message_id=OPENING_POST + 1)
-        ctx.values = ["0"]
-        await self.cog.opening_result_store_select.callback.func(self.cog, ctx)
-        ctx.send.assert_awaited_once_with(
-            f"{ERROR_EMOJI} The match setup changed. Use the latest match message.", ephemeral=True)
-
+    async def test_live_match_partial_store_saves_without_war_side_completion(self):
         await Match.get_pymongo_collection().update_one({"_id": self.match_id}, {"$set": {"is_war": False}})
-        ctx = staff_context(ipy.ComponentContext, "opening_store|TOKEN")
-        ctx.values = ["0"]
-        await self.cog.opening_result_store_select.callback.func(self.cog, ctx)
-        ctx.send.assert_awaited_once_with(
-            f"{ERROR_EMOJI} This is a live match. Store its results from the live match message.", ephemeral=True)
-        ctx.send_modal.assert_not_awaited()
+
+        ctx = await self.submit((await self.open_form()).custom_id, player1="3.100\n2.90\n2.80", player2="2.50")
+
+        ctx.send.assert_awaited_once_with(f"{SUCCESS_EMOJI} Scores saved.", ephemeral=True)
+        raw = await self.raw()
+        self.assertEqual(["3.100", "2.90", "2.80"], raw["participants"][0]["result"])
+        self.assertEqual(["2.50", "", ""], raw["participants"][1]["result"])
+        self.assertEqual(["300", None], raw["submitters"])
+        for effect in self.effects.values():
+            effect.assert_not_awaited()
+        self.assertEqual({}, await self.owed())
 
 
 class TestFinalPartialResultStore(FinalUICase):

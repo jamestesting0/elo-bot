@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import interactions as ipy
 
+from elo_bot.core.match_results import format_partial_match_result, parse_partial_match_result
 from elo_bot.extensions.match import MatchCommands
 from elo_bot.features.players.data_boundary import PLAYER_DATA_BOUNDARY
 from elo_bot.db import Match
@@ -11,8 +12,7 @@ from tests._patch_sites import patch_sites
 
 
 VALID_RESULT = "0.0\n3.100\n2.20"
-INVALID_RESULTS = (
-    "3.100\n2.20",
+MALFORMED_RESULTS = (
     "4.100\n3.100\n2.20",
     "3.101\n3.100\n2.20",
     "-1.50\n3.100\n2.20",
@@ -20,6 +20,7 @@ INVALID_RESULTS = (
     "3.100\n3.100\n2.20\n0.0",
     "3.100\n3.100\n2.20 trailing",
 )
+INVALID_RESULTS = ("3.100\n2.20", *MALFORMED_RESULTS)
 
 
 class TestMatchResultGuards(unittest.IsolatedAsyncioTestCase):
@@ -29,26 +30,72 @@ class TestMatchResultGuards(unittest.IsolatedAsyncioTestCase):
         self.bot.fetch_user = AsyncMock(return_value=MagicMock(mention="<@111>"))
         self.cog = MatchCommands(self.bot)
 
+    def test_partial_match_result_parse_and_format_round_trip(self):
+        cases = (
+            ([None, None, None], None, ["", "", ""]),
+            (["3.100", None, None], "3.100", ["3.100", "", ""]),
+            (["3.100", "2.90", ""], "3.100\n2.90", ["3.100", "2.90", ""]),
+            (["3.100", "", "2.80"], "3.100\n\n2.80", ["3.100", "", "2.80"]),
+            (["", "2.80", ""], "\n2.80", ["", "2.80", ""]),
+            (["3.100", "2.90", "2.80"], "3.100\n2.90\n2.80", ["3.100", "2.90", "2.80"]),
+        )
+        for stored, formatted, parsed in cases:
+            with self.subTest(stored=stored):
+                self.assertEqual(format_partial_match_result(stored), formatted)
+                self.assertEqual(parse_partial_match_result(formatted), parsed)
+        for bad in MALFORMED_RESULTS:
+            with self.subTest(bad=bad):
+                self.assertIsNone(parse_partial_match_result(bad))
+
+    @patch.object(MatchCommands, "_store_partial_match_results", new_callable=AsyncMock)
     @patch.object(MatchCommands, "_process_match_results", new_callable=AsyncMock)
-    async def test_result_submit_modal_rejects_invalid_result_for_either_player(
-            self, process_results):
+    async def test_result_submit_modal_rejects_malformed_result_for_either_player(
+            self, process_results, store_partial):
         for field in ("player1", "player2"):
-            for invalid_result in INVALID_RESULTS:
+            for invalid_result in MALFORMED_RESULTS:
                 with self.subTest(field=field, invalid_result=invalid_result):
-                    # Given: one player has a malformed or out-of-range complete result.
+                    # Given: one player has a malformed or out-of-range result.
                     ctx = MagicMock(spec=ipy.ModalContext)
+                    ctx.custom_id = "result_modal|TOKEN|0123456789abcdef"
                     ctx.defer = AsyncMock()
                     ctx.send = AsyncMock()
                     process_results.reset_mock()
+                    store_partial.reset_mock()
                     response = {"player1": VALID_RESULT, "player2": VALID_RESULT}
                     response[field] = invalid_result
 
                     # When: the helper submits both players' results.
                     await self.cog.result_submit_modal.callback(ctx, **response)
 
-                    # Then: processing never starts.
+                    # Then: neither finalization nor partial storage runs.
                     process_results.assert_not_awaited()
+                    store_partial.assert_not_awaited()
                     self.assertIn("invalid", ctx.send.await_args.args[0].lower())
+
+    @patch.object(MatchCommands, "_store_partial_match_results", new_callable=AsyncMock)
+    @patch.object(MatchCommands, "_process_match_results", new_callable=AsyncMock)
+    async def test_result_submit_modal_routes_partial_results_to_partial_store(
+            self, process_results, store_partial):
+        for label, response, expected in (
+                ("only player1 complete", {"player1": VALID_RESULT, "player2": ""},
+                 (["0.0", "3.100", "2.20"], ["", "", ""])),
+                ("two districts on player1", {"player1": "3.100\n2.20", "player2": VALID_RESULT},
+                 (["3.100", "2.20", ""], ["0.0", "3.100", "2.20"])),
+                ("internal blank line", {"player1": "3.100\n\n2.80", "player2": None},
+                 (["3.100", "", "2.80"], ["", "", ""])),
+        ):
+            with self.subTest(label):
+                ctx = MagicMock(spec=ipy.ModalContext)
+                ctx.custom_id = "result_modal|TOKEN|0123456789abcdef"
+                ctx.defer = AsyncMock()
+                ctx.send = AsyncMock()
+                process_results.reset_mock()
+                store_partial.reset_mock()
+
+                await self.cog.result_submit_modal.callback(ctx, **response)
+
+                process_results.assert_not_awaited()
+                store_partial.assert_awaited_once_with(ctx, "TOKEN", expected, "0123456789abcdef")
 
     @patch.object(MatchCommands, "_process_match_results", new_callable=AsyncMock)
     async def test_result_submit_modal_accepts_boundary_values(self, process_results):

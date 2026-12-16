@@ -6,6 +6,8 @@ import re
 from typing import assert_never
 from uuid import uuid4
 
+import anyio
+from beanie import PydanticObjectId
 import interactions as ipy
 from interactions import utils
 from pydantic import JsonValue
@@ -27,6 +29,7 @@ from elo_bot.core.finals import FINAL_DISTRICTS, is_final_match, FinalError
 from elo_bot.core.match_results import (
     MATCH_RESULT_ENTRY_COUNT,
     ResultDetectionType,
+    is_match_decided,
     is_valid_match_result_entry,
 )
 from elo_bot.db import Clan, EloFinal, HelperTask, Match
@@ -72,20 +75,21 @@ def side_result_revision(results: list[str]) -> str:
     return blake2s(json.dumps(list(results)).encode(), digest_size=8).hexdigest()
 
 
+def match_result_revision(match: Match) -> str:
+    """The version of both players' results that a Submit Result form was prefilled with."""
+    scores = [[score or "" for score in participant.result] for participant in match.participants[:2]]
+    return blake2s(json.dumps(scores).encode(), digest_size=8).hexdigest()
+
+
+def _due_completion_steps(owed: Mapping[str, JsonValue]) -> list[str]:
+    return [
+        step for step in RESULT_COMPLETION_STEPS
+        if (owed.get(step) is True if step in _UNREPEATABLE_STEPS else owed.get(step) not in (None, False))
+    ]
+
+
 def _results_text(results: list[str]) -> str:
     return ", ".join(f"`{result}`" if result else "not set" for result in results)
-
-
-async def _opening_store_refusal(ctx: ipy.ComponentContext | ipy.ModalContext, match: Match, index: int) -> str | None:
-    if is_final_match(match) or ctx.message is None or match.thread_message_id != int(ctx.message.id):
-        return "The match setup changed. Use the latest match message."
-    if not is_non_player_staff(match, ctx.author):
-        return "Only staff who are not playing may store results here."
-    if reason := result_input_error(match):
-        return reason
-    if not match.is_war:
-        return "This is a live match. Store its results from the live match message."
-    return await open_run_refusal(match, index)
 
 
 async def _completion_steps(match: Match, player: int) -> dict[str, JsonValue]:
@@ -185,25 +189,9 @@ class MatchResultStoreCommands:
 
         await ctx.send_modal(await self._war_result_form(match, token, index, final=final if is_final_match(match) else None))
 
-    # The opening post's select lets staff store a war side that has no schedule or start, so no side message.
-    @ipy.component_callback(re.compile(r"^opening_store\|\w+$"))
-    async def opening_result_store_select(self, ctx: ipy.ComponentContext):
-        _, token = ctx.custom_id.split("|")
-        index = int(ctx.values[0])
-        match = await Match.find_one(Match.token == token)
-        if match is None:
-            await ctx.send(f"{ERROR_EMOJI} Unable to fetch a valid match, the match has probably ended.",
-                           ephemeral=True)
-            return
-        if refusal := await _opening_store_refusal(ctx, match, index):
-            await ctx.send(f"{ERROR_EMOJI} {refusal}", ephemeral=True)
-            return
-        await ctx.send_modal(await self._war_result_form(match, token, index, opening=True))
-
-    async def _war_result_form(self, match: Match, token: str, index: int, *, final: EloFinal | None = None,
-                               opening: bool = False) -> ipy.Modal:
+    async def _war_result_form(self, match: Match, token: str, index: int, *, final: EloFinal | None = None) -> ipy.Modal:
         results = match.participants[index].result
-        custom_id = f"store_modal|{token}|{index}|{side_result_revision(results)}" + ("|opening" if opening else "")
+        custom_id = f"store_modal|{token}|{index}|{side_result_revision(results)}"
         # Blank lines keep unplayed districts empty, so partial results survive a reopen.
         value = "\n".join(result or "" for result in results) if any(results) else None
         if final is not None:
@@ -235,14 +223,11 @@ class MatchResultStoreCommands:
 
     # A war side's form carries the version of the results it was prefilled with; forms opened before it did
     # have none and are refused as outdated.
-    # Forms opened from the opening post's select end in `|opening`.
-    @ipy.modal_callback(re.compile(r"^store_modal\|\w+\|\w+(\|[0-9a-f]{16}(\|opening)?)?$"))
+    @ipy.modal_callback(re.compile(r"^store_modal\|\w+\|\w+(\|[0-9a-f]{16})?$"))
     @acknowledge_privately
     @coordinated_match_message
     async def result_store_modal(self, ctx: ipy.ModalContext, **response):
         _, token, selection, *prefilled = ctx.custom_id.split("|")
-        opening = prefilled[1:] == ["opening"]
-        prefilled = prefilled[:1]
         is_live_form = selection.startswith("live_")
         index = 0 if is_live_form else int(selection)
         opponent_index = 0 if index else 1
@@ -258,11 +243,7 @@ class MatchResultStoreCommands:
             except FinalError as error:
                 await ctx.send(f"{ERROR_EMOJI} {error}", ephemeral=True)
                 return
-        if opening:
-            if refusal := await _opening_store_refusal(ctx, match, index):
-                await ctx.send(f"{ERROR_EMOJI} {refusal}", ephemeral=True)
-                return
-        elif not await check_match_control(ctx, match, index):
+        if not await check_match_control(ctx, match, index):
             return
         if reason := result_input_error(match):
             await ctx.send(f"{ERROR_EMOJI} {reason}", ephemeral=True)
@@ -351,10 +332,6 @@ class MatchResultStoreCommands:
                 fresh = await Match.find_one(Match.token == token)
                 if fresh and (reason := result_input_error(fresh)):
                     await ctx.send(f"{ERROR_EMOJI} {reason}", ephemeral=True)
-                elif opening:
-                    # The opening post stays: it still carries Submit Result for the whole match.
-                    await ctx.send(f"{ERROR_EMOJI} The match changed. Select the player again to store their result.",
-                                   ephemeral=True)
                 else:
                     await reject_outdated_match_control(ctx)
                 return
@@ -469,6 +446,169 @@ class MatchResultStoreCommands:
         else:
             await ctx.send("No scores changed.", ephemeral=True)
 
+    async def _store_partial_match_results(
+            self,
+            ctx: ipy.ModalContext,
+            token: str,
+            parsed: tuple[list[str], list[str]],
+            expected_revision: str | None,
+    ) -> None:
+        lock = result_store.RESULT_FINALIZATION_LOCKS.setdefault(token, anyio.Lock())
+        async with lock:
+            match = await Match.find_one(Match.token == token)
+            if match is None or len(match.participants) < 2:
+                await ctx.send(
+                    f"{ERROR_EMOJI} It seems like the match is invalid, you may delete the thread.",
+                    ephemeral=True,
+                )
+                return
+            if match.thread:
+                async with match_message_lock(match.thread):
+                    await self._store_partial_match_results_locked(ctx, token, parsed, expected_revision)
+            else:
+                await self._store_partial_match_results_locked(ctx, token, parsed, expected_revision)
+
+    async def _store_partial_match_results_locked(
+            self,
+            ctx: ipy.ModalContext,
+            token: str,
+            parsed: tuple[list[str], list[str]],
+            expected_revision: str | None,
+    ) -> None:
+        match = await Match.find_one(Match.token == token)
+        if match is None or len(match.participants) < 2:
+            await ctx.send(
+                f"{ERROR_EMOJI} It seems like the match is invalid, you may delete the thread.",
+                ephemeral=True,
+            )
+            return
+        if is_final_match(match):
+            await ctx.send(f"{ERROR_EMOJI} The match setup changed. Use the latest match message.", ephemeral=True)
+            return
+
+        owner_id = str(self.bot.owner.id) if getattr(self.bot, "owner", None) is not None else None
+        participant_ids = {participant.user_id for participant in match.participants}
+        if str(ctx.author.id) in participant_ids and str(ctx.author.id) != owner_id:
+            await ctx.send(f"{ERROR_EMOJI} You cannot submit results as one of the players.", ephemeral=True)
+            return
+        if str(ctx.author.id) != owner_id and not any(ctx.author.has_role(role) for role in LVL2_ROLES):
+            await ctx.send(f"{ERROR_EMOJI} You do not have permission to interact with this component!", ephemeral=True)
+            return
+
+        if reason := result_input_error(match):
+            await ctx.send(f"{ERROR_EMOJI} {reason}", ephemeral=True)
+            return
+        channel_name = getattr(ctx.channel, "name", None)
+        if (
+                token in self._pending_match_thread_renames
+                or is_match_decided(match)
+                or (isinstance(channel_name, str) and "🔴" in channel_name)
+        ):
+            await ctx.send(f"{ERROR_EMOJI} The match has already ended, you cannot submit again.", ephemeral=True)
+            return
+        if refusal := await open_run_refusal(match):
+            await ctx.send(f"{ERROR_EMOJI} {refusal}", ephemeral=True)
+            return
+        if expected_revision != match_result_revision(match):
+            await ctx.send(
+                f"{ERROR_EMOJI} The scores changed after the form opened. Reopen **Submit Result** and try again.",
+                ephemeral=True,
+            )
+            return
+
+        current_scores = [[score or "" for score in participant.result] for participant in match.participants[:2]]
+        changed = [parsed[side] != current_scores[side] for side in (0, 1)]
+        now_complete = [all(parsed[side]) for side in (0, 1)]
+        completes = [now_complete[side] and not all(current_scores[side]) for side in (0, 1)]
+
+        query: dict[str, JsonValue | PydanticObjectId] = {
+            "_id": match.id,
+            "is_war": {"$ne": False} if match.is_war else False,
+            "result_operation": None,
+            "recorded_match_id": None,
+            "final_result_id": None,
+            "final_result_operation": None,
+            "final_superseded": {"$ne": True},
+            "is_autowin": {"$ne": True},
+            "autowin_winner_id": None,
+            "autowin_completed": {"$ne": True},
+            "participants.0.user_id": match.participants[0].user_id,
+            "participants.1.user_id": match.participants[1].user_id,
+            "participants.0.result": list(match.participants[0].result),
+            "participants.1.result": list(match.participants[1].result),
+        }
+        updates: dict[str, JsonValue] = {}
+        for side in (0, 1):
+            if changed[side]:
+                updates[f"participants.{side}.result"] = parsed[side]
+                updates[f"submitters.{side}"] = str(ctx.author.id) if now_complete[side] else None
+
+        completed_side: int | None = None
+        owed: dict[str, JsonValue] = {}
+        if match.is_war:
+            for side in (0, 1):
+                if completes[side]:
+                    completed_side = side
+                    owed = await _completion_steps(match, side)
+                    updates[f"result_completion_pending.{side}"] = owed
+                    query[f"times.{side}"] = match.times[side]
+                    query[f"hosts.{side}"] = match.hosts[side]
+                    query[f"host_clans.{side}"] = match.host_clans[side]
+                    query[f"old_msgs.{side}"] = match.old_msgs[side]
+                elif now_complete[side]:
+                    pending = match.result_completion_pending.get(str(side))
+                    if pending is not None and _due_completion_steps(pending):
+                        completed_side = side
+                        owed = pending
+                    elif changed[side] or not any(changed):
+                        completed_side = side
+                        owed = pending if pending is not None else {"side_message": True}
+
+        if updates:
+            if any(key.startswith("submitters.") for key in updates):
+                await match.ensure_submitters()
+            if not await update_match(match, query, {"$set": updates}):
+                fresh = await Match.find_one(Match.token == token)
+                if fresh and (reason := result_input_error(fresh)):
+                    await ctx.send(f"{ERROR_EMOJI} {reason}", ephemeral=True)
+                else:
+                    await ctx.send(
+                        f"{ERROR_EMOJI} The match changed. Reopen **Submit Result** and try again.",
+                        ephemeral=True,
+                    )
+                return
+            for side in (0, 1):
+                if changed[side]:
+                    match.participants[side].result = parsed[side]
+                    match.submitters[side] = str(ctx.author.id) if now_complete[side] else None
+
+        if completed_side is not None:
+            player_id = match.participants[completed_side].user_id
+            if changed[completed_side]:
+                await invite_eligible_players(self.bot, (player_id,))
+            player = await self.bot.fetch_user(int(player_id))
+            unfinished = await self._complete_stored_side(match, completed_side, player, owed)
+            message_note = (
+                f"\n{IMPORTANT_EMOJI} *The match message could not be updated. Reopen **Submit Result** and submit "
+                "again to retry.*"
+                if "side_message" in unfinished else ""
+            )
+            other_side = 1 - completed_side
+            summary = (
+                f"Stored {player.mention}'s result and saved partial scores for "
+                f"<@{match.participants[other_side].user_id}>."
+                if changed[other_side] else f"Stored {player.mention}'s result."
+            )
+            await ctx.send(
+                f"{SUCCESS_EMOJI} {summary}\n\n"
+                f"{IMPORTANT_EMOJI} *Please kick the player out of the clan once the attacks are done!*{message_note}",
+                ephemeral=True,
+            )
+        elif updates:
+            await ctx.send(f"{SUCCESS_EMOJI} Scores saved.", ephemeral=True)
+        else:
+            await ctx.send("No scores changed.", ephemeral=True)
+
     async def _complete_stored_side(self, match: Match, player: int, user: ipy.User,
                                     owed: Mapping[str, JsonValue]) -> frozenset[str]:
         """Run the completion steps `player`'s side still owes, each at most once; return the steps left unfinished.
@@ -483,8 +623,7 @@ class MatchResultStoreCommands:
         The steps are independent: one that fails is logged and stays owed for the next submission, and the others
         and the caller's reply still run.
         """
-        due = [step for step in RESULT_COMPLETION_STEPS
-               if (owed.get(step) is True if step in _UNREPEATABLE_STEPS else owed.get(step) not in (None, False))]
+        due = _due_completion_steps(owed)
         if not due:
             return frozenset()
         collection = Match.get_pymongo_collection()

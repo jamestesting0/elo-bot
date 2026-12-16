@@ -39,6 +39,7 @@ from elo_bot.discord.mentions import mention_user
 from elo_bot.discord.message_edits import edit_channel_message
 from elo_bot.features.base_store.match_adapters import clear_match_base_stores
 from elo_bot.extensions.match.groups import base
+from elo_bot.extensions.match.result_store import match_result_revision
 from elo_bot.features.players.match_choices import fetch_user_match_id_choices, forget_replaced_match_choice
 from elo_bot.core.finals import is_final_match
 from elo_bot.features.hosting.self_hosted.invitations import invite_eligible_players
@@ -67,7 +68,12 @@ from elo_bot.features.results.operations import (
     rollback_result_operation,
 )
 from elo_bot.features.results.recording import _mark_result_publication_incomplete, record_base_stats, record_match
-from elo_bot.core.match_results import is_match_decided, is_valid_complete_match_result
+from elo_bot.core.match_results import (
+    format_partial_match_result,
+    is_match_decided,
+    is_valid_complete_match_result,
+    parse_partial_match_result,
+)
 from elo_bot.features.finals.result_ui import show_source_result_form
 from elo_bot.core.finals import FinalError
 from elo_bot.db.season_models import EloFinal
@@ -130,9 +136,8 @@ class MatchResultCommands:
         player1 = await self.bot.fetch_user(p1.user_id)
         player2 = await self.bot.fetch_user(p2.user_id)
 
-        # pre-fill results if all three entries exist (same behavior as before)
-        value1 = "\n".join(p1.result) if p1.result and all(p1.result) else None
-        value2 = "\n".join(p2.result) if p2.result and all(p2.result) else None
+        value1 = format_partial_match_result(p1.result)
+        value2 = format_partial_match_result(p2.result)
 
         modal = ipy.Modal(
             ipy.ParagraphText(
@@ -142,7 +147,8 @@ class MatchResultCommands:
                             "Separate results with line breaks",
                 max_length=100,
                 value=value1,
-                custom_id="player1"
+                custom_id="player1",
+                required=False,
             ),
             ipy.ParagraphText(
                 label=f"{player2}'s Result",
@@ -151,36 +157,43 @@ class MatchResultCommands:
                             "Separate results with line breaks",
                 max_length=100,
                 value=value2,
-                custom_id="player2"
+                custom_id="player2",
+                required=False,
             ),
             title="Result Submission",
-            custom_id=f"result_modal|{token}",
+            custom_id=f"result_modal|{token}|{match_result_revision(match)}",
         )
 
         await ctx.send_modal(modal)
 
-    @ipy.modal_callback(re.compile(r"^result_modal\|\w+$"))
+    @ipy.modal_callback(re.compile(r"^result_modal\|\w+(\|[0-9a-f]{16})?$"))
     @ipy.check(ipy.has_any_role(*LVL2_ROLES))
     async def result_submit_modal(self, ctx: ipy.ModalContext, **response):
         data_generation = PLAYER_DATA_BOUNDARY.generation
         await ctx.defer(ephemeral=True)
 
-        if not is_valid_complete_match_result(response["player1"]):
+        parsed1 = parse_partial_match_result(response.get("player1"))
+        if parsed1 is None:
             await ctx.send(f"{ERROR_EMOJI} The formatting of the first result is invalid.", ephemeral=True)
-
             return
 
-        if not is_valid_complete_match_result(response["player2"]):
+        parsed2 = parse_partial_match_result(response.get("player2"))
+        if parsed2 is None:
             await ctx.send(f"{ERROR_EMOJI} The formatting of the second result is invalid.", ephemeral=True)
-
             return
 
-        await self._process_match_results(ctx, response, data_generation=data_generation)
+        if all(parsed1) and all(parsed2):
+            normalized = {"player1": "\n".join(parsed1), "player2": "\n".join(parsed2)}
+            await self._process_match_results(ctx, normalized, data_generation=data_generation)
+            return
+
+        _, token, *prefilled = ctx.custom_id.split("|")
+        await self._store_partial_match_results(ctx, token, (parsed1, parsed2), prefilled[0] if prefilled else None)
 
     async def _process_match_results(
             self, ctx: ipy.ModalContext, response: dict, *, data_generation: int | None = None,
     ):
-        _, token = ctx.custom_id.split("|")
+        _, token, *_ = ctx.custom_id.split("|")
 
         return await self._finalize_match_results(token, response=response, ctx=ctx, data_generation=data_generation)
 
@@ -274,6 +287,20 @@ class MatchResultCommands:
                 f"{ERROR_EMOJI} The match has already ended, you cannot submit again."
             )
             return False
+
+        custom_id = getattr(ctx, "custom_id", None) if ctx is not None else None
+        if isinstance(custom_id, str) and custom_id.startswith("result_modal|"):
+            owner_id = str(self.bot.owner.id) if getattr(self.bot, "owner", None) is not None else None
+            participant_ids = {participant.user_id for participant in mongo_match.participants}
+            if str(ctx.author.id) in participant_ids and str(ctx.author.id) != owner_id:
+                await send_interaction_message(f"{ERROR_EMOJI} You cannot submit results as one of the players.")
+                return False
+            _, _, *prefilled = custom_id.split("|")
+            if prefilled and prefilled[0] != match_result_revision(mongo_match):
+                await send_interaction_message(
+                    f"{ERROR_EMOJI} The scores changed after the form opened. Reopen **Submit Result** and try again."
+                )
+                return False
 
         p1 = mongo_match.participants[0]
         p2 = mongo_match.participants[1]
@@ -372,7 +399,7 @@ class MatchResultCommands:
             try:
                 for actionrow in interaction_message.components:
                     for component in actionrow.components:
-                        if component.custom_id.startswith(("submit_button", "opening_store")):
+                        if component.custom_id.startswith("submit_button"):
                             component.disabled = True
                             break
                 await edit_channel_message(interaction_message, components=interaction_message.components)

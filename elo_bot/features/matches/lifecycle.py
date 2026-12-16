@@ -606,13 +606,6 @@ async def confirm_match(bot: ipy.Client, token: str) -> str:
         )
 
         rows = [ipy.ActionRow(submit_button)]
-        if not final_title:
-            # Staff store one side of a war played without a bot schedule or start; scheduled sides have their own.
-            rows.insert(0, ipy.ActionRow(ipy.StringSelectMenu(
-                *(ipy.StringSelectOption(label=str(player)[:100], value=str(side))
-                  for side, player in enumerate((player1, player2))),
-                placeholder="📥 Store a player's result", custom_id=f"opening_store|{token}",
-            )))
 
         # Send a match thread message
         msg = await thread.send(

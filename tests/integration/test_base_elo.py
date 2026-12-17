@@ -53,6 +53,12 @@ class TestBaseElo(FinalMongoCase):
         self.assertTrue(ctx.send.await_args.kwargs["ephemeral"])
         return ctx.send.await_args.kwargs
 
+    def view_text(self, ctx):
+        return "\n".join(
+            part.content for part in ctx.send.await_args.kwargs["components"][0].components
+            if isinstance(part, ipy.TextDisplayComponent)
+        )
+
     async def test_admission_freezes_peer_estimate_and_moves_never_reseed(self):
         strong = await self.layout(1, stars=1)
         weak = await self.layout(2, stars=3, quality="Good")
@@ -64,7 +70,7 @@ class TestBaseElo(FinalMongoCase):
         base = await BaseLayout.find_one(BaseLayout.link == link)
         ctx = self.context()
         await self.cog.base_view.callback.func(self.cog, ctx, base=link)
-        self.assertIn("Elo: `1581` (provisional)", ctx.send.await_args.kwargs["components"][0].components[1].content)
+        self.assertIn("Elo: `1581` (provisional)", self.view_text(ctx))
         self.assertEqual(base.elo_seed.quality, "Excellent")
         self.assertAlmostEqual(base.elo_seed.rating, 1000 + 400 * 0.90072 * 6 / 11)
         await weak.set({"records": strong.records})
@@ -83,7 +89,7 @@ class TestBaseElo(FinalMongoCase):
             await base.set({"records": records})
             ctx = self.context()
             await self.cog.base_view.callback.func(self.cog, ctx, base=base.link)
-            performance = ctx.send.await_args.kwargs["components"][0].components[1].content
+            performance = self.view_text(ctx)
             self.assertIn(f"Elo: `{display}` (provisional)", performance)
             self.assertEqual((await self.cog._base_ratings.load()).ratings[base.id].elo, display)
 
@@ -112,7 +118,7 @@ class TestBaseElo(FinalMongoCase):
             self.assertIn("`6` → `888`", other["embed"].description)
             ctx = self.context()
             await self.cog.base_view.callback.func(self.cog, ctx, base=strong.link)
-            self.assertIn("Elo: `1581`", ctx.send.await_args.kwargs["components"][0].components[1].content)
+            self.assertIn("Elo: `1581`", self.view_text(ctx))
             self.assertEqual(fit.call_count, 1)
             await weak.set({"records": strong.records})
             self.assertIn("`6` → `1125`", (await self.board())["embed"].description)
@@ -144,7 +150,7 @@ class TestBaseElo(FinalMongoCase):
         self.assertTrue(all(b.disabled for b in board["components"][-1].components))
         ctx = self.context()
         await self.cog.base_view.callback.func(self.cog, ctx, base=base.link)
-        self.assertIn("Elo: `1125` (provisional)", ctx.send.await_args.kwargs["components"][0].components[1].content)
+        self.assertIn("Elo: `1125` (provisional)", self.view_text(ctx))
         click = self.context(ipy.ComponentContext, board)
         click.values = ["Hitrate"]
         await self.cog.base_lb_metric.callback.func(self.cog, click)

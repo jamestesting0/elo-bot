@@ -77,6 +77,17 @@ class TestTokenDiscord(FinalScenarioCase):
         self.discord.cache.get_message.return_value.embeds = [ipy.Embed.from_dict(confirmation["embeds"][0])]
         await self.click(confirmation["components"][0]["components"][0], user=user)
 
+    async def open_shop_page(self, item_name: str, *, user="1"):
+        ctx = self.context(ipy.SlashContext, {"id": "42", "name": "tokens"}, user)
+        await self.tokens.tokens_shop.callback.func(self.tokens, ctx)
+        shop = self.edit()
+        while not any(item_name in field["name"] for field in shop["embeds"][0]["fields"]):
+            next_button = shop["components"][-1]["components"][2]
+            self.assertFalse(next_button.get("disabled"), f"{item_name} not found in shop")
+            await self.click(next_button, user=user)
+            shop = self.edit()
+        return shop
+
     async def buy(self, item, amount=1, *, hidden=False, user="1"):
         """Review `item` with `/tokens shop item amount` and click Buy; returns the review to click again."""
         ctx = self.context(ipy.SlashContext, {"id": "42", "name": "tokens"}, user)
@@ -349,10 +360,7 @@ class TestTokenDiscord(FinalScenarioCase):
 
     async def test_exp_shop_purchase_and_redemption_replay_grants_once_after_reservation(self):
         await adjust_balance("1", 20000, "manager", "exp-funds")
-        ctx = self.context(ipy.SlashContext, {"id": "42", "name": "tokens"})
-        await self.tokens.tokens_shop.callback.func(self.tokens, ctx)
-        await self.click(self.edit()["components"][-1]["components"][2])
-        shop = self.edit()
+        shop = await self.open_shop_page("EXP Potion")
         field = next(field for field in shop["embeds"][0]["fields"] if "EXP Potion" in field["name"])
         self.assertIn("10,000", field["value"])
         await self.click(shop["components"][0]["components"][0], value="exp_potion")
@@ -682,10 +690,8 @@ class TestTokenDiscord(FinalScenarioCase):
         self.assertIsNone(await TokenLedgerEntry.get("failed-grant"))
 
     async def test_stale_shop_confirmation_requires_reviewing_the_current_price(self):
-        ctx = self.context(ipy.SlashContext, {"id": "42", "name": "tokens"})
-        await self.tokens.tokens_shop.callback.func(self.tokens, ctx)
-        await self.click(self.edit()["components"][-1]["components"][2])
-        await self.click(self.edit()["components"][0]["components"][0], value="rank_protection")
+        shop = await self.open_shop_page("Rank Protection")
+        await self.click(shop["components"][0]["components"][0], value="rank_protection")
         confirmation = self.edit()
         confirmation["embeds"][0]["description"] = f"3,600 {TOKEN_EMOJI}"
 
@@ -697,7 +703,8 @@ class TestTokenDiscord(FinalScenarioCase):
         self.assertEqual(await TokenLedgerEntry.find({"kind": "purchase"}).count(), 0)
         refreshed = self.edit()
         self.assertIn("Price changed", refreshed["content"])
-        self.assertIn(f"4,000 {TOKEN_EMOJI}", refreshed["embeds"][0]["fields"][1]["value"])
+        protection = next(field for field in refreshed["embeds"][0]["fields"] if "Rank Protection" in field["name"])
+        self.assertIn(f"4,000 {TOKEN_EMOJI}", protection["value"])
 
     async def test_public_shop_and_inventory_keep_item_controls_owner_only(self):
         ctx = self.context(ipy.SlashContext, {"id": "42", "name": "tokens"})
@@ -705,15 +712,21 @@ class TestTokenDiscord(FinalScenarioCase):
         self.assertNotIn("data", self.http.post_initial_response.await_args.args[0])
         first = self.edit()
         self.assertEqual([field["value"].splitlines()[0] for field in first["embeds"][0]["fields"]],
-                         [f"{price} {TOKEN_EMOJI}" for price in ("1,000", "2,000", "2,000")])
+                         [f"{price} {TOKEN_EMOJI}" for price in ("1,000", "1,000", "2,000")])
         self.assertEqual([option["label"] for option in first["components"][0]["components"][0]["options"]],
-                         ["Queue Priority Pro", "Queue Priority Ultra", "District Choice"])
+                         ["Queue Priority Pro", "Retry Card", "Queue Priority Ultra"])
         await self.click(first["components"][1]["components"][2])
+        second = self.edit()
+        self.assertEqual([field["value"].splitlines()[0] for field in second["embeds"][0]["fields"]],
+                         [f"{price} {TOKEN_EMOJI}" for price in ("2,000", "2,500", "4,000")])
+        self.assertEqual(second["components"][1]["components"][1]["label"], "2/3")
+        await self.click(second["components"][1]["components"][2])
         last = self.edit()
         self.assertEqual([field["value"].splitlines()[0] for field in last["embeds"][0]["fields"]],
-                         [f"{price} {TOKEN_EMOJI}" for price in ("2,500", "4,000", "10,000")])
-        self.assertEqual(last["components"][1]["components"][1]["label"], "2/2")
-        await self.click(last["components"][0]["components"][0], value="rank_protection")
+                         [f"10,000 {TOKEN_EMOJI}"])
+        self.assertEqual(last["components"][1]["components"][1]["label"], "3/3")
+        await self.click(last["components"][1]["components"][0])
+        await self.click(self.edit()["components"][0]["components"][0], value="rank_protection")
         confirmation = self.edit()
         await self.confirm_purchase(confirmation, user="2")
         self.assertIsNone(await TokenWallet.get("2"))

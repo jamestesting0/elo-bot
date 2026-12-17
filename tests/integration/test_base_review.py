@@ -505,7 +505,13 @@ class TestBaseTools(FinalMongoCase):
         toggle = private_reply_context(self.context(ipy.ComponentContext, user=55))
         toggle.message.interaction.user = 55
         toggle.message.components = original["components"]
-        toggle.custom_id = original["components"][0].components[3].components[2].custom_id
+        toggle.custom_id = next(
+            control.custom_id
+            for part in original["components"][0].components if isinstance(part, ipy.ActionRow)
+            for control in part.components
+            if isinstance(control, ipy.Button)
+            and control.custom_id.startswith("base_defense|") and control.custom_id.endswith("|older")
+        )
         await self.cog.base_defense_page.callback.func(self.cog, toggle)
         toggle.edit_origin.assert_not_awaited()
         self.assertIn("no longer on this page", private_reply(toggle))
@@ -849,8 +855,10 @@ class TestBaseTools(FinalMongoCase):
         self.assertNotIn("discordapp.com/users/", card_text(detail))
         view = self.context()
         await self.cog.base_view.callback.func(self.cog, view, quality="Good")
-        header = view.send.await_args.kwargs["components"][0].components[0].content
-        self.assertIn(f"By: {unknown} · 🎖️ Good", header.splitlines())
+        viewed = view.send.await_args.kwargs
+        header = viewed["components"][0].components[0].content
+        self.assertIn(f"By: {unknown}", header.splitlines())
+        self.assertEqual([option.label for option in menu(viewed).options if option.default], ["Good"])
         self.assertNotIn("0/8", card_text(detail))
         await self.cog.base_review.callback.func(self.cog, ctx, season=16)
         self.assertFalse(any(isinstance(part, ipy.ActionRow) for part in ctx.send.await_args.kwargs["components"][0].components))

@@ -365,11 +365,29 @@ class TestLiveSpectate(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("succeeded", self.trace[-1])
         self.assertEqual(len(self.requests), 4)
 
-    async def test_finished_opponent_no_longer_blocks_unfinished_caller(self) -> None:
+    async def test_finished_opponent_still_blocks_unfinished_caller(self) -> None:
         self.select_war_side(0)
         self.ctx.author.id = 200
         self.match.participants[0].result = ["3.100"] * 3
         await self.invoke_war()
+        self.assertEqual(self.requests, [])
+        self.assertIn("<#42>", self.trace[-1])
+
+    async def test_live_invite_waits_for_last_outstanding_match_in_clan(self) -> None:
+        stored = self.other_active_match(1)
+        stored.participants[1].result = ["3.100"] * 3
+        pending = self.other_active_match(1)
+        pending.token, pending.thread = "PENDING", "456"
+        pending.is_war = True
+        pending.participants[0].result = ["3.100"] * 3
+        pending.participants[1].result = ["3.100", None, "2.90"]
+        self.candidate_matches = [stored, pending]
+        await self.invoke()
+        self.assertEqual(self.requests, [])
+        self.assertIn("<#456>", self.trace[-1])
+
+        pending.participants[1].result[1] = "2.80"
+        await self.invoke()
         self.assertEqual(len(self.requests), 1)
 
     def other_active_match(self, caller_side: int) -> Match:
@@ -402,16 +420,16 @@ class TestLiveSpectate(unittest.IsolatedAsyncioTestCase):
                 for participant in self.match.participants:
                     participant.result = [None] * 3
 
-    async def test_only_a_started_unfinished_opponent_in_destination_clan_blocks(self) -> None:
+    async def test_war_invite_skips_matches_without_outstanding_results_in_clan(self) -> None:
         self.select_war_side(0)
         original = self.other_active_match(0)
-        for change in ("caller_done", "opponent_done", "not_started", "other_clan", "autowin", "not_participant"):
+        for change in ("caller_done", "settled", "not_started", "other_clan", "autowin", "not_participant"):
             with self.subTest(change=change):
                 active = original.model_copy(deep=True)
                 if change == "caller_done":
                     active.participants[0].result = ["3.100"] * 3
-                elif change == "opponent_done":
-                    active.participants[1].result = ["3.100"] * 3
+                elif change == "settled":
+                    active.recorded_match_id = "SETTLED"
                 elif change == "not_started":
                     active.times[1] = None
                 elif change == "other_clan":

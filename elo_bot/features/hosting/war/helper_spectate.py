@@ -32,6 +32,13 @@ class SpectateRuntime(Protocol):
     helper_api_key: str
 
 
+def spectate_results_required(opponent_id: str, thread: str) -> str:
+    return (
+        f"{ERROR_EMOJI} To spectate this clan, store your results "
+        f"for the match against <@{opponent_id}> in <#{thread}> first."
+    )
+
+
 async def spectate_match(
     runtime: SpectateRuntime, ctx: ipy.ComponentContext, war_side: int | None = None,
 ) -> None:
@@ -78,36 +85,26 @@ async def spectate_match(
     ):
         await ctx.send(f"{ERROR_EMOJI} This match is no longer active.", ephemeral=True)
         return
-    if war_side is not None:
-        matches = await Match.find({
-            "participants.user_id": caller_id, "host_clans": match_doc.host_clans[side],
-        }).to_list()
-        for active_match in matches:
-            caller_side = next((
-                index for index, participant in enumerate(active_match.participants[:2])
-                if participant.user_id == caller_id
-            ), None)
-            if caller_side is None or is_match_finished(active_match, player=caller_side):
-                continue
-            opponent_side = 1 - caller_side
-            host_side = opponent_side if active_match.is_war else 0
-            if (
-                active_match.times[host_side]
-                and active_match.host_clans[host_side] == match_doc.host_clans[side]
-                and not is_match_finished(active_match, player=opponent_side)
-            ):
-                opponent_id = active_match.participants[opponent_side].user_id
-                await ctx.send(
-                    f"{ERROR_EMOJI} You cannot spectate this clan while your opponent <@{opponent_id}> "
-                    f"has attacks pending in <#{active_match.thread}>. "
-                    "Finish your attacks and store your results in that match first.",
-                    ephemeral=True,
-                )
-                return
+
+    destination = match_doc.host_clans[side]
+    matches = await Match.find({"participants.user_id": caller_id, "host_clans": destination}).to_list()
+    for active_match in matches:
+        caller_side = next((
+            index for index, participant in enumerate(active_match.participants[:2])
+            if participant.user_id == caller_id
+        ), None)
+        if caller_side is None or is_match_finished(active_match, player=caller_side):
+            continue
+        opponent_side = 1 - caller_side
+        host_side = opponent_side if active_match.is_war else 0
+        if active_match.times[host_side] and active_match.host_clans[host_side] == destination:
+            opponent_id = active_match.participants[opponent_side].user_id
+            await ctx.send(spectate_results_required(opponent_id, active_match.thread), ephemeral=True)
+            return
 
     await invite_spectator(runtime, ctx, HelperJobCreateRequest(
         job_type="invite_spectator", requested_by=caller_id,
-        payload=HelperInviteSpectatorPayload(host_clan_tag=match_doc.host_clans[side], player_tag=player.tag),
+        payload=HelperInviteSpectatorPayload(host_clan_tag=destination, player_tag=player.tag),
     ))
 
 

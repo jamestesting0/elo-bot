@@ -11,6 +11,7 @@ from elo_bot.db import BaseLink, Match, Participant
 from elo_bot.discord.embeds import embed_color, footer_image
 from elo_bot.discord.mentions import mention_user
 from elo_bot.features.hosting.start_ui import start_components
+from elo_bot.features.hosting.war.helper_spectate import spectate_results_required
 from elo_bot.features.matches.base_assignment import BaseAssignment, assignment_receipt
 from elo_bot.features.matches.messages import mark_match_message_ended
 from tests._visual import screen
@@ -62,5 +63,9 @@ def assigned_bases(state: str) -> dict:
 
 
 SCREENS = {"match_war_side_ended": war_side_ended,
+           "match_spectate_blocked": lambda: screen(
+               "Spectate unavailable", "Spectate · results not stored", ephemeral=True,
+               content=spectate_results_required(OPPONENT_ID, "1100000000000000042"),
+               names={OPPONENT_ID: "Aurora", "1100000000000000042": "match-42"}),
            **{f"match_assign_{state}": lambda state=state: assigned_bases(state)
               for state in ("complete", "partial", "existing", "both")}}

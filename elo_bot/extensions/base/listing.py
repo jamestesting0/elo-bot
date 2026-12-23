@@ -96,7 +96,7 @@ class BaseListCommands:
 
     async def _list_ratings(self) -> RatingSnapshot | None:
         try:
-            return await self._base_ratings.load()
+            return await self._base_ratings.load(for_view=True)
         except PyMongoError:
             return None
 

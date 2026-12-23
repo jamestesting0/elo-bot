@@ -33,6 +33,7 @@ from pymongo.errors import PyMongoError
 from elo_bot.extensions.base import BaseCommands
 from elo_bot.config.emojis import BASE_QUALITY_EMOJIS, STAR_EMOJI
 from elo_bot.config.game import BASE_TIERS, DISTRICT_CHOICES
+from elo_bot.features.bases.layouts import ratings
 from elo_bot.features.bases.layouts.queries import _one_listed_base
 from tests._contexts import track_acknowledgement
 from tests._patch_sites import patch_sites
@@ -325,6 +326,28 @@ class TestBaseListSelectFlow(unittest.IsolatedAsyncioTestCase):
         self.publications = []
         self.followups = []
         self.builder = MagicMock(spec=ipy.User, id=OWNER_ID, mention=f"<@{OWNER_ID}>")
+
+    @patch_sites(('elo_bot.features.bases.layouts.queries.BaseLayout',))
+    async def test_view_reads_catalog_once_until_rating_inputs_change(self, layouts):
+        _install_store(layouts, self.bases)
+        self.cog._base_ratings = ratings.BaseRatings()
+        token = {"_data": "first"}
+        changes = AsyncMock(side_effect=[(token, True), (token, False), (token, False),
+                                         ({"_data": "next"}, True)])
+        with patch.object(ratings, "_rating_changes", changes, create=True), \
+                patch.object(ratings, "_inputs", return_value=([], [])) as reads:
+            await self.cog.base_view.callback.func(self.cog, self._slash_ctx())
+            self.assertEqual(self._shown_base_id(), 1)
+            right = self._component_ctx(custom_id=self._row(3).components[2].custom_id)
+            await self.cog.base_right_button.callback.func(self.cog, right)
+            self.assertEqual(self._shown_base_id(), 2)
+            select = self._component_ctx(custom_id="base_list_quality_select", values=["Good"])
+            await self.cog.base_list_quality_select.callback.func(self.cog, select)
+            self.assertEqual(self._shown_base_id(), 4)
+            self.assertEqual(reads.await_count, 1)
+
+            await self.cog.base_view.callback.func(self.cog, self._slash_ctx())
+            self.assertEqual(reads.await_count, 2)
 
     @patch_sites(('elo_bot.features.bases.layouts.queries.BaseLayout', 'elo_bot.features.bases.layouts.ui.BaseLayout'))
     async def test_old_arrow_clamps_after_filtered_bases_are_removed(self, layouts):

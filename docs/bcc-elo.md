@@ -31,3 +31,9 @@ No past rating or result is recalculated by this change.
 Game admission sets `players.bcc_first_entry` atomically on the first ranked
 search or accepted challenge. Cancelling a search keeps that marker. A stale
 Discord registration menu also checks the marker when updating a beta rating.
+
+The game derives Clan House milestones from the existing `highest_elo` field
+when reading the player, including players who have never joined a BCC match.
+In beta, changing the starting choice preserves the maximum already reached.
+Neither the new game tag nor a loss resets that field. The game stores an
+explicit house selection separately from the player's rating.

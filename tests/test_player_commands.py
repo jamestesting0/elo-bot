@@ -508,6 +508,8 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         with patch("elo_bot.extensions.player.QUEUE_OPERATION_LOCK.shared", True):
             await self.cog.elo_select.callback(ctx)
         self.assertEqual(update.await_args.args[0]["bcc_first_entry"], {"$exists": False})
+        # A lower starting choice must never take back an unlocked Clan House.
+        self.assertEqual(update.await_args.args[1], {"$set": {"elo": 1050}, "$max": {"highest_elo": 1050}})
         self.assertIn("locked", ctx.edit_origin.await_args.kwargs["content"])
         self.assertEqual(ctx.edit_origin.await_args.kwargs["components"], [])
         mock_p_doc.save_changes.assert_not_called()

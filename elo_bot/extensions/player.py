@@ -597,7 +597,7 @@ class PlayerCommands(ipy.Extension):
             saved = await Player.get_pymongo_collection().update_one({
                 "_id": p_doc.id, "user_id": str(ctx.author.id), "matches.0": {"$exists": False},
                 "bcc_first_entry": {"$exists": False},
-            }, {"$set": {"elo": score, "highest_elo": score}})
+            }, {"$set": {"elo": score}, "$max": {"highest_elo": score}})
             if not saved.matched_count:
                 locked = "Starting Elo is locked after entering rated play."
         elif not locked:

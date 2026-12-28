@@ -501,6 +501,17 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([option.value for option in menu.options if option.default], ["1050"])
         ctx.send.assert_not_awaited()
 
+        # A cancelled game search is absent from both Discord queues and history.
+        update = AsyncMock(return_value=SimpleNamespace(matched_count=0))
+        mock_player.get_pymongo_collection.return_value.update_one = update
+        mock_p_doc.save_changes.reset_mock()
+        with patch("elo_bot.extensions.player.QUEUE_OPERATION_LOCK.shared", True):
+            await self.cog.elo_select.callback(ctx)
+        self.assertEqual(update.await_args.args[0]["bcc_first_entry"], {"$exists": False})
+        self.assertIn("locked", ctx.edit_origin.await_args.kwargs["content"])
+        self.assertEqual(ctx.edit_origin.await_args.kwargs["components"], [])
+        mock_p_doc.save_changes.assert_not_called()
+
         # Once the player has played, the select is replaced by the reason and nothing is saved.
         mock_p_doc.matches = ["played"]
         mock_p_doc.save_changes.reset_mock()

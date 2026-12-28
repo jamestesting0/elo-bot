@@ -27,3 +27,7 @@ rating, wallet or match links. The game records its send cooldown in
 so existing results require no backfill. Forfeits grant no activity credit.
 New ratings use each district's own destruction in the points calculation.
 No past rating or result is recalculated by this change.
+
+Game admission sets `players.bcc_first_entry` atomically on the first ranked
+search or accepted challenge. Cancelling a search keeps that marker. A stale
+Discord registration menu also checks the marker when updating a beta rating.

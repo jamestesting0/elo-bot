@@ -39,6 +39,20 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         self.cog = PlayerCommands(self.bot)
 
     @patch_sites(('elo_bot.extensions.player.Player', 'elo_bot.features.players.match_choices.Player'))
+    async def test_game_first_registration_only_links_tag(self, mock_player):
+        ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
+        ctx.user.id = 123
+        mock_player.find_one = AsyncMock(side_effect=[SimpleNamespace(id="123", tag=""), None])
+        update = AsyncMock(return_value=SimpleNamespace(matched_count=1))
+        mock_player.get_pymongo_collection.return_value.update_one = update
+        self.bot.coc_client.get_player.return_value = SimpleNamespace(tag="#TAG", name="Chief")
+        await self.cog.player_register.callback.func(self.cog, ctx, player_tag="#TAG")
+        update.assert_awaited_once_with(
+            {"_id": "123", "user_id": "123", "tag": "", "bcc_registered": True},
+            {"$set": {"tag": "#TAG", "last_known_name": "Chief"}})
+        mock_player.assert_not_called()
+
+    @patch_sites(('elo_bot.extensions.player.Player', 'elo_bot.features.players.match_choices.Player'))
     async def test_player_register_success(self, mock_player):
         # Setup
         ctx = MagicMock(spec=ipy.SlashContext)

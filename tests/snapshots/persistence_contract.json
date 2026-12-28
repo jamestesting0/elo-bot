@@ -7924,6 +7924,11 @@
       "title": "Id",
       "type": "string"
      },
+     "bcc_forfeit": {
+      "default": false,
+      "title": "Bcc Forfeit",
+      "type": "boolean"
+     },
      "is_challenge": {
       "default": false,
       "title": "Is Challenge",

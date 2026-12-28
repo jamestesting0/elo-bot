@@ -8,6 +8,7 @@ import coc
 from beanie import init_beanie
 from pymongo import AsyncMongoClient
 
+from elo_bot.features.queue.policy import QUEUE_OPERATION_LOCK
 from elo_bot.features.bases.fingerprints.service import FingerprintService
 from elo_bot.features.finals.persistence import register_final_indexes
 from elo_bot.app import root_callbacks
@@ -160,6 +161,8 @@ async def main():
         MatchEditDraft.get_pymongo_collection().create_indexes(MATCH_EDIT_DRAFT_INDEXES),
     )
     await ServerState.current()
+    if runtime.VERSION == "beta":
+        await QUEUE_OPERATION_LOCK.enable()
     print(f"  ✓ Beanie initialized in {time.time() - beanie_start:.2f}s")
 
     # back up logic

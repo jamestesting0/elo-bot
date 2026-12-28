@@ -486,7 +486,7 @@ class PlayerCommands(ipy.Extension):
     async def player_register(self, ctx: ipy.SlashContext | ipy.ModalContext, player_tag: str):
         await ctx.defer(ephemeral=True)
         p_doc = await Player.find_one(Player.user_id == str(ctx.user.id))
-        if p_doc:
+        if p_doc and p_doc.tag:
             await ctx.send(f"{ERROR_EMOJI} You are already registered in the system.", ephemeral=True)
 
             return
@@ -507,6 +507,20 @@ class PlayerCommands(ipy.Extension):
             await ctx.send(f"{ERROR_EMOJI} The player tag is already linked to another player.",
                            ephemeral=True)
 
+            return
+
+        # Game-first registration owns the Elo history already. Only attach
+        # the validated Clash identity, even if a game settles during lookup.
+        if p_doc:
+            linked = await Player.get_pymongo_collection().update_one({
+                "_id": p_doc.id, "user_id": str(ctx.user.id), "tag": "", "bcc_registered": True,
+            }, {"$set": {"tag": player.tag, "last_known_name": player.name}})
+            if not linked.matched_count:
+                await ctx.send(f"{ERROR_EMOJI} Registration changed. Please try again.", ephemeral=True)
+                return
+            if isinstance(ctx.author, ipy.Member):
+                await ctx.author.add_role(PLAYER_ROLE)
+            await ctx.send(f"Linked {player.name} to your existing Elo profile.", ephemeral=True)
             return
 
         new_player = Player(

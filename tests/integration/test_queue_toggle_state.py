@@ -7,6 +7,8 @@ from beanie import init_beanie
 from pymongo import AsyncMongoClient
 
 from elo_bot.config.emojis import IMPORTANT_EMOJI
+from elo_bot.core.finals import FinalError
+from elo_bot.features.queue.policy import AdmissionLock
 from elo_bot.db import ServerState
 from elo_bot.db.system_models import SERVER_STATE_ID
 from elo_bot.extensions.queue import QueueCommands
@@ -45,3 +47,18 @@ class TestQueueToggleState(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await self.stored())
         self.assertEqual(await self.click("enable"), f"{IMPORTANT_EMOJI} This changed since the panel opened.")
         self.assertFalse(await self.stored())
+
+    async def test_game_and_bot_share_admission(self):
+        gate = AdmissionLock()
+        await gate.enable()
+        state = ServerState.get_pymongo_collection()
+        admission = {"_id": SERVER_STATE_ID, "bcc_busy": {"$exists": False}, "bcc_protocol": 1}
+        update = {"$set": {"bcc_slots.111.ranked": {"other": "222"}}}
+        async with gate:
+            self.assertFalse((await state.update_one(admission, update)).matched_count)
+        self.assertTrue((await state.update_one(admission, update)).matched_count)
+        self.assertEqual(await gate.slots("111"), {"ranked": {"other": "222"}})
+        self.assertFalse(await gate.slots("222"))
+        with self.assertRaises(FinalError):
+            await gate.guard_identity("111", None)
+        await gate.guard_identity("222", None)

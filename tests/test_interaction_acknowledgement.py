@@ -1,5 +1,7 @@
+import io
 import time
 import unittest
+from contextlib import redirect_stderr
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -139,6 +141,39 @@ class TestInteractionAcknowledgement(unittest.IsolatedAsyncioTestCase):
                     edited = [call.kwargs.get("message_id", "@original")
                               for call in http.edit_interaction_message.await_args_list]
                     self.assertNotIn("@original", edited, "the clicked message must stay untouched")
+
+    async def test_unknown_channel_stops_private_bug_prompt_without_masking_component_error(self) -> None:
+        ctx, http = self.context(ipy.ComponentContext)
+        await ctx.defer(edit_origin=True)
+        event = ipy.events.ComponentError(ctx=ctx, error=RuntimeError("component failed"))
+        http.post_followup.side_effect = ipy.errors.HTTPException(
+            SimpleNamespace(status=400, reason="Bad Request"), "Unknown Channel", discord_code=10003,
+        )
+        bot = MagicMock(wait_for_component=AsyncMock(side_effect=TimeoutError))
+        with patch.object(runtime, "bot", bot, create=True), redirect_stderr(io.StringIO()) as log:
+            try:
+                await errors.on_component_error.callback(event)
+            except ipy.errors.HTTPException as exc:
+                self.fail(f"Private prompt failure escaped the component listener: {exc}")
+
+        self.assertIn(str(event.error), log.getvalue())
+        self.assertIn("Unknown Channel", log.getvalue())
+        self.assertEqual(self.responses(http)["post_followup"], [(None, EPHEMERAL)])
+        bot.wait_for_component.assert_not_awaited()
+        http.edit_interaction_message.assert_not_awaited()
+        ctx.message.edit.assert_not_called()
+
+    async def test_unrelated_private_prompt_failure_propagates(self) -> None:
+        ctx, http = self.context(ipy.ComponentContext)
+        await ctx.defer(edit_origin=True)
+        failure = ipy.errors.HTTPException(
+            SimpleNamespace(status=400, reason="Bad Request"), "Invalid Form Body", discord_code=50035,
+        )
+        http.post_followup.side_effect = failure
+        event = ipy.events.ComponentError(ctx=ctx, error=RuntimeError("component failed"))
+        with redirect_stderr(io.StringIO()), self.assertRaises(ipy.errors.HTTPException) as raised:
+            await errors.on_component_error.callback(event)
+        self.assertIs(raised.exception, failure)
 
     async def test_base_list_select_with_no_result_answers_privately_and_keeps_the_list(self) -> None:
         state = ("Golem Quarry", 0, "Any", "Any", "best")

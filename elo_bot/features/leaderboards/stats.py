@@ -49,6 +49,22 @@ def get_avg_destruction(season_matches: list[RecordedMatch], player_id: str) -> 
     return float(sum(m.players[player_id].destruction for m in season_matches) / attacks)
 
 
+def profile_defensive_averages(matches: list[RecordedMatch], player_id: str) -> tuple[float, float]:
+    stars = destruction = attacks = 0
+    for match in matches:
+        player = match.players.get(player_id)
+        if player is None:
+            continue
+        # Older matches can have stale copies. Prefer the scores shown in Recent Matches.
+        opponent = match.players.get(player.opponent)
+        stars += opponent.stars if opponent is not None else player.opponent_stars
+        destruction += opponent.destruction if opponent is not None else player.opponent_destruction
+        attacks += 3
+    if not attacks:
+        return 0.0, 0.0
+    return stars / attacks, destruction / attacks
+
+
 def get_opponent_avg_stars(season_matches: list[RecordedMatch], player_id: str) -> float:
     if not season_matches:
         return 0.0

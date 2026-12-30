@@ -217,7 +217,8 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         main_guild = MagicMock()
         main_guild.fetch_member = AsyncMock(return_value=SimpleNamespace(id=55, display_name="Kelly"))
         self.bot.fetch_guild = AsyncMock(return_value=main_guild)
-        stats = {"123": SimpleNamespace(opponent="55", elo_change=-40, stars=6, destruction=244),
+        stats = {"123": SimpleNamespace(opponent="55", elo_change=-40, stars=6, destruction=244,
+                                        won=False, opponent_stars=0, opponent_destruction=0),
                  "55": SimpleNamespace(opponent="123", elo_change=40, stars=6, destruction=249)}
         player_doc = MagicMock(elo=1000, highest_elo=1100, tag="#TAG", wins=0, avg_stars=0, avg_destruction=0,
                                opponent_avg_stars=0, opponent_avg_destruction=0,
@@ -239,6 +240,43 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
                       if field.name == "__**Recent Matches**__")
         self.assertTrue(recent.startswith("vs. **[Kelly](<https://discordapp.com/users/55>)** ("))
         self.assertIn("<t:1761900000:R>", recent)
+
+        embed = ctx.send.await_args.kwargs["embed"]
+        menu = ctx.send.await_args.kwargs["components"]
+        select = MagicMock(author=ctx.author, custom_id="stats_select|123", defer=AsyncMock(), edit_origin=AsyncMock())
+        select.message.interaction.user = 123
+        select.message.embeds = [embed]
+        select.message.components = [ipy.ActionRow(menu)]
+        for action in ("initial", "All Seasons"):
+            with self.subTest(action=action):
+                if action != "initial":
+                    select.values = [action]
+                    await self.cog.stats_select.callback.func(self.cog, select)
+                self.assertIn(" - 2.00", embed.fields[0].value)
+                self.assertIn(" - 83.00%", embed.fields[0].value)
+
+        # A true zero counts even if its copy is stale; a missing participant has only the copy.
+        player_doc.matches.extend([
+            SimpleNamespace(id="2", time=150, players={
+                "123": SimpleNamespace(opponent="55", stars=3, destruction=180, won=True,
+                                       opponent_stars=9, opponent_destruction=300),
+                "55": SimpleNamespace(stars=0, destruction=0),
+            }),
+            SimpleNamespace(id="3", time=160, players={
+                "123": SimpleNamespace(opponent="66", stars=6, destruction=240, won=False,
+                                       opponent_stars=6, opponent_destruction=270),
+            }),
+        ])
+        mock_season.find_all.return_value.sort.return_value.project.return_value.to_list.return_value = [
+            SeasonWindowRow(season_number=1, start=100, end=200)
+        ]
+        select.values = ["1"]
+        await self.cog.stats_select.callback.func(self.cog, select)
+        values = embed.fields[0].value.splitlines()
+        self.assertTrue(values[0].endswith(" 1"))
+        self.assertIn("1.50", values[-2])
+        self.assertIn(" - 1.00", values[-2])
+        self.assertIn("70.00% - 45.00%", values[-1])
 
     @patch_sites(('elo_bot.extensions.player.Player', 'elo_bot.features.players.match_choices.Player'))
     async def test_player_h2h_displays_ranks_and_a_two_digit_record(self, mock_player):

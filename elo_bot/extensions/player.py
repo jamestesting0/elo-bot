@@ -24,8 +24,7 @@ from elo_bot.discord.pagination import clamp_page
 from elo_bot.discord.files import memory_file
 from elo_bot.discord.interactions import confirm_prompt, reply_privately
 from elo_bot.features.leaderboards.stats import (
-    get_season_matches, get_winrate, get_avg_stars, get_avg_destruction, get_opponent_avg_stars,
-    get_opponent_avg_destruction, get_wins,
+    get_season_matches, get_winrate, get_avg_stars, get_avg_destruction, get_wins, profile_defensive_averages,
 )
 from elo_bot.features.players.match_choices import _option_user_id
 from elo_bot.features.players.match_choices import fallback_global_match_choices
@@ -632,8 +631,7 @@ class PlayerCommands(ipy.Extension):
         wins = player_doc.wins
         avg_stars = player_doc.avg_stars
         avg_destruction = player_doc.avg_destruction
-        opp_avg_stars = player_doc.opponent_avg_stars
-        opp_avg_destruction = player_doc.opponent_avg_destruction
+        opp_avg_stars, opp_avg_destruction = profile_defensive_averages(player_doc.matches, player_id)
 
         recent = []
         sorted_matches = sorted(player_doc.matches, key=lambda m: int(m.id), reverse=True)
@@ -762,8 +760,7 @@ class PlayerCommands(ipy.Extension):
         winrate = get_winrate(player_matches, player_id)
         avg_stars = get_avg_stars(player_matches, player_id)
         avg_destruction = get_avg_destruction(player_matches, player_id)
-        opp_avg_stars = get_opponent_avg_stars(player_matches, player_id)
-        opp_avg_destruction = get_opponent_avg_destruction(player_matches, player_id)
+        opp_avg_stars, opp_avg_destruction = profile_defensive_averages(player_matches, player_id)
         total_matches = len(player_matches)
 
         ctx.message.embeds[0].fields[0] = ipy.EmbedField(

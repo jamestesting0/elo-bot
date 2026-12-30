@@ -39,6 +39,20 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         self.cog = PlayerCommands(self.bot)
 
     @patch_sites(('elo_bot.extensions.player.Player', 'elo_bot.features.players.match_choices.Player'))
+    async def test_game_first_registration_only_links_tag(self, mock_player):
+        ctx = MagicMock(spec=ipy.SlashContext, defer=AsyncMock(), send=AsyncMock())
+        ctx.user.id = 123
+        mock_player.find_one = AsyncMock(side_effect=[SimpleNamespace(id="123", tag=""), None])
+        update = AsyncMock(return_value=SimpleNamespace(matched_count=1))
+        mock_player.get_pymongo_collection.return_value.update_one = update
+        self.bot.coc_client.get_player.return_value = SimpleNamespace(tag="#TAG", name="Chief")
+        await self.cog.player_register.callback.func(self.cog, ctx, player_tag="#TAG")
+        update.assert_awaited_once_with(
+            {"_id": "123", "user_id": "123", "tag": "", "bcc_registered": True},
+            {"$set": {"tag": "#TAG", "last_known_name": "Chief"}})
+        mock_player.assert_not_called()
+
+    @patch_sites(('elo_bot.extensions.player.Player', 'elo_bot.features.players.match_choices.Player'))
     async def test_player_register_success(self, mock_player):
         # Setup
         ctx = MagicMock(spec=ipy.SlashContext)
@@ -524,6 +538,19 @@ class TestPlayerCommands(unittest.IsolatedAsyncioTestCase):
         menu = edit["components"][0].components[0]
         self.assertEqual([option.value for option in menu.options if option.default], ["1050"])
         ctx.send.assert_not_awaited()
+
+        # A cancelled game search is absent from both Discord queues and history.
+        update = AsyncMock(return_value=SimpleNamespace(matched_count=0))
+        mock_player.get_pymongo_collection.return_value.update_one = update
+        mock_p_doc.save_changes.reset_mock()
+        with patch("elo_bot.extensions.player.QUEUE_OPERATION_LOCK.shared", True):
+            await self.cog.elo_select.callback(ctx)
+        self.assertEqual(update.await_args.args[0]["bcc_first_entry"], {"$exists": False})
+        # A lower starting choice must never take back an unlocked Clan House.
+        self.assertEqual(update.await_args.args[1], {"$set": {"elo": 1050}, "$max": {"highest_elo": 1050}})
+        self.assertIn("locked", ctx.edit_origin.await_args.kwargs["content"])
+        self.assertEqual(ctx.edit_origin.await_args.kwargs["components"], [])
+        mock_p_doc.save_changes.assert_not_called()
 
         # Once the player has played, the select is replaced by the reason and nothing is saved.
         mock_p_doc.matches = ["played"]

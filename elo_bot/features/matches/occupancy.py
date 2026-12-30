@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import interactions as ipy
 
 from elo_bot.db import Match
+from elo_bot.features.queue.policy import QUEUE_OPERATION_LOCK
 from elo_bot.core.match_results import is_match_finished
 
 
@@ -17,6 +18,9 @@ async def is_player_occupied(player_id: str, *, challenge: bool = False) -> Play
 
     Elo Final matches block neither. A pending challenge counts for both its sender and its recipient.
     """
+    slots = await QUEUE_OPERATION_LOCK.slots(str(player_id))
+    if slots.get("challenge" if challenge else "ranked"):
+        return PlayerOccupied("Finish your Better Clan Capital match or search first.")
     matches = await Match.find({
         "participants.user_id": str(player_id),
         "format": {"$ne": "elo_final_seven"},
@@ -66,5 +70,6 @@ async def unfinished_opponents(player_id: str) -> set[str]:
     matches = await Match.find(
         {"participants.user_id": str(player_id), "format": {"$ne": "elo_final_seven"}}
     ).to_list()
-    return {participant.user_id for match in matches if not is_match_finished(match)
+    slots = await QUEUE_OPERATION_LOCK.slots(str(player_id))
+    return {entry["other"] for entry in slots.values() if entry.get("other")} | {participant.user_id for match in matches if not is_match_finished(match)
             for participant in match.participants if participant.user_id != str(player_id)}

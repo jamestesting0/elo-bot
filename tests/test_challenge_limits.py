@@ -21,6 +21,7 @@ from elo_bot.features.matches.occupancy import PlayerOccupied
 from elo_bot.extensions.challenge import ChallengeCommands
 from elo_bot.config.emojis import ERROR_EMOJI, IMPORTANT_EMOJI, SUCCESS_EMOJI
 from elo_bot.features.matches.messages import SUBMIT_BASES_HINT
+from elo_bot.features.queue.policy import AdmissionLock
 from elo_bot.features.matches.challenges import (
     available_challenges,
     challenge_week,
@@ -169,7 +170,7 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
         # The first insert is held until the second send waits on the queue lock.
         second_waits = Event()
 
-        class ObservedLock(asyncio.Lock):
+        class ObservedLock(AdmissionLock):
             async def acquire(self):
                 if self.locked():
                     second_waits.set()
@@ -396,6 +397,11 @@ class TestChallengeLimits(unittest.IsolatedAsyncioTestCase):
         await self.send()
         # Then: the real callback persists and publishes the invitation.
         self.assert_sent()
+
+    def test_game_forfeit_does_not_grant_challenge_credit(self) -> None:
+        record = self.record(1, age=2)
+        record.bcc_forfeit = True
+        self.assertEqual(weekly_challenge_balance([record], NOW.timestamp()), 0)
 
     def test_weekly_balance_replays_order_and_never_uses_expired_or_future_normals(self) -> None:
         for sequence, expected in (("", 0), ("ccmmcc", 0), ("ccmmccm", 1), ("mmmcc", 1), ("ccm", 1)):

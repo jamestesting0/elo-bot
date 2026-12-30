@@ -224,3 +224,10 @@ class TestMatchResultGuards(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DistrictScoring(unittest.TestCase):
+    def test_equal_performances_are_independent_of_district_order(self):
+        from elo_bot.core.elo import calculate_elo
+        for damage in ([50, 99, 88], [99, 50, 88]):
+            self.assertEqual(calculate_elo(1100, 1100, [2]*3, damage, [2]*3, [80]*3, False), 1079)

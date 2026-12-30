@@ -132,7 +132,7 @@ class ChallengeCommands(ipy.Extension):
             return
 
         player = await Player.find_one(Player.user_id == str(ctx.author.id), fetch_links=True)
-        if not player:
+        if not player or getattr(player, "tag", None) == "":
             await ctx.send(f"{ERROR_EMOJI} You are not registered in the elo system, "
                            f"please register using the command `/player register`.", ephemeral=True)
             await self.challenge_send.cooldown.reset(ctx)
@@ -140,7 +140,7 @@ class ChallengeCommands(ipy.Extension):
             return
 
         opponent_player = await Player.find_one(Player.user_id == str(opponent.id), fetch_links=True)
-        if not opponent_player:
+        if not opponent_player or getattr(opponent_player, "tag", None) == "":
             await ctx.send(f"{ERROR_EMOJI} You cannot challenge a user who is not registered in Elo.",
                            ephemeral=True)
             await self.challenge_send.cooldown.reset(ctx)
@@ -257,6 +257,9 @@ class ChallengeCommands(ipy.Extension):
             }
         }
         async def same_pair_conflict() -> str | None:
+            slots = await QUEUE_OPERATION_LOCK.slots(str(ctx.author.id))
+            if slots.get("ranked", {}).get("other") == str(opponent.id):
+                return f"You already have a Better Clan Capital match against {opponent.mention}."
             # Two players never get a second unfinished match together; stored results decide, as in the queue.
             for match in await Match.find(same_pair).to_list():
                 if is_match_finished(match):
@@ -316,6 +319,11 @@ class ChallengeCommands(ipy.Extension):
         )
 
         async with QUEUE_OPERATION_LOCK:
+            if QUEUE_OPERATION_LOCK.shared and await Player.get_pymongo_collection().find_one({
+                    "user_id": str(ctx.author.id), "bcc_last_sent": {"$gt": datetime.now().timestamp() - 10800}}):
+                await ctx.send("Wait three hours after your last in-game challenge.", ephemeral=True)
+                await self.challenge_send.cooldown.reset(ctx)
+                return
             # Another send or a ranked pairing may have committed since the checks above.
             conflict = await challenge_conflict() or await same_pair_conflict()
             if conflict:

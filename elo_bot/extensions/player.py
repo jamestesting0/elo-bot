@@ -45,6 +45,7 @@ from elo_bot.features.players.preferences import (
     fallback_changes,
     settings_view,
 )
+from elo_bot.features.queue.policy import QUEUE_OPERATION_LOCK
 from elo_bot.features.queue.state import autoqueue_expiry
 
 
@@ -485,7 +486,7 @@ class PlayerCommands(ipy.Extension):
     async def player_register(self, ctx: ipy.SlashContext | ipy.ModalContext, player_tag: str):
         await ctx.defer(ephemeral=True)
         p_doc = await Player.find_one(Player.user_id == str(ctx.user.id))
-        if p_doc:
+        if p_doc and p_doc.tag:
             await ctx.send(f"{ERROR_EMOJI} You are already registered in the system.", ephemeral=True)
 
             return
@@ -506,6 +507,20 @@ class PlayerCommands(ipy.Extension):
             await ctx.send(f"{ERROR_EMOJI} The player tag is already linked to another player.",
                            ephemeral=True)
 
+            return
+
+        # Game-first registration owns the Elo history already. Only attach
+        # the validated Clash identity, even if a game settles during lookup.
+        if p_doc:
+            linked = await Player.get_pymongo_collection().update_one({
+                "_id": p_doc.id, "user_id": str(ctx.user.id), "tag": "", "bcc_registered": True,
+            }, {"$set": {"tag": player.tag, "last_known_name": player.name}})
+            if not linked.matched_count:
+                await ctx.send(f"{ERROR_EMOJI} Registration changed. Please try again.", ephemeral=True)
+                return
+            if isinstance(ctx.author, ipy.Member):
+                await ctx.author.add_role(PLAYER_ROLE)
+            await ctx.send(f"Linked {player.name} to your existing Elo profile.", ephemeral=True)
             return
 
         new_player = Player(
@@ -574,14 +589,24 @@ class PlayerCommands(ipy.Extension):
             locked = "You cannot change your starting Elo after playing a match."
         else:
             locked = None
+        score = int(ctx.values[0])
+        if not locked and QUEUE_OPERATION_LOCK.shared:
+            # A Discord registration menu can outlive a whole BCC search.
+            # Conflict on the same player document as game admission.
+            saved = await Player.get_pymongo_collection().update_one({
+                "_id": p_doc.id, "user_id": str(ctx.author.id), "matches.0": {"$exists": False},
+                "bcc_first_entry": {"$exists": False},
+            }, {"$set": {"elo": score}, "$max": {"highest_elo": score}})
+            if not saved.matched_count:
+                locked = "Starting Elo is locked after entering rated play."
+        elif not locked:
+            p_doc.elo = score
+            p_doc.highest_elo = score
+            await p_doc.save_changes()
+
         if locked:
-            # The choice can no longer change, so the select is replaced by the reason.
             await ctx.edit_origin(content=f"{self._registration_text()}\n\n{ERROR_EMOJI} {locked}", components=[])
             return
-
-        p_doc.elo = int(ctx.values[0])
-        p_doc.highest_elo = int(ctx.values[0])
-        await p_doc.save_changes()
 
         menu = ctx.message.components[0].components[0]
         for option in menu.options:

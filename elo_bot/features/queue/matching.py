@@ -163,7 +163,7 @@ async def queue_player(
             return QueueOutcome(QueueOutcomeStatus.DISABLED)
 
         player = await Player.find_one(Player.user_id == str(author.id))
-        if not player:
+        if not player or getattr(player, "tag", None) == "":
             return QueueOutcome(QueueOutcomeStatus.UNREGISTERED)
 
         queues = {tier: await get_match_queue(tier) for tier in QUEUE_TIERS}

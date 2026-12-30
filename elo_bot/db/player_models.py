@@ -97,6 +97,7 @@ class MatchPlayerStats(BaseModel):
 class RecordedMatch(Document):
     id: str
     operation_key: str | None = None
+    bcc_forfeit: bool = False
     manual_submission_key: str | None = None
     manual_submission_completed: bool = False
     time: int

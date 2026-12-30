@@ -39,11 +39,11 @@ def calculate_points(stars: list[int], destruction: list[int]) -> int:
     points = 0
     for i in range(0, 3):
         if stars[i] == 0:
-            points += math.floor(destruction[0] / 10)
+            points += math.floor(destruction[i] / 10)
         elif stars[i] == 1:
-            points += 5 + math.floor(destruction[0] / 9)
+            points += 5 + math.floor(destruction[i] / 9)
         elif stars[i] == 2:
-            points += 16 + math.floor((destruction[0] - 50) / 3)
+            points += 16 + math.floor((destruction[i] - 50) / 3)
         else:
             points += 40
 

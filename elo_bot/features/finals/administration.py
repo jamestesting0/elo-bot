@@ -1,6 +1,7 @@
 import time
 
 from elo_bot.features.finals.persistence import transaction
+from elo_bot.features.queue.policy import QUEUE_OPERATION_LOCK
 from elo_bot.core.finals import FinalError
 from elo_bot.db import EloFinal, Player
 from elo_bot.db.final_models import FinalMatchResult, FinalPlayerProfile, FinalPrediction
@@ -24,6 +25,7 @@ async def deregister_player(player_id: str, user_id: str, registered_at: float |
     and `registered_at`, which tells it from a later re-registration (null also matches a registration stored
     before the field existed)."""
     async def remove(session):
+        await QUEUE_OPERATION_LOCK.guard_identity(user_id, session)
         collection = EloFinal.get_pymongo_collection()
         active = await collection.find({"active": True}, session=session).to_list()
         if any(user_id in row["entrant_ids"] for row in active):
@@ -44,6 +46,8 @@ async def guard_result_deletion(match_id: str) -> None:
 
 async def migrate_final_identity(old: str, new: str, actor: str) -> None:
     async def migrate(session):
+        await QUEUE_OPERATION_LOCK.guard_identity(old, session)
+        await QUEUE_OPERATION_LOCK.guard_identity(new, session)
         finals = EloFinal.get_pymongo_collection()
         active = await finals.find({"$or": [{"active": True}, {"repair_pending": True}]}, session=session).to_list()
         if await Player.get_pymongo_collection().find_one({"user_id": new}, session=session):

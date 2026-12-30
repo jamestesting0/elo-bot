@@ -11,6 +11,7 @@ from elo_bot.db.player_models import MatchPlayerStats, RecordedMatch
 from elo_bot.db.token_models import TokenItemUse
 from elo_bot.features.finals.persistence import transaction
 from elo_bot.features.tokens.items import finish_use
+from elo_bot.features.queue.policy import QUEUE_OPERATION_LOCK
 
 # Serializes acceptance against closing an invitation and against its district choices.
 CHALLENGE_ACCEPT_LOCK = asyncio.Lock()
@@ -24,13 +25,19 @@ def weekly_challenge_balance(player_matches: Sequence[RecordedMatch], now: float
     recent_matches = [match for match in player_matches if week_start <= match.time <= now]
     balance = 0
     for match in sorted(recent_matches, key=lambda match: (match.time, int(match.id))):
-        balance = max(0, balance - 1) if match.is_challenge else balance + 1
+        if match.is_challenge:
+            balance = max(0, balance - 1)
+        elif getattr(match, "bcc_forfeit", False) is not True:
+            balance += 1
     return balance
 
 
 async def available_challenges(player: Player, now: float) -> int:
     """Deduct accepted challenges whose results are not yet in the player's history."""
     balance = weekly_challenge_balance(player.matches, now)
+    slots = await QUEUE_OPERATION_LOCK.slots(str(player.user_id))
+    if slots.get("challenge", {}).get("accepted"):
+        balance = max(0, balance - 1)
     recorded_ids = {match.id for match in player.matches}
     accepted_matches = await Match.find({
         "is_challenge": True,

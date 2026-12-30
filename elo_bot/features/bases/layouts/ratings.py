@@ -89,11 +89,29 @@ async def _inputs() -> tuple[list[CatalogRow], list[SeasonWindowRow]]:
     return catalog, seasons
 
 
+async def _rating_changes(token: dict | None) -> tuple[dict | None, bool]:
+    db = BaseLayout.get_pymongo_collection().database
+    names = [model.get_collection_name() for model in (BaseLayout, Season, Match)]
+    pipeline = [{"$match": {"ns.coll": {"$in": names}}}]
+    try:
+        if token is not None:
+            async with await db.watch(pipeline, resume_after=token, max_await_time_ms=1) as stream:
+                if await stream.try_next() is None and stream.alive and stream.resume_token is not None:
+                    return stream.resume_token, False
+        # Start before reading the snapshot so writes during the read cannot be missed.
+        async with await db.watch(pipeline) as stream:
+            return stream.resume_token, True
+    except PyMongoError:
+        logging.warning("Cannot check Base Elo changes; reading the catalog.", exc_info=True)
+        return None, True
+
+
 class BaseRatings:
     def __init__(self) -> None:
         self._lock = anyio.Lock()
         self._inputs: tuple[list[CatalogRow], list[SeasonWindowRow]] | None = None
         self._snapshot: RatingSnapshot | None = None
+        self._view_token: dict | None = None
 
     async def seed(self, quality: str) -> BaseEloSeed:
         snapshot = await self.load()
@@ -116,11 +134,18 @@ class BaseRatings:
         return {row.layout.id: rating.elo for row in report.entries
                 if (rating := snapshot.ratings.get(PydanticObjectId(row.layout.id))) is not None}
 
-    async def load(self) -> RatingSnapshot:
+    async def load(self, *, for_view: bool = False) -> RatingSnapshot:
         last = self._snapshot
         async with self._lock:
             if self._snapshot is not None and last is not self._snapshot:
                 return self._snapshot
+            token = None
+            if for_view:
+                token, changed = await _rating_changes(self._view_token)
+                if not changed and self._snapshot is not None:
+                    self._view_token = token
+                    return self._snapshot
+            self._view_token = None
             try:
                 inputs = await _inputs()
             except PyMongoError:
@@ -131,4 +156,5 @@ class BaseRatings:
             if self._snapshot is None or self._inputs != inputs:
                 self._snapshot = await anyio.to_thread.run_sync(_calculate, *inputs)
                 self._inputs = inputs
+            self._view_token = token
             return self._snapshot

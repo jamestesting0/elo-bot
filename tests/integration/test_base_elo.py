@@ -124,6 +124,21 @@ class TestBaseElo(FinalMongoCase):
             self.assertIn("`6` → `1125`", (await self.board())["embed"].description)
             self.assertEqual(fit.call_count, 2)
 
+    async def test_view_refreshes_after_a_peer_defense_changes(self):
+        strong = await self.layout(1, stars=1)
+        weak = await self.layout(2, stars=3, quality="Good")
+        with patch.object(ratings, "_inputs", wraps=ratings._inputs) as reads:
+            for base, elo in ((strong, 1581), (weak, 888)):
+                ctx = self.context()
+                await self.cog.base_view.callback.func(self.cog, ctx, base=base.link)
+                self.assertIn(f"Elo: `{elo}`", self.view_text(ctx))
+            self.assertEqual(reads.await_count, 1)
+            await weak.set({"records": strong.records})
+            ctx = self.context()
+            await self.cog.base_view.callback.func(self.cog, ctx, base=strong.link)
+            self.assertIn("Elo: `1125`", self.view_text(ctx))
+            self.assertEqual(reads.await_count, 2)
+
     async def test_readding_an_existing_link_advances_only_real_moves_and_rejects_stale_edits(self):
         base = await self.layout(1, quality="Good")
         link = "https://link.clashofclans.com/en?action=OpenLayout&id=TH13%3ACC%3A1%3AAAAAA"

@@ -32,9 +32,17 @@ async def report_error(ctx: ipy.SlashContext | ipy.ModalContext | ipy.ComponentC
     )
 
     error_line = f"{ERROR_EMOJI} An unexpected error has occurred. Please try again!"
-    message = await reply_privately(ctx, f"{error_line}\n\n"
-                                         f"*If you believe this is a bug, please press the `Report Bug` button! Thanks!*",
-                                    components=[ipy.ActionRow(report_button)])
+    try:
+        message = await reply_privately(
+            ctx, f"{error_line}\n\n"
+                 "*If you believe this is a bug, please press the `Report Bug` button! Thanks!*",
+            components=[ipy.ActionRow(report_button)],
+        )
+    except ipy.errors.HTTPException as delivery_error:
+        if delivery_error.code != 10003:
+            raise
+        print(f"Failed to send private bug report prompt for interaction {ctx.id}: {delivery_error}", file=sys.stderr)
+        return
 
     try:
         res: ipy.ComponentContext = (
